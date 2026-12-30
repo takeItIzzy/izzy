@@ -83,6 +83,51 @@ export function resolveWorkflowRunSessionId(
   return null;
 }
 
+function resolveActiveWorkflowNodeTitle(
+  run: WorkflowRun,
+  workflowRunsById: Readonly<Record<string, WorkflowRun>>,
+  visited: Set<string> = new Set(),
+): string | null {
+  if (visited.has(run.id)) return null;
+  visited.add(run.id);
+
+  const focusNode =
+    (run.currentNodeId ? run.graph.nodes.find((n) => n.id === run.currentNodeId) : undefined) ??
+    run.graph.nodes.find((n) => {
+      const status = run.nodeStates[n.id]?.status;
+      return status === 'running' || status === 'waiting_subworkflow';
+    }) ??
+    run.graph.nodes[0];
+
+  if (!focusNode) return null;
+
+  const ns = run.nodeStates[focusNode.id];
+  const childId = isSubworkflowNode(focusNode)
+    ? ns?.childRunIds?.[ns.childRunIds.length - 1]
+    : ns?.waitingSubworkflowRunId;
+  const childRun = childId ? workflowRunsById[childId] : undefined;
+  if (childRun && childRun.status === 'running') {
+    const childTitle = resolveActiveWorkflowNodeTitle(childRun, workflowRunsById, visited);
+    if (childTitle) return childTitle;
+  }
+
+  return focusNode.title;
+}
+
+function formatRunningWorkflowPreview(
+  run: WorkflowRun,
+  workflowRunsById: Readonly<Record<string, WorkflowRun>>,
+): string {
+  const totalCount = run.graph.nodes.length;
+  const doneCount = run.graph.nodes.filter((n) => run.nodeStates[n.id]?.status === 'done').length;
+  const activeTitle = resolveActiveWorkflowNodeTitle(run, workflowRunsById);
+
+  if (activeTitle && totalCount > 0) return `${activeTitle} · ${doneCount}/${totalCount}`;
+  if (activeTitle) return activeTitle;
+  if (totalCount > 0) return `${run.name} · ${doneCount}/${totalCount}`;
+  return run.name;
+}
+
 export function getWorkspaceAttentionInfo(
   workspaceId: string,
   input: Omit<AttentionSelectorInput, 'workspaceOrder' | 'workspacesById'>,
@@ -216,7 +261,7 @@ export function getWorkspaceAttentionInfo(
         openSessions[0]?.id ??
         null,
       targetWorkflowRunId: runningRun.id,
-      preview: runningRun.name,
+      preview: formatRunningWorkflowPreview(runningRun, input.workflowRunsById),
       sessionCount: openSessions.length,
     };
   }

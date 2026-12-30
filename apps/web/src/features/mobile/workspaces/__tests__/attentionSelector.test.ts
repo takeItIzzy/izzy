@@ -278,6 +278,7 @@ describe('selectAttentionItems', () => {
       { ws: 'ws_limit', runId: 'r_limit', sesId: 'ses_limit' },
       { ws: 'ws_run', runId: 'r_run', sesId: 'ses_run' },
     ]);
+    expect(items.find((it) => it.workspace.id === 'ws_run')?.preview).toBe('Exec · 1/2');
   });
 
   it('surfaces workspaceCreationJob provisioning as running and setup error as error', () => {
@@ -424,5 +425,56 @@ describe('selectAttentionItems', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.info).toEqual({ level: 'running', rank: 3, label: '运行中' });
     expect(items[0]?.targetWorkflowRunId).toBe('r_main');
+  });
+
+  it('descends into running child subworkflow for preview and falls back for empty graphs', () => {
+    const wsSub = makeWs('ws_sub', 500);
+    const wsEmpty = makeWs('ws_empty', 400);
+    const ns = {
+      status: 'running' as const,
+      round: 1,
+      summary: '',
+      artifactIds: [],
+      sessionIds: [],
+    };
+    const base = makeRun('r_parent', 'ws_sub', 'running', { currentNodeId: 'n_sub' });
+    const childRun: WorkflowRun = {
+      ...base,
+      id: 'c_live',
+      parentRunId: 'r_parent',
+      parentNodeId: 'n_sub',
+      depth: 1,
+      currentNodeId: 'cn2',
+      graph: { nodes: [{ ...base.graph.nodes[1]!, id: 'cn2', title: 'ChildExec' }], edges: [] },
+      nodeStates: { cn2: ns },
+    };
+    const parentRun: WorkflowRun = {
+      ...base,
+      graph: {
+        nodes: [
+          base.graph.nodes[0]!,
+          { id: 'n_sub', kind: 'subworkflow', title: 'Sub', reentry: 'new', subTemplateId: 't' },
+        ],
+        edges: [],
+      },
+      nodeStates: { n1: { ...ns, status: 'done' }, n_sub: { ...ns, childRunIds: ['c_live'] } },
+    };
+    const emptyRun: WorkflowRun = {
+      ...makeRun('r_empty', 'ws_empty', 'running', { currentNodeId: null }),
+      graph: { nodes: [], edges: [] },
+      nodeStates: {},
+    };
+    const items = selectAttentionItems({
+      workspaceOrder: [wsSub.id, wsEmpty.id],
+      workspacesById: { [wsSub.id]: wsSub, [wsEmpty.id]: wsEmpty },
+      sessionsById: {},
+      primarySessionIdsByWorkspace: {},
+      pendingUserInputsBySession: {},
+      unreadCompletedSessionIds: {},
+      workflowRunsById: { r_parent: parentRun, c_live: childRun, r_empty: emptyRun },
+      workflowRunIdsByWorkspace: { ws_sub: ['r_parent', 'c_live'], ws_empty: ['r_empty'] },
+    });
+    expect(items.find((it) => it.workspace.id === 'ws_sub')?.preview).toBe('ChildExec · 1/2');
+    expect(items.find((it) => it.workspace.id === 'ws_empty')?.preview).toBe('run_r_empty');
   });
 });

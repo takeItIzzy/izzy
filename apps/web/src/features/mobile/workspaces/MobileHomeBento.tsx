@@ -136,7 +136,7 @@ export function MobileHeroAuraCarousel({
           ) : undefined
         }
         onClick={() => onOpenItem(item)}
-        className="h-full"
+        className="h-full w-full min-w-0"
       />
     );
   };
@@ -156,7 +156,10 @@ export function MobileHeroAuraCarousel({
           <div
             key={item.workspace.id}
             data-hero-idx={idx}
-            className="min-w-[85%] shrink-0 [scroll-snap-align:start]"
+            className={cn(
+              'min-w-0 shrink-0 [scroll-snap-align:start]',
+              items.length > 1 ? 'w-[85%]' : 'w-full',
+            )}
           >
             {renderCard(item)}
           </div>

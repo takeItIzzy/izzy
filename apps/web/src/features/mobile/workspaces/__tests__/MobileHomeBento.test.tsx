@@ -44,11 +44,31 @@ describe('MobileHeroAuraCarousel', () => {
     expect(html).toContain('data-hero-idx="0"');
     expect(html).toContain('data-hero-idx="1"');
     expect(html).toContain('data-mobile-hero-dots="true"');
+    expect(html).toContain('w-[85%]');
+    expect(html).toContain('min-w-0');
+    expect(html).not.toContain('min-w-[85%]');
 
     const dotTags = html.match(/<span[^>]*data-hero-dot-active="[^"]*"[^>]*>/g) ?? [];
     expect(dotTags).toHaveLength(2);
     expect(dotTags[0]).toContain('data-hero-dot-active="true"');
     expect(dotTags[1]).toContain('data-hero-dot-active="false"');
+  });
+
+  it('uses w-full without dots for a single-item carousel', () => {
+    const html = renderToStaticMarkup(
+      <MobileHeroAuraCarousel
+        directoriesById={{}}
+        items={[makeItem('ws_only', 'Workspace Only')]}
+        onOpenItem={vi.fn()}
+      />,
+    );
+
+    const slideMatch = html.match(/<div[^>]*data-hero-idx="0"[^>]*>/);
+    expect(slideMatch?.[0]).toContain('w-full');
+    expect(slideMatch?.[0]).toContain('min-w-0');
+    expect(slideMatch?.[0]).not.toContain('w-[85%]');
+    expect(slideMatch?.[0]).not.toContain('min-w-[85%]');
+    expect(html).not.toContain('data-mobile-hero-dots="true"');
   });
 });
 

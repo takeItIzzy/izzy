@@ -65,7 +65,7 @@ export function SessionStatusCard({
     >
       <div
         data-session-status-card={status}
-        className="flex h-full flex-col justify-between gap-2.5 p-3.5"
+        className="flex h-full min-w-0 flex-col justify-between gap-2.5 p-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -90,7 +90,7 @@ export function SessionStatusCard({
           {trailingAction ? <div className="relative z-20 shrink-0">{trailingAction}</div> : null}
         </div>
 
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1">
           <h3 className="m-0 min-w-0">
             {onClick ? (
               <Button
@@ -110,7 +110,7 @@ export function SessionStatusCard({
             )}
           </h3>
           {preview ? (
-            <p className="line-clamp-1 text-[12px] leading-snug text-secondary-foreground">
+            <p className="line-clamp-1 min-w-0 text-[12px] leading-snug text-secondary-foreground">
               {preview}
             </p>
           ) : null}

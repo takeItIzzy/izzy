@@ -128,7 +128,7 @@ export function DiffusedAuraCard({
         />
       </div>
 
-      <div className={cn('relative z-10 flex flex-col', contentClassName)}>{children}</div>
+      <div className={cn('relative z-10 flex min-w-0 flex-col', contentClassName)}>{children}</div>
     </>
   );
 
