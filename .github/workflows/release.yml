@@ -45,11 +45,7 @@ jobs:
 
   package-macos:
     needs: verify
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x64]
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -65,39 +61,39 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      - name: Package macOS app (${{ matrix.arch }})
-        run: node apps/desktop/scripts/package-mac.mjs --arch=${{ matrix.arch }}
-
-      - name: Create macOS DMG (${{ matrix.arch }})
+      - name: Package macOS apps & DMGs (arm64 + x64)
         run: |
-          ARCH="${{ matrix.arch }}"
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             TAG="${GITHUB_REF_NAME}"
           else
             TAG="v$(node -p "require('./package.json').version")"
           fi
-          APP_PATH="apps/desktop/release/Izzy-darwin-${ARCH}/Izzy.app"
-          if [ ! -d "${APP_PATH}" ]; then
-            echo "Missing packaged app: ${APP_PATH}" >&2
-            exit 1
-          fi
-          STAGE_DIR="apps/desktop/release/dmg-stage-${ARCH}"
-          DMG_NAME="Izzy-${TAG}-mac-${ARCH}.dmg"
-          rm -rf "${STAGE_DIR}" "apps/desktop/release/${DMG_NAME}"
-          mkdir -p "${STAGE_DIR}"
-          ditto "${APP_PATH}" "${STAGE_DIR}/Izzy.app"
-          ln -s /Applications "${STAGE_DIR}/Applications"
-          hdiutil create \
-            -volname "Izzy ${TAG}" \
-            -srcfolder "${STAGE_DIR}" \
-            -ov \
-            -format UDZO \
-            "apps/desktop/release/${DMG_NAME}"
-          rm -rf "${STAGE_DIR}"
+          for ARCH in arm64 x64; do
+            node apps/desktop/scripts/package-mac.mjs --arch="${ARCH}"
+            APP_PATH="apps/desktop/release/Izzy-darwin-${ARCH}/Izzy.app"
+            if [ ! -d "${APP_PATH}" ]; then
+              echo "Missing packaged app: ${APP_PATH}" >&2
+              exit 1
+            fi
+            STAGE_DIR="apps/desktop/release/dmg-stage-${ARCH}"
+            DMG_NAME="Izzy-${TAG}-mac-${ARCH}.dmg"
+            rm -rf "${STAGE_DIR}" "apps/desktop/release/${DMG_NAME}"
+            mkdir -p "${STAGE_DIR}"
+            ditto "${APP_PATH}" "${STAGE_DIR}/Izzy.app"
+            ln -s /Applications "${STAGE_DIR}/Applications"
+            hdiutil create \
+              -volname "Izzy ${TAG}" \
+              -srcfolder "${STAGE_DIR}" \
+              -ov \
+              -format UDZO \
+              "apps/desktop/release/${DMG_NAME}"
+            rm -rf "${STAGE_DIR}"
+          done
+          ls -lh apps/desktop/release/*.dmg
 
       - uses: actions/upload-artifact@v4
         with:
-          name: izzy-mac-${{ matrix.arch }}
+          name: izzy-mac-dmgs
           path: apps/desktop/release/*.dmg
           if-no-files-found: error
 
@@ -110,8 +106,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: izzy-mac-dmgs
           path: release-assets
-          merge-multiple: true
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
