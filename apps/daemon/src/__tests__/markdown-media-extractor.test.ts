@@ -383,6 +383,8 @@ describe('turn passive markdown media ingestion', () => {
     await fs.writeFile(preExistingDoc, '# Design System Contract\n', 'utf8');
     const past = new Date(Date.now() - 60_000);
     await fs.utimes(preExistingDoc, past, past);
+    // fs.utimes() bumps ctime to now; wait so preExistingDoc's ctime precedes turnExecStartedAt minus FS clock slack.
+    await new Promise((r) => setTimeout(r, 60));
 
     await container.orchestrator.sendTurn(session.id, { text: 'explain modal rule', attachmentIds: [] });
     await container.orchestrator.waitForIdle(session.id);

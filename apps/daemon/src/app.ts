@@ -240,13 +240,15 @@ export function createDaemonContainer(
         }
       },
       onMarkdownMediaRefs: async ({ workspaceId, sessionId, turnId, turnExecStartedAt, refs }) => {
+        // Linux inode mtime/ctime use CLOCK_REALTIME_COARSE (up to ~10ms behind Date.now()).
+        const coarseFsClockSlackMs = 20;
         await artifactService.ingestLocalRefs({
           workspaceId,
           sessionId,
           turnId,
           refs,
           skipRepoMetaMarkdown: true,
-          minWorkspaceDocMtimeMs: turnExecStartedAt,
+          minWorkspaceDocMtimeMs: turnExecStartedAt - coarseFsClockSlackMs,
         });
       },
       mentionResolver,
