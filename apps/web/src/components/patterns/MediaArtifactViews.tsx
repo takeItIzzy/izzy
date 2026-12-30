@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ArtifactMeta } from '@izzy/shared';
+import { ImageOff, Maximize2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import type { LightboxItem } from './MediaLightbox';
+
+export interface ImageArtifactViewProps {
+  artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'>;
+  previewUrl?: string;
+  compact?: boolean;
+  framed?: boolean;
+  fillHeight?: boolean;
+  onPreview?: (item: LightboxItem, sourceEl?: HTMLElement | null) => void;
+}
+
+/**
+ * Image artifact frame with click-to-zoom lightbox trigger and load-error fallback.
+ */
+export function ImageArtifactView({
+  artifact,
+  previewUrl,
+  compact = false,
+  framed = true,
+  fillHeight = false,
+  onPreview,
+}: ImageArtifactViewProps) {
+  const url = artifact.rawUrl;
+  const displayUrl = previewUrl ?? url;
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const hasError = failedUrl === displayUrl;
+
+  const triggerPreview = () => {
+    if (!onPreview) return;
+    const img = imgRef.current;
+    onPreview(
+      {
+        title: artifact.title,
+        url,
+        naturalWidth: img?.naturalWidth || undefined,
+        naturalHeight: img?.naturalHeight || undefined,
+      },
+      img,
+    );
+  };
+
+  if (hasError) {
+    return (
+      <div
+        className={cn(
+          'flex items-center gap-2 bg-background text-[12px] text-muted-foreground',
+          fillHeight
+            ? cn(
+                'min-h-0 flex-1 justify-center p-4',
+                framed && 'rounded-xl border border-border shadow-card',
+              )
+            : framed
+              ? 'rounded-xl border border-border px-3 py-4 shadow-card'
+              : 'px-3.5 py-4',
+        )}
+      >
+        <ImageOff className="size-4 shrink-0" />
+        <span className="truncate">{artifact.title}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'group relative bg-background',
+        fillHeight ? 'flex min-h-0 flex-1 items-center justify-center overflow-clip p-4' : 'p-3',
+        framed && 'overflow-hidden rounded-xl border border-border shadow-card',
+      )}
+    >
+      <img
+        ref={imgRef}
+        src={displayUrl}
+        alt={artifact.title}
+        loading="lazy"
+        decoding="async"
+        onClick={onPreview ? triggerPreview : undefined}
+        onError={() => setFailedUrl(displayUrl)}
+        className={cn(
+          'block h-auto w-auto max-w-full rounded-lg object-contain',
+          onPreview && 'cursor-zoom-in',
+          fillHeight
+            ? 'max-h-full min-h-0 min-w-0'
+            : cn('mx-auto', compact ? 'max-h-[300px]' : 'max-h-[540px]'),
+        )}
+      />
+      {onPreview ? (
+        <Button
+          variant="outline"
+          size="icon-xs"
+          title="放大"
+          aria-label="放大"
+          onClick={triggerPreview}
+          className="absolute top-2.5 right-2.5 bg-card/90 opacity-0 transition-opacity group-hover:opacity-100"
+        >
+          <Maximize2 className="size-3.5" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export interface VideoPlaybackController {
+  currentTime: number;
+  readonly readyState: number;
+  play(): Promise<void> | void;
+  pause(): void;
+}
+
+export function syncVideoPlayback(
+  video: VideoPlaybackController,
+  options: { readonly active?: boolean; readonly autoPlay?: boolean },
+): void {
+  if (options.active === false) {
+    video.pause();
+    return;
+  }
+  if (options.autoPlay && options.active) {
+    if (video.readyState > 0 && video.currentTime > 0) {
+      video.currentTime = 0;
+    }
+    const playResult = video.play();
+    if (playResult && typeof playResult.catch === 'function') {
+      playResult.catch(() => {
+        /* ignore autoplay policy or abort rejection */
+      });
+    }
+  }
+}
+
+export interface VideoArtifactViewProps {
+  artifact: Pick<ArtifactMeta, 'rawUrl'>;
+  compact?: boolean;
+  framed?: boolean;
+  fillHeight?: boolean;
+  active?: boolean;
+  autoPlay?: boolean;
+}
+
+/**
+ * Video artifact player wrapped in a media frame.
+ */
+export function VideoArtifactView({
+  artifact,
+  compact = false,
+  framed = true,
+  fillHeight = false,
+  active,
+  autoPlay = false,
+}: VideoArtifactViewProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const shouldAutoPlay = Boolean(autoPlay && active);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    syncVideoPlayback(video, { active, autoPlay });
+    return () => {
+      video.pause();
+    };
+  }, [active, autoPlay, artifact.rawUrl]);
+
+  return (
+    <div
+      className={cn(
+        fillHeight
+          ? 'flex min-h-0 flex-1 items-center justify-center overflow-clip bg-background p-4'
+          : 'overflow-hidden bg-media-scrim',
+        framed && 'rounded-xl border border-border',
+      )}
+    >
+      <video
+        ref={videoRef}
+        key={artifact.rawUrl}
+        src={artifact.rawUrl}
+        controls
+        autoPlay={shouldAutoPlay}
+        playsInline
+        preload={shouldAutoPlay ? 'auto' : compact ? 'none' : 'metadata'}
+        width={compact ? 640 : undefined}
+        height={compact ? 360 : undefined}
+        className={cn(
+          'block',
+          fillHeight
+            ? 'h-auto max-h-full w-auto max-w-full min-h-0 min-w-0 rounded-lg bg-media-scrim object-contain'
+            : cn('w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
+        )}
+      />
+    </div>
+  );
+}

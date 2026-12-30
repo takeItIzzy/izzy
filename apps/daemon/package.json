@@ -1,0 +1,30 @@
+{
+  "name": "@izzy/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "IZZY_HOME=\"${IZZY_HOME:-$HOME/.izzy-dev}\" IZZY_PORT=\"${IZZY_PORT:-41932}\" IZZY_HOST=\"${IZZY_HOST:-127.0.0.1}\" IZZY_DISABLE_TAILSCALE_AUTO_SERVE=\"${IZZY_DISABLE_TAILSCALE_AUTO_SERVE:-1}\" tsx watch src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/index.cjs --define:import.meta.dirname=__dirname --external:node:sqlite --external:bufferutil --external:utf-8-validate && cp src/db/schema.sql dist/schema.sql",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@izzy/shared": "workspace:*",
+    "hono": "^4.13.0",
+    "web-push": "^4.0.0",
+    "ws": "^8.23.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.0",
+    "esbuild": "^0.28.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.1.2"
+  }
+}

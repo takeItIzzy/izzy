@@ -1,0 +1,26 @@
+{
+  "name": "@izzy/desktop",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --outfile=dist/main.cjs --external:electron && esbuild src/preload.ts --bundle --platform=node --format=cjs --outfile=dist/preload.cjs --external:electron",
+    "test": "esbuild src/browser/__tests__/axSnapshot.test.ts src/browser/__tests__/browserPopupPolicy.test.ts src/browser/__tests__/browserRegistry.test.ts src/browser/__tests__/browserDomHelpers.test.ts src/browser/__tests__/browserAnnotator.test.ts src/browser/__tests__/cdpSession.test.ts src/__tests__/htmlThumbnailRenderer.test.ts src/__tests__/runtimeProfile.test.ts src/__tests__/shellEnv.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=.test-dist && (node --test .test-dist/browser/__tests__/*.mjs .test-dist/__tests__/*.mjs scripts/__tests__/*.test.mjs; rc=$?; rm -rf .test-dist; exit $rc)",
+    "dev": "electron .",
+    "icon:mac": "node scripts/generate-mac-icon.mjs",
+    "package:mac": "node scripts/package-mac.mjs",
+    "install:mac": "node scripts/package-mac.mjs --install"
+  },
+  "dependencies": {
+    "@izzy/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^22.15.0",
+    "electron": "^35.2.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.8.0"
+  }
+}

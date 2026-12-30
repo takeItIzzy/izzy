@@ -1,0 +1,175 @@
+.drawer {
+  opacity: 1;
+  translate: 0 0;
+  will-change: transform, opacity;
+}
+
+.drawer[data-state='closed'] {
+  opacity: 0;
+  translate: calc(100% + 12px) 0;
+  pointer-events: none;
+}
+
+.commentSlot {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.commentSlotInner {
+  min-height: 0;
+  overflow: visible;
+}
+
+.commentSlot[data-leaving] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.commentSlot[data-leaving] .commentSlotInner {
+  overflow: hidden;
+}
+
+.commentCardMotion {
+  padding-block-end: 8px;
+  translate: 0 0;
+  scale: 1;
+}
+
+.emptyState {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.selectionBar {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.selectionBar[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.selectionBarInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    transition:
+      translate var(--ds-duration-panel) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease-out;
+  }
+
+  @starting-style {
+    .drawer[data-state='open'] {
+      opacity: 0;
+      translate: calc(100% + 12px) 0;
+    }
+  }
+
+  .commentSlot {
+    transition:
+      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease-out;
+  }
+
+  .commentCardMotion {
+    transition:
+      translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      scale 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @starting-style {
+    .commentSlot {
+      opacity: 0;
+    }
+
+    .commentCardMotion {
+      translate: 0 6px;
+    }
+  }
+
+  .commentSlot[data-leaving='resolve'] .commentCardMotion {
+    translate: 14px 0;
+    scale: 0.98;
+  }
+
+  .commentSlot[data-leaving='reopen'] .commentCardMotion {
+    translate: -14px 0;
+    scale: 0.98;
+  }
+
+  .commentSlot[data-leaving='delete'] .commentCardMotion {
+    scale: 0.96;
+  }
+
+  .emptyState {
+    transition:
+      opacity 180ms ease-out,
+      translate 180ms ease-out;
+  }
+
+  @starting-style {
+    .emptyState {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+
+  .selectionBar {
+    transition:
+      grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease-out;
+  }
+
+  @keyframes shareCommentSettle {
+    0% {
+      scale: 0.985;
+    }
+    50% {
+      scale: 1.008;
+    }
+    100% {
+      scale: 1;
+    }
+  }
+
+  .statusPulseResolve {
+    animation: shareCommentSettle 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-color: var(--success);
+    background-color: var(--success-soft);
+  }
+
+  .statusPulseReopen {
+    animation: shareCommentSettle 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-color: var(--primary);
+    background-color: var(--primary-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    transition: opacity 100ms ease-out;
+  }
+
+  .drawer[data-state='closed'] {
+    translate: none;
+  }
+
+  .commentSlot {
+    transition: none;
+  }
+
+  .commentCardMotion {
+    transition: none;
+    translate: none;
+    scale: 1;
+  }
+}

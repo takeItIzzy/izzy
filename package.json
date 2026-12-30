@@ -1,0 +1,35 @@
+{
+  "name": "izzy-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/takeItIzzy/izzy.git"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @izzy/web dev",
+    "dev:daemon": "pnpm --filter @izzy/daemon dev",
+    "dev:web": "pnpm --filter @izzy/web dev",
+    "dev:desktop": "pnpm --filter @izzy/desktop dev",
+    "package:mac": "pnpm build && pnpm --filter @izzy/desktop package:mac",
+    "install:mac": "pnpm build && pnpm --filter @izzy/desktop install:mac",
+    "build": "pnpm -r --if-present build",
+    "format": "pnpm --filter @izzy/web format",
+    "format:check": "pnpm --filter @izzy/web format:check",
+    "lint": "pnpm --filter @izzy/web lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm --filter @izzy/daemon exec tsx e2e/smoke.mjs && pnpm --filter @izzy/daemon exec tsx e2e/annotation-sidechat.mjs && pnpm --filter @izzy/daemon exec tsx e2e/user-input.mjs && pnpm --filter @izzy/daemon exec tsx e2e/multi-session.mjs && pnpm --filter @izzy/daemon exec tsx e2e/workspace-creation-progress.mjs && pnpm --filter @izzy/daemon exec tsx e2e/tasks.mjs && pnpm --filter @izzy/daemon exec tsx e2e/task-mention.mjs && pnpm --filter @izzy/daemon exec tsx e2e/browser-agent.mjs && pnpm --filter @izzy/daemon exec tsx e2e/workflows.mjs && pnpm --filter @izzy/daemon exec tsx e2e/mobile-pwa.mjs && pnpm --filter @izzy/daemon exec tsx e2e/chat-scroll.mjs",
+    "check:ds": "pnpm --filter @izzy/web check:ds",
+    "bump": "node scripts/bump-version.mjs",
+    "check": "pnpm -r typecheck && pnpm format:check && pnpm lint && pnpm check:ds && pnpm -r --if-present build"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}

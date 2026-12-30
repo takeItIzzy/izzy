@@ -1,0 +1,143 @@
+.stage {
+  --stage-mx: 0;
+  --stage-my: 0;
+  --stage-c1: var(--ds-aura-orb-c1);
+  --stage-c2: var(--ds-aura-orb-c2);
+  --stage-orb-size: 58px;
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0%;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.toneSession {
+  --stage-c1: var(--ds-aura-orb-c1);
+  --stage-c2: var(--ds-aura-orb-c2);
+}
+
+.toneButler {
+  --stage-c1: var(--ds-badge-bot-dome-1);
+  --stage-c2: var(--ds-badge-bot-dome-2);
+}
+
+.compact {
+  --stage-orb-size: 42px;
+}
+
+.scene {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+}
+
+.coreMagnet {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: translate3d(calc(var(--stage-mx, 0) * 8px), calc(var(--stage-my, 0) * 6px), 0);
+  transition: transform 220ms var(--ds-ease-standard);
+}
+
+.coreFloat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.orbFrame {
+  position: relative;
+  width: var(--stage-orb-size);
+  height: var(--stage-orb-size);
+  border-radius: 50%;
+  box-shadow: var(--ds-orb-hero-shadow);
+}
+
+.orbRim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: linear-gradient(
+    140deg,
+    var(--ds-mobile-rim-1) 0%,
+    var(--ds-mobile-rim-2) 28%,
+    transparent 56%
+  );
+}
+
+.floorShadow {
+  width: 44px;
+  height: 7px;
+  margin-top: 10px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--stage-c1) 34%, transparent) 0%,
+    color-mix(in srgb, var(--stage-c2) 14%, transparent) 52%,
+    transparent 76%
+  );
+}
+
+.compact .floorShadow {
+  width: 30px;
+  height: 5px;
+  margin-top: 7px;
+}
+
+@keyframes stageBloom {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes coreHover {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes shadowBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(0.8);
+    opacity: 0.54;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scene {
+    animation: stageBloom 420ms var(--ds-ease-standard) 110ms both;
+  }
+  .coreFloat {
+    animation: coreHover 3.6s ease-in-out infinite;
+  }
+  .floorShadow {
+    animation: shadowBreathe 3.6s ease-in-out infinite;
+  }
+}

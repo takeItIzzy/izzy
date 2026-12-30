@@ -1,0 +1,498 @@
+@custom-variant dark (&:is(.dark *));
+
+/* Catppuccin Latte (Light) & Mocha (Dark) + Lavender L0 design tokens. */
+
+:root {
+  /* Catppuccin Latte primitives */
+  --ctp-latte-sidebar: #c7cfe0;
+  --ctp-latte-base: #eff1f5;
+  --ctp-latte-mantle: #e6e9ef;
+  --ctp-latte-card: rgba(255, 255, 255, 0.62);
+  --ctp-latte-white: #ffffff;
+  --ctp-latte-text: #4c4f69;
+  --ctp-latte-subtext1: #5c5f77;
+  --ctp-latte-subtext0: #6c6f85;
+  --ctp-latte-lavender: #7287fd;
+  --ctp-latte-lavender-strong: #5669d4;
+  --ctp-latte-accent-soft: #dce1fa;
+  --ctp-latte-green: #40a02b;
+  --ctp-latte-teal: #179299;
+  --ctp-latte-teal-strong: #0e7278;
+  --ctp-latte-yellow: #df8e1d;
+  --ctp-latte-yellow-strong: #9a5d07;
+  --ctp-latte-red: #d20f39;
+  --ctp-latte-blue: #1e66f5;
+  /* Semantic tokens */
+  --background: var(--ctp-latte-base);
+  --foreground: var(--ctp-latte-text);
+  --card: var(--ctp-latte-card);
+  --card-foreground: var(--ctp-latte-text);
+  --popover: var(--ctp-latte-white);
+  --popover-foreground: var(--ctp-latte-text);
+  --primary: var(--ctp-latte-lavender);
+  --primary-foreground: var(--ctp-latte-white);
+  --primary-soft: var(--ctp-latte-accent-soft);
+  --primary-text: var(--ctp-latte-lavender-strong);
+  --secondary: rgba(76, 79, 105, 0.055);
+  --secondary-foreground: var(--ctp-latte-subtext1);
+  --muted: var(--ctp-latte-mantle);
+  --muted-foreground: var(--ctp-latte-subtext0);
+  --accent: rgba(76, 79, 105, 0.085);
+  --accent-foreground: var(--ctp-latte-text);
+  --surface-sidebar: var(--ctp-latte-sidebar);
+  --surface-active: rgba(76, 79, 105, 0.12);
+  --border: rgba(76, 79, 105, 0.11);
+  --border-strong: rgba(76, 79, 105, 0.19);
+  --input: rgba(76, 79, 105, 0.19);
+  --ring: var(--ctp-latte-lavender);
+  /* Feedback & provider status tokens */
+  --destructive: var(--ctp-latte-red);
+  --destructive-foreground: var(--ctp-latte-white);
+  --destructive-soft: rgba(210, 15, 57, 0.1);
+  --success: var(--ctp-latte-green);
+  --success-foreground: var(--ctp-latte-white);
+  --success-soft: rgba(64, 160, 43, 0.12);
+  --warning: var(--ctp-latte-yellow);
+  --warning-foreground: var(--ctp-latte-text);
+  --warning-soft: rgba(223, 142, 29, 0.14);
+  --ds-warning-text: var(--ctp-latte-yellow-strong);
+  --info: var(--ctp-latte-blue);
+  --info-soft: rgba(30, 102, 245, 0.1);
+  --media-scrim: rgba(17, 17, 27, 0.72);
+  --provider-codex: var(--ctp-latte-green);
+  --provider-antigravity: var(--ctp-latte-lavender);
+  --ds-workflow: var(--ctp-latte-teal);
+  --ds-workflow-soft: rgba(23, 146, 153, 0.12);
+  --ds-workflow-text: var(--ctp-latte-teal-strong);
+  /* Typography, motion, radii & shadows */
+  --ds-font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+  --ds-font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ds-duration-fast: 120ms;
+  --ds-duration-base: 160ms;
+  --ds-duration-panel: 260ms;
+  --ds-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ds-shadow-panel: 0 2px 10px -2px rgba(76, 79, 105, 0.08), 0 1px 3px rgba(76, 79, 105, 0.04);
+  --ds-shadow-card: 0 1px 2px rgba(76, 79, 105, 0.05), 0 3px 8px -3px rgba(76, 79, 105, 0.07);
+  --ds-shadow-sidechat:
+    -8px 0 24px -6px rgba(76, 79, 105, 0.11), -2px 0 6px -2px rgba(76, 79, 105, 0.05);
+  --ds-shadow-popover:
+    0 12px 28px -6px rgba(76, 79, 105, 0.14), 0 4px 10px -3px rgba(76, 79, 105, 0.06);
+  --ds-badge-label-text: #4d526b;
+  --ds-badge-label-bg: rgba(255, 255, 255, 0.93);
+  --ds-badge-label-rim: rgba(76, 79, 105, 0.08);
+  --ds-badge-label-inset: rgba(255, 255, 255, 0.96);
+  --ds-badge-ws-dome-1: rgba(88, 102, 252, 0.72);
+  --ds-badge-ws-dome-2: rgba(136, 124, 255, 0.36);
+  --ds-badge-ws-shadow-far: rgba(88, 98, 245, 0.34);
+  --ds-badge-ws-shadow-near: rgba(80, 90, 228, 0.15);
+  --ds-badge-tasks-dome-1: rgba(252, 86, 62, 0.7);
+  --ds-badge-tasks-dome-2: rgba(255, 150, 72, 0.36);
+  --ds-badge-tasks-shadow-far: rgba(246, 86, 58, 0.34);
+  --ds-badge-tasks-shadow-near: rgba(235, 72, 56, 0.15);
+  --ds-badge-wf-dome-1: rgba(14, 204, 130, 0.68);
+  --ds-badge-wf-dome-2: rgba(30, 224, 184, 0.36);
+  --ds-badge-wf-shadow-far: rgba(14, 194, 126, 0.34);
+  --ds-badge-wf-shadow-near: rgba(10, 168, 116, 0.15);
+  --ds-badge-bot-dome-1: rgba(116, 98, 248, 0.72);
+  --ds-badge-bot-dome-2: rgba(154, 144, 255, 0.36);
+  --ds-badge-bot-shadow-far: rgba(98, 82, 224, 0.36);
+  --ds-badge-bot-shadow-near: rgba(74, 64, 178, 0.18);
+  --ds-butler-user-bg: linear-gradient(145deg, #687bf4 0%, #5669d4 100%);
+  --ds-butler-user-fg: #ffffff;
+  --ds-shell-glow-1: #ffffff;
+  --ds-shell-glow-2: rgba(255, 255, 255, 0.96);
+  --ds-shell-glow-3: rgba(255, 255, 255, 0.56);
+  --ds-shell-glow-4: rgba(255, 255, 255, 0.14);
+  --ds-shell-shade: rgba(76, 79, 105, 0.22);
+  --ds-surface-panel: rgba(255, 255, 255, 0.22);
+  --ds-aura-c1: #5f74f2;
+  --ds-aura-c2: #7e92ff;
+  --ds-aura-c3: #adb8ff;
+  --ds-aura-orb-c1: #7b8ef9;
+  --ds-aura-orb-c2: #88c5ff;
+  --ds-aura-orb-c3: #c4d0ff;
+  --ds-wf-aura-pending-c1: #7d85a6;
+  --ds-wf-aura-pending-c2: #a5adc9;
+  --ds-wf-aura-pending-c3: #d2d7e8;
+  --ds-wf-aura-running-c1: #557cf8;
+  --ds-wf-aura-running-c2: #6b7df8;
+  --ds-wf-aura-running-c3: #8b85fc;
+  --ds-wf-aura-success-c1: #1da888;
+  --ds-wf-aura-success-c2: #38c0a4;
+  --ds-wf-aura-success-c3: #68d6c0;
+  --ds-wf-aura-error-c1: #e65072;
+  --ds-wf-aura-error-c2: #f07284;
+  --ds-wf-aura-error-c3: #f79aa4;
+  --ds-wf-aura-waiting-c1: #e68e28;
+  --ds-wf-aura-waiting-c2: #f0a848;
+  --ds-wf-aura-waiting-c3: #f7c876;
+  --ds-wf-glass-veil-1: rgba(255, 255, 255, 0.04);
+  --ds-wf-glass-veil-2: rgba(255, 255, 255, 0);
+  --ds-wf-glass-veil-3: rgba(255, 255, 255, 0.02);
+  --ds-wf-glass-sheen-1: rgba(255, 255, 255, 0.32);
+  --ds-wf-glass-sheen-2: rgba(255, 255, 255, 0.06);
+  --ds-wf-dot: rgba(76, 79, 105, 0.13);
+  --ds-wf-node-bg: rgba(242, 245, 252, 0.84);
+  --ds-wf-node-bg-pending: rgba(238, 241, 249, 0.64);
+  --ds-wf-node-bg-done: rgba(242, 245, 252, 0.84);
+  --ds-wf-node-bg-active: rgba(240, 243, 251, 0.82);
+  --ds-wf-node-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(76, 79, 105, 0.085),
+    0 2px 6px rgba(76, 79, 105, 0.045), 0 10px 22px -8px rgba(76, 79, 105, 0.085);
+  --ds-wf-node-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(76, 79, 105, 0.15),
+    0 4px 10px rgba(76, 79, 105, 0.065), 0 16px 32px -8px rgba(76, 79, 105, 0.14);
+  --ds-wf-node-shadow-done:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(28, 162, 134, 0.15),
+    0 2px 6px -1px rgba(28, 162, 134, 0.1), 0 10px 24px -8px rgba(28, 162, 134, 0.2);
+  --ds-wf-node-shadow-sel-running:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(95, 116, 242, 0.56),
+    0 16px 38px -8px rgba(85, 108, 242, 0.28);
+  --ds-wf-node-shadow-sel-done:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(29, 168, 136, 0.54),
+    0 16px 38px -8px rgba(24, 148, 126, 0.22);
+  --ds-wf-node-shadow-sel-error:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(230, 80, 114, 0.54),
+    0 16px 38px -8px rgba(220, 64, 104, 0.22);
+  --ds-wf-node-shadow-sel-waiting:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(230, 142, 40, 0.54),
+    0 16px 38px -8px rgba(224, 144, 38, 0.22);
+  --ds-wf-node-shadow-sel-neutral:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(76, 79, 105, 0.36),
+    0 16px 32px -8px rgba(76, 79, 105, 0.16);
+  --ds-wf-node-shadow-running:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(95, 118, 244, 0.14),
+    0 2px 6px -1px rgba(95, 118, 244, 0.12), 0 10px 24px -8px rgba(95, 118, 244, 0.24);
+  --ds-wf-node-shadow-waiting:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(224, 142, 38, 0.16),
+    0 2px 6px -1px rgba(224, 142, 38, 0.11), 0 10px 24px -8px rgba(224, 142, 38, 0.22);
+  --ds-wf-node-shadow-error:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(226, 78, 110, 0.16),
+    0 2px 6px -1px rgba(226, 78, 110, 0.11), 0 10px 24px -8px rgba(226, 78, 110, 0.22);
+  --ds-segmented-track-bg: rgba(76, 79, 105, 0.1);
+  --ds-segmented-track-shadow:
+    inset 0 1px 2px rgba(76, 79, 105, 0.08), inset 0 0 0 1px rgba(76, 79, 105, 0.08);
+  --ds-segmented-thumb-bg: var(--ctp-latte-white);
+  --ds-segmented-thumb-shadow:
+    0 1px 3px rgba(76, 79, 105, 0.16), 0 1px 1px rgba(76, 79, 105, 0.06),
+    0 0 0 0.5px rgba(76, 79, 105, 0.08);
+  --ds-mobile-stage-base: #d4dceb;
+  --ds-mobile-stage-glow-1: rgba(255, 255, 255, 0.85);
+  --ds-mobile-stage-glow-2: rgba(162, 178, 252, 0.32);
+  --ds-mobile-frame-1: rgba(255, 255, 255, 0.92);
+  --ds-mobile-frame-2: rgba(186, 196, 220, 0.9);
+  --ds-mobile-frame-3: rgba(142, 154, 184, 0.94);
+  --ds-mobile-glass-bg: rgba(255, 255, 255, 0.68);
+  --ds-mobile-glass-bg-elevated: rgba(255, 255, 255, 0.86);
+  --ds-mobile-glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(76, 79, 105, 0.08),
+    0 1px 2px rgba(76, 79, 105, 0.05), 0 4px 12px -4px rgba(76, 79, 105, 0.07);
+  --ds-mobile-elevated-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(76, 79, 105, 0.1),
+    0 2px 6px -1px rgba(76, 79, 105, 0.08), 0 10px 22px -8px rgba(76, 79, 105, 0.14);
+  --ds-mobile-rim-1: rgba(255, 255, 255, 0.62);
+  --ds-mobile-rim-2: rgba(255, 255, 255, 0.14);
+  --ds-mobile-dock-bg: rgba(238, 241, 250, 0.74);
+  --ds-mobile-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(76, 79, 105, 0.05),
+    0 0 0 1px rgba(76, 79, 105, 0.09), 0 4px 12px -2px rgba(76, 79, 105, 0.09),
+    0 14px 32px -10px rgba(76, 79, 105, 0.18);
+  --ds-mobile-dock-lens-1: rgba(255, 255, 255, 0.96);
+  --ds-mobile-dock-lens-2: rgba(235, 240, 254, 0.78);
+  --ds-mobile-dock-lens-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1), 0 0 0 1px rgba(114, 135, 253, 0.18),
+    0 2px 8px -2px rgba(86, 105, 212, 0.22);
+  --ds-mobile-sheet-shadow:
+    0 -4px 12px -2px rgba(76, 79, 105, 0.08), 0 -16px 36px -10px rgba(76, 79, 105, 0.18);
+  --ds-mobile-cta-bg: linear-gradient(145deg, #7488ff 0%, #586be6 100%);
+  --ds-mobile-cta-fg: #ffffff;
+  --ds-mobile-cta-fg-muted: rgba(255, 255, 255, 0.8);
+  --ds-mobile-cta-icon-bg: rgba(255, 255, 255, 0.2);
+  --ds-mobile-cta-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 1px rgba(86, 105, 212, 0.22),
+    0 1px 3px rgba(86, 105, 212, 0.16), 0 5px 14px -4px rgba(95, 116, 242, 0.28);
+  --ds-qr-surface: #ffffff;
+  --ds-qr-ink: #1e1e2e;
+  --ds-scanner-vignette: radial-gradient(circle, transparent 52%, rgba(30, 34, 58, 0.28));
+  --ds-scanner-beam-glow: linear-gradient(transparent 0%, rgba(114, 135, 253, 0.4) 100%);
+  --ds-scanner-reticle-glow: drop-shadow(0 0 6px rgba(114, 135, 253, 0.45));
+  --ds-orb-hero-shadow:
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.9), inset 0 -6px 14px rgba(102, 122, 255, 0.34),
+    inset 0 0 18px rgba(255, 255, 255, 0.48), 0 16px 36px -6px rgba(96, 118, 255, 0.48),
+    0 6px 16px -2px rgba(126, 186, 255, 0.36), 0 0 28px rgba(136, 152, 255, 0.28);
+  --ds-orb-hero-shadow-success:
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.9), inset 0 -6px 14px rgba(29, 168, 136, 0.34),
+    inset 0 0 18px rgba(255, 255, 255, 0.48), 0 16px 36px -6px rgba(29, 168, 136, 0.46),
+    0 6px 16px -2px rgba(72, 214, 186, 0.36), 0 0 28px rgba(56, 192, 164, 0.28);
+  --radius: 0.75rem;
+}
+
+.dark {
+  /* Catppuccin Mocha primitives */
+  --ctp-mocha-crust: #11111b;
+  --ctp-mocha-shell: #0e0e17;
+  --ctp-mocha-base: #1e1e2e;
+  --ctp-mocha-surface0: #313244;
+  --ctp-mocha-card: #262638;
+  --ctp-mocha-text: #cdd6f4;
+  --ctp-mocha-subtext1: #bac2de;
+  --ctp-mocha-subtext0: #9399b2;
+  --ctp-mocha-lavender: #b4befe;
+  --ctp-mocha-accent-soft: #2d304a;
+  --ctp-mocha-green: #a6e3a1;
+  --ctp-mocha-teal: #94e2d5;
+  --ctp-mocha-yellow: #f9e2af;
+  --ctp-mocha-red: #f38ba8;
+  --ctp-mocha-blue: #89b4fa;
+  /* Semantic tokens */
+  --background: var(--ctp-mocha-base);
+  --foreground: var(--ctp-mocha-text);
+  --card: var(--ctp-mocha-card);
+  --card-foreground: var(--ctp-mocha-text);
+  --popover: var(--ctp-mocha-card);
+  --popover-foreground: var(--ctp-mocha-text);
+  --primary: var(--ctp-mocha-lavender);
+  --primary-foreground: var(--ctp-mocha-crust);
+  --primary-soft: var(--ctp-mocha-accent-soft);
+  --primary-text: var(--ctp-mocha-lavender);
+  --secondary: rgba(205, 214, 244, 0.07);
+  --secondary-foreground: var(--ctp-mocha-subtext1);
+  --muted: var(--ctp-mocha-surface0);
+  --muted-foreground: var(--ctp-mocha-subtext0);
+  --accent: rgba(205, 214, 244, 0.1);
+  --accent-foreground: var(--ctp-mocha-text);
+  --surface-sidebar: var(--ctp-mocha-shell);
+  --surface-active: rgba(205, 214, 244, 0.14);
+  --border: rgba(205, 214, 244, 0.09);
+  --border-strong: rgba(205, 214, 244, 0.16);
+  --input: rgba(205, 214, 244, 0.16);
+  --ring: var(--ctp-mocha-lavender);
+  /* Feedback & provider status tokens */
+  --destructive: var(--ctp-mocha-red);
+  --destructive-foreground: var(--ctp-mocha-crust);
+  --destructive-soft: rgba(243, 139, 168, 0.14);
+  --success: var(--ctp-mocha-green);
+  --success-foreground: var(--ctp-mocha-crust);
+  --success-soft: rgba(166, 227, 161, 0.14);
+  --warning: var(--ctp-mocha-yellow);
+  --warning-foreground: var(--ctp-mocha-yellow);
+  --warning-soft: rgba(249, 226, 175, 0.14);
+  --ds-warning-text: var(--ctp-mocha-yellow);
+  --info: var(--ctp-mocha-blue);
+  --info-soft: rgba(137, 180, 250, 0.14);
+  --media-scrim: rgba(17, 17, 27, 0.8);
+  --provider-codex: var(--ctp-mocha-green);
+  --provider-antigravity: var(--ctp-mocha-lavender);
+  --ds-workflow: var(--ctp-mocha-teal);
+  --ds-workflow-soft: rgba(148, 226, 213, 0.14);
+  --ds-workflow-text: var(--ctp-mocha-teal);
+  /* Shadows */
+  --ds-shadow-panel: 0 4px 16px -4px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.25);
+  --ds-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), 0 4px 10px -4px rgba(0, 0, 0, 0.28);
+  --ds-shadow-sidechat: -10px 0 28px -6px rgba(0, 0, 0, 0.36), -2px 0 8px -2px rgba(0, 0, 0, 0.24);
+  --ds-shadow-popover: 0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 6px 12px -4px rgba(0, 0, 0, 0.32);
+  --ds-badge-label-text: #e6eaf8;
+  --ds-badge-label-bg: rgba(34, 36, 52, 0.92);
+  --ds-badge-label-rim: rgba(255, 255, 255, 0.09);
+  --ds-badge-label-inset: rgba(255, 255, 255, 0.14);
+  --ds-badge-ws-dome-1: rgba(130, 140, 255, 0.8);
+  --ds-badge-ws-dome-2: rgba(162, 150, 255, 0.42);
+  --ds-badge-ws-shadow-far: rgba(98, 110, 255, 0.42);
+  --ds-badge-ws-shadow-near: rgba(42, 48, 140, 0.34);
+  --ds-badge-tasks-dome-1: rgba(255, 100, 70, 0.72);
+  --ds-badge-tasks-dome-2: rgba(255, 156, 84, 0.36);
+  --ds-badge-tasks-shadow-far: rgba(255, 96, 64, 0.42);
+  --ds-badge-tasks-shadow-near: rgba(140, 44, 36, 0.34);
+  --ds-badge-wf-dome-1: rgba(22, 218, 144, 0.68);
+  --ds-badge-wf-dome-2: rgba(40, 232, 192, 0.34);
+  --ds-badge-wf-shadow-far: rgba(22, 212, 142, 0.4);
+  --ds-badge-wf-shadow-near: rgba(16, 112, 82, 0.34);
+  --ds-badge-bot-dome-1: rgba(154, 138, 255, 0.78);
+  --ds-badge-bot-dome-2: rgba(118, 102, 242, 0.38);
+  --ds-badge-bot-shadow-far: rgba(124, 104, 252, 0.44);
+  --ds-badge-bot-shadow-near: rgba(58, 46, 144, 0.36);
+  --ds-butler-user-bg: linear-gradient(145deg, #5663bd 0%, #4652a3 100%);
+  --ds-butler-user-fg: #f5f7ff;
+  --ds-shell-glow-1: rgba(205, 214, 244, 0.25);
+  --ds-shell-glow-2: rgba(205, 214, 244, 0.18);
+  --ds-shell-glow-3: rgba(205, 214, 244, 0.085);
+  --ds-shell-glow-4: rgba(205, 214, 244, 0.02);
+  --ds-shell-shade: rgba(0, 0, 0, 0.48);
+  --ds-surface-panel: rgba(24, 24, 37, 0.38);
+  --ds-aura-c1: #7488f7;
+  --ds-aura-c2: #9aa8ff;
+  --ds-aura-c3: #c5ceff;
+  --ds-aura-orb-c1: #7488f7;
+  --ds-aura-orb-c2: #7dc4ff;
+  --ds-aura-orb-c3: #c8b4ff;
+  --ds-wf-aura-pending-c1: #3b405c;
+  --ds-wf-aura-pending-c2: #52597c;
+  --ds-wf-aura-pending-c3: #6c7499;
+  --ds-wf-aura-running-c1: #546cff;
+  --ds-wf-aura-running-c2: #52a8ff;
+  --ds-wf-aura-running-c3: #9274ff;
+  --ds-wf-aura-success-c1: #1e8f73;
+  --ds-wf-aura-success-c2: #289c94;
+  --ds-wf-aura-success-c3: #42b58e;
+  --ds-wf-aura-error-c1: #cf3a5e;
+  --ds-wf-aura-error-c2: #d95a54;
+  --ds-wf-aura-error-c3: #b5447a;
+  --ds-wf-aura-waiting-c1: #c98226;
+  --ds-wf-aura-waiting-c2: #cf683c;
+  --ds-wf-aura-waiting-c3: #cca234;
+  --ds-wf-glass-veil-1: rgba(44, 46, 72, 0.22);
+  --ds-wf-glass-veil-2: rgba(24, 26, 42, 0.1);
+  --ds-wf-glass-veil-3: rgba(18, 20, 34, 0.26);
+  --ds-wf-glass-sheen-1: rgba(255, 255, 255, 0.1);
+  --ds-wf-glass-sheen-2: rgba(255, 255, 255, 0.02);
+  --ds-wf-dot: rgba(205, 214, 244, 0.09);
+  --ds-wf-node-bg: rgba(34, 36, 52, 0.78);
+  --ds-wf-node-bg-pending: rgba(32, 33, 48, 0.64);
+  --ds-wf-node-bg-done: rgba(31, 34, 49, 0.8);
+  --ds-wf-node-bg-active: rgba(26, 28, 43, 0.86);
+  --ds-wf-node-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(205, 214, 244, 0.07),
+    0 3px 8px rgba(0, 0, 0, 0.3), 0 14px 28px -8px rgba(0, 0, 0, 0.42);
+  --ds-wf-node-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(205, 214, 244, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.36), 0 20px 38px -8px rgba(0, 0, 0, 0.52);
+  --ds-wf-node-shadow-done:
+    inset 0 1px 0 rgba(218, 255, 244, 0.12), 0 0 0 1px rgba(66, 188, 154, 0.18),
+    0 3px 10px -2px rgba(10, 42, 36, 0.44), 0 12px 26px -8px rgba(30, 152, 124, 0.22);
+  --ds-wf-node-shadow-sel-running:
+    inset 0 1px 0 rgba(240, 244, 255, 0.16), 0 0 0 1.5px rgba(180, 190, 254, 0.58),
+    0 16px 38px -8px rgba(114, 135, 253, 0.34);
+  --ds-wf-node-shadow-sel-done:
+    inset 0 1px 0 rgba(240, 244, 255, 0.16), 0 0 0 1.5px rgba(66, 181, 142, 0.56),
+    0 16px 38px -8px rgba(30, 143, 115, 0.28);
+  --ds-wf-node-shadow-sel-error:
+    inset 0 1px 0 rgba(240, 244, 255, 0.16), 0 0 0 1.5px rgba(243, 139, 168, 0.56),
+    0 16px 38px -8px rgba(207, 58, 94, 0.28);
+  --ds-wf-node-shadow-sel-waiting:
+    inset 0 1px 0 rgba(240, 244, 255, 0.16), 0 0 0 1.5px rgba(249, 226, 175, 0.54),
+    0 16px 38px -8px rgba(201, 130, 38, 0.26);
+  --ds-wf-node-shadow-sel-neutral:
+    inset 0 1px 0 rgba(240, 244, 255, 0.16), 0 0 0 1.5px rgba(205, 214, 244, 0.42),
+    0 16px 34px -8px rgba(0, 0, 0, 0.5);
+  --ds-wf-node-shadow-running:
+    inset 0 1px 0 rgba(224, 234, 255, 0.12), 0 0 0 1px rgba(132, 152, 255, 0.18),
+    0 3px 10px -2px rgba(18, 26, 70, 0.44), 0 12px 26px -8px rgba(86, 114, 255, 0.28);
+  --ds-wf-node-shadow-waiting:
+    inset 0 1px 0 rgba(255, 240, 214, 0.12), 0 0 0 1px rgba(242, 180, 92, 0.18),
+    0 3px 10px -2px rgba(56, 34, 12, 0.44), 0 12px 26px -8px rgba(208, 132, 42, 0.24);
+  --ds-wf-node-shadow-error:
+    inset 0 1px 0 rgba(255, 224, 232, 0.12), 0 0 0 1px rgba(243, 126, 154, 0.18),
+    0 3px 10px -2px rgba(56, 16, 28, 0.44), 0 12px 26px -8px rgba(207, 58, 94, 0.24);
+  --ds-segmented-track-bg: rgba(12, 13, 22, 0.54);
+  --ds-segmented-track-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 0 0 1px rgba(205, 214, 244, 0.08);
+  --ds-segmented-thumb-bg: rgba(54, 57, 84, 0.96);
+  --ds-segmented-thumb-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.36),
+    0 0 0 0.5px rgba(205, 214, 244, 0.12);
+  --ds-mobile-stage-base: #07080f;
+  --ds-mobile-stage-glow-1: rgba(94, 114, 255, 0.26);
+  --ds-mobile-stage-glow-2: rgba(38, 178, 170, 0.15);
+  --ds-mobile-frame-1: rgba(205, 214, 244, 0.38);
+  --ds-mobile-frame-2: rgba(48, 52, 76, 0.94);
+  --ds-mobile-frame-3: rgba(24, 26, 40, 0.98);
+  --ds-mobile-glass-bg: rgba(24, 26, 42, 0.68);
+  --ds-mobile-glass-bg-elevated: rgba(30, 32, 52, 0.8);
+  --ds-mobile-glass-shadow:
+    inset 0 1px 0 rgba(235, 242, 255, 0.12), inset 0 0 0 1px rgba(205, 214, 244, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.24), 0 6px 16px -6px rgba(0, 0, 0, 0.34);
+  --ds-mobile-elevated-shadow:
+    inset 0 1px 0 rgba(235, 242, 255, 0.15), inset 0 0 0 1px rgba(205, 214, 244, 0.11),
+    0 3px 8px -2px rgba(0, 0, 0, 0.34), 0 12px 26px -8px rgba(0, 0, 0, 0.48);
+  --ds-mobile-rim-1: rgba(255, 255, 255, 0.14);
+  --ds-mobile-rim-2: rgba(255, 255, 255, 0.03);
+  --ds-mobile-dock-bg: rgba(18, 20, 34, 0.72);
+  --ds-mobile-dock-shadow:
+    inset 0 1px 0 rgba(240, 244, 255, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 0 0 1px rgba(205, 214, 244, 0.12), 0 4px 12px -2px rgba(0, 0, 0, 0.4),
+    0 16px 38px -10px rgba(0, 0, 0, 0.64);
+  --ds-mobile-dock-lens-1: rgba(205, 214, 244, 0.16);
+  --ds-mobile-dock-lens-2: rgba(114, 135, 253, 0.1);
+  --ds-mobile-dock-lens-shadow:
+    inset 0 1px 0 rgba(240, 246, 255, 0.24), 0 0 0 1px rgba(180, 190, 254, 0.18),
+    0 3px 10px -3px rgba(96, 118, 255, 0.28);
+  --ds-mobile-sheet-shadow:
+    0 -4px 12px -2px rgba(0, 0, 0, 0.34), 0 -18px 40px -10px rgba(0, 0, 0, 0.62);
+  --ds-mobile-cta-bg: linear-gradient(145deg, #7287fd 0%, #5568e3 100%);
+  --ds-mobile-cta-fg: #ffffff;
+  --ds-mobile-cta-fg-muted: rgba(255, 255, 255, 0.8);
+  --ds-mobile-cta-icon-bg: rgba(255, 255, 255, 0.18);
+  --ds-mobile-cta-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(180, 190, 254, 0.26),
+    0 2px 5px rgba(0, 0, 0, 0.3), 0 6px 16px -5px rgba(102, 122, 255, 0.36);
+  --ds-scanner-vignette: radial-gradient(circle, transparent 48%, rgba(10, 10, 18, 0.55));
+  --ds-scanner-beam-glow: linear-gradient(transparent 0%, rgba(180, 190, 254, 0.45) 100%);
+  --ds-scanner-reticle-glow: drop-shadow(0 0 8px rgba(180, 190, 254, 0.55));
+  --ds-orb-hero-shadow:
+    inset 0 1.5px 2.5px rgba(240, 245, 255, 0.68), inset 0 -6px 16px rgba(114, 135, 253, 0.48),
+    inset 0 0 18px rgba(180, 196, 255, 0.34), 0 18px 42px -6px rgba(96, 118, 255, 0.62),
+    0 6px 18px -2px rgba(125, 196, 255, 0.38), 0 0 36px rgba(132, 148, 255, 0.36);
+  --ds-orb-hero-shadow-success:
+    inset 0 1.5px 2.5px rgba(236, 255, 248, 0.68), inset 0 -6px 16px rgba(30, 143, 115, 0.48),
+    inset 0 0 18px rgba(148, 226, 213, 0.34), 0 18px 42px -6px rgba(30, 168, 136, 0.58),
+    0 6px 18px -2px rgba(66, 181, 142, 0.38), 0 0 36px rgba(56, 192, 164, 0.34);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-text: var(--primary-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-active: var(--surface-active);
+  --color-surface-panel: var(--ds-surface-panel);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-text: var(--ds-warning-text);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-media-scrim: var(--media-scrim);
+  --color-provider-codex: var(--provider-codex);
+  --color-provider-antigravity: var(--provider-antigravity);
+  --color-workflow: var(--ds-workflow);
+  --color-workflow-soft: var(--ds-workflow-soft);
+  --color-workflow-text: var(--ds-workflow-text);
+
+  --font-sans: var(--ds-font-sans);
+  --font-mono: var(--ds-font-mono);
+
+  --shadow-panel: var(--ds-shadow-panel);
+  --shadow-card: var(--ds-shadow-card);
+  --shadow-sidechat: var(--ds-shadow-sidechat);
+  --shadow-popover: var(--ds-shadow-popover);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+}

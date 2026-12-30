@@ -1,0 +1,201 @@
+.row {
+  --queue-action-radius-top-end: 0px;
+  --queue-action-radius-bottom-end: 0px;
+  --queue-action-enter-base: 75ms;
+  --queue-action-enter-step: 45ms;
+  --queue-action-hop-spring: linear(
+    0,
+    0.148 6.2%,
+    0.477 12.5%,
+    0.831 18.8%,
+    1.103 25%,
+    1.247 31.2%,
+    1.272 37.5%,
+    1.212 43.8%,
+    1.116 50%,
+    1.022 56.2%,
+    0.957 62.5%,
+    0.927 68.8%,
+    0.928 75%,
+    0.949 81.2%,
+    0.976 87.5%,
+    1 93.8%,
+    1
+  );
+}
+
+.row[data-queue-first-in-batch] {
+  --queue-action-radius-top-end: calc(var(--radius-xl) - 1px);
+}
+
+.row[data-queue-last-in-batch] {
+  --queue-action-radius-bottom-end: calc(var(--radius-xl) - 1px);
+}
+
+.row:has([data-queue-actions]) {
+  clip-path: inset(
+    0 round 0 var(--queue-action-radius-top-end) var(--queue-action-radius-bottom-end) 0
+  );
+}
+
+.row:has([data-queue-actions]) [data-queue-content] {
+  mask-image: linear-gradient(
+    to right,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - 124px),
+    transparent calc(100% - 76px),
+    transparent 100%
+  );
+  mask-size: calc(100% + 124px) 100%;
+  mask-repeat: no-repeat;
+  mask-position: 0 0;
+}
+
+.row:has([data-queue-actions]):hover [data-queue-content],
+.row:has([data-queue-actions] :focus-visible) [data-queue-content] {
+  mask-position: -120px 0;
+}
+
+.actionGroup {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 40px;
+  padding-inline-end: 8px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.row:hover .actionGroup,
+.actionGroup:has(:focus-visible) {
+  opacity: 1;
+}
+
+.actionBackdropSoft,
+.actionBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-start-end-radius: var(--queue-action-radius-top-end);
+  border-end-end-radius: var(--queue-action-radius-bottom-end);
+}
+
+.actionBackdropSoft {
+  backdrop-filter: blur(2.5px);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    var(--foreground) 22px,
+    var(--foreground) 100%
+  );
+}
+
+.actionBackdrop {
+  backdrop-filter: blur(8px);
+  mask-image: linear-gradient(
+    to right,
+    transparent 8px,
+    var(--foreground) 40px,
+    var(--foreground) 100%
+  );
+}
+
+.actionButtons {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.row:hover .actionButtons,
+.actionGroup:has(:focus-visible) .actionButtons {
+  pointer-events: auto;
+}
+
+.actionItem {
+  display: inline-flex;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row:has([data-queue-actions]) [data-queue-content] {
+    transition: mask-position 190ms cubic-bezier(0.32, 0, 0.24, 1);
+  }
+
+  .row:has([data-queue-actions]):hover [data-queue-content],
+  .row:has([data-queue-actions] :focus-visible) [data-queue-content] {
+    transition: mask-position 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .actionGroup {
+    opacity: 1;
+  }
+
+  .actionBackdropSoft,
+  .actionBackdrop {
+    opacity: 0;
+    transition: opacity 190ms cubic-bezier(0.32, 0, 0.24, 1);
+  }
+
+  .row:hover .actionBackdropSoft,
+  .row:hover .actionBackdrop,
+  .actionGroup:has(:focus-visible) .actionBackdropSoft,
+  .actionGroup:has(:focus-visible) .actionBackdrop {
+    opacity: 1;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .actionButtons {
+    transform: translate3d(calc(100% + 10px), 0, 0);
+    transition: transform 190ms cubic-bezier(0.32, 0, 0.24, 1);
+  }
+
+  .row:hover .actionButtons,
+  .actionGroup:has(:focus-visible) .actionButtons {
+    transform: translate3d(0, 0, 0);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .actionItem {
+    --action-delay: 0ms;
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.76);
+    transition:
+      opacity 1ms linear 200ms,
+      transform 1ms linear 200ms;
+  }
+
+  @supports (transition-delay: calc(sibling-index() * 0.1s)) {
+    .actionItem {
+      --action-delay: calc(
+        var(--queue-action-enter-base) + (sibling-index() - 1) * var(--queue-action-enter-step)
+      );
+    }
+  }
+
+  @supports not (transition-delay: calc(sibling-index() * 0.1s)) {
+    .actionItem:nth-child(1) {
+      --action-delay: var(--queue-action-enter-base);
+    }
+    .actionItem:nth-child(2) {
+      --action-delay: calc(var(--queue-action-enter-base) + var(--queue-action-enter-step));
+    }
+    .actionItem:nth-child(3) {
+      --action-delay: calc(var(--queue-action-enter-base) + var(--queue-action-enter-step) * 2);
+    }
+  }
+
+  .row:hover .actionItem,
+  .actionGroup:has(:focus-visible) .actionItem {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      opacity 140ms ease-out var(--action-delay),
+      transform 380ms var(--queue-action-hop-spring) var(--action-delay);
+  }
+}

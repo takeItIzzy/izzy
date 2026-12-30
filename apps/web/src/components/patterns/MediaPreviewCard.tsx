@@ -1,0 +1,100 @@
+import { PanelRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { formatFileSize } from '@/lib/attachments';
+import { ArtifactTypeIcon } from './ArtifactTypeIcon';
+import { LocalFileContextMenu, LocalPathTooltip } from './LocalFileTrigger';
+import { ImageArtifactView, VideoArtifactView } from './MediaArtifactViews';
+import type { LightboxItem } from './MediaLightbox';
+
+export type MediaPreviewKind = 'image' | 'video';
+export type MediaPreviewStatus = 'ready' | 'resolving' | 'error';
+
+export interface MediaPreviewCardProps {
+  readonly kind: MediaPreviewKind;
+  readonly title: string;
+  readonly url?: string;
+  readonly previewUrl?: string;
+  readonly sizeBytes?: number;
+  readonly status?: MediaPreviewStatus;
+  readonly compact?: boolean;
+  readonly displayPath?: string;
+  readonly archivedHint?: string;
+  readonly onRevealInFinder?: () => void;
+  readonly onPreview?: (item: LightboxItem, sourceEl?: HTMLElement | null) => void;
+  readonly onOpenInDrawer?: () => void;
+}
+
+/**
+ * Unified container card for inline and artifact-drawer image/video previews.
+ */
+export function MediaPreviewCard({
+  kind,
+  title,
+  url,
+  previewUrl,
+  sizeBytes,
+  status = 'ready',
+  compact = true,
+  displayPath,
+  archivedHint,
+  onRevealInFinder,
+  onPreview,
+  onOpenInDrawer,
+}: MediaPreviewCardProps) {
+  const sizeLabel = sizeBytes !== undefined ? formatFileSize(sizeBytes) : null;
+
+  return (
+    <div className="my-2 overflow-hidden rounded-2xl border border-border shadow-card">
+      <LocalFileContextMenu onRevealInFinder={onRevealInFinder}>
+        <div className="flex min-h-10 select-none items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <ArtifactTypeIcon kind={kind} />
+            <LocalPathTooltip displayPath={displayPath} statusHint={archivedHint}>
+              <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap text-[12.5px] leading-5 font-medium text-foreground [text-box:trim-both_cap_alphabetic]">
+                {title}
+              </span>
+            </LocalPathTooltip>
+            {sizeLabel ? (
+              <span className="shrink-0 font-mono text-[11px] leading-none text-muted-foreground tabular-nums [text-box:trim-both_cap_alphabetic]">
+                {sizeLabel}
+              </span>
+            ) : null}
+          </div>
+          {onOpenInDrawer ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="在右侧预览"
+              aria-label="在右侧预览"
+              onClick={onOpenInDrawer}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <PanelRight className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      </LocalFileContextMenu>
+
+      {status === 'resolving' ? (
+        <div className="flex h-[180px] items-center justify-center bg-background text-[12px] text-muted-foreground">
+          加载中...
+        </div>
+      ) : status === 'error' || !url ? (
+        <div className="flex items-center gap-2 bg-background px-3.5 py-4 text-[12px] text-muted-foreground">
+          <ArtifactTypeIcon kind={kind} />
+          <span className="truncate">{title}</span>
+        </div>
+      ) : kind === 'image' ? (
+        <ImageArtifactView
+          artifact={{ title, rawUrl: url }}
+          previewUrl={previewUrl}
+          compact={compact}
+          framed={false}
+          onPreview={onPreview}
+        />
+      ) : (
+        <VideoArtifactView artifact={{ rawUrl: url }} compact={compact} framed={false} />
+      )}
+    </div>
+  );
+}

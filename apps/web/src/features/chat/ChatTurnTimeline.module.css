@@ -1,0 +1,54 @@
+@property --ds-timeline-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ds-timeline-fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.scroller {
+  --ds-timeline-fade-size: 20px;
+  scroll-padding-block: var(--ds-timeline-fade-size);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--foreground) var(--ds-timeline-fade-top),
+    var(--foreground) calc(100% - var(--ds-timeline-fade-bottom)),
+    transparent 100%
+  );
+  animation:
+    timelineFadeTop linear both,
+    timelineFadeBottom linear both;
+  animation-timeline: scroll(self block);
+  animation-range:
+    0 var(--ds-timeline-fade-size),
+    calc(100% - var(--ds-timeline-fade-size)) 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroller {
+    animation-duration: auto !important;
+  }
+}
+
+@keyframes timelineFadeTop {
+  from {
+    --ds-timeline-fade-top: 0px;
+  }
+  to {
+    --ds-timeline-fade-top: var(--ds-timeline-fade-size);
+  }
+}
+
+@keyframes timelineFadeBottom {
+  from {
+    --ds-timeline-fade-bottom: var(--ds-timeline-fade-size);
+  }
+  to {
+    --ds-timeline-fade-bottom: 0px;
+  }
+}

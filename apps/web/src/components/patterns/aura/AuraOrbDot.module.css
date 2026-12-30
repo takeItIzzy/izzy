@@ -1,0 +1,44 @@
+.dot {
+  --orb-c1: var(--ds-aura-orb-c1);
+  --orb-c2: var(--ds-aura-orb-c2);
+  --orb-c3: var(--ds-aura-orb-c3);
+  background: radial-gradient(
+    circle at 34% 30%,
+    var(--orb-c3) 0%,
+    var(--orb-c2) 48%,
+    var(--orb-c1) 100%
+  );
+  will-change: transform, opacity;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: auraOrbDotBreathe 2.2s ease-in-out infinite;
+  }
+}
+
+.default {
+  --orb-c1: var(--ds-aura-orb-c1);
+  --orb-c2: var(--ds-aura-orb-c2);
+  --orb-c3: var(--ds-aura-orb-c3);
+}
+
+.success {
+  --orb-c1: var(--ds-wf-aura-success-c1);
+  --orb-c2: var(--ds-wf-aura-success-c2);
+  --orb-c3: var(--ds-wf-aura-success-c3);
+}
+
+.paused {
+  animation-play-state: paused;
+}
+
+@keyframes auraOrbDotBreathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
