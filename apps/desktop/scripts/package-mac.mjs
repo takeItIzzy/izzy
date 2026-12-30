@@ -18,6 +18,28 @@ const INSTALL_OLD_PATH = '/Applications/.Izzy.app.old';
 const LAUNCH_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE'];
 
 const shouldInstall = process.argv.includes('--install');
+const SUPPORTED_ARCHES = new Set(['arm64', 'x64']);
+
+export function resolvePackageArch(argv = process.argv, hostArch = process.arch) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--arch') {
+      const value = argv[i + 1];
+      if (!value || !SUPPORTED_ARCHES.has(value)) {
+        throw new Error(`Unsupported --arch value: ${value ?? '(missing)'} (expected arm64 or x64)`);
+      }
+      return value;
+    }
+    if (arg.startsWith('--arch=')) {
+      const value = arg.slice('--arch='.length);
+      if (!value || !SUPPORTED_ARCHES.has(value)) {
+        throw new Error(`Unsupported --arch value: ${value || '(missing)'} (expected arm64 or x64)`);
+      }
+      return value;
+    }
+  }
+  return hostArch === 'x64' ? 'x64' : 'arm64';
+}
 
 export function buildCleanLaunchEnv(baseEnv = process.env) {
   const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
@@ -156,7 +178,7 @@ async function main() {
   );
   const version = desktopPkg.version;
   const electronVersion = electronPkg.version;
-  const arch = process.arch === 'x64' ? 'x64' : 'arm64';
+  const arch = resolvePackageArch(process.argv, process.arch);
 
   const stageDir = path.join(desktopDir, '.stage-app');
   const stageAppDir = path.join(stageDir, 'app');

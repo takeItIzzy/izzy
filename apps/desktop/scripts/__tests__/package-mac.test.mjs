@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildCleanLaunchEnv,
+  resolvePackageArch,
   runInstallWithReopen,
   waitForInstalledAppExit,
 } from '../package-mac.mjs';
@@ -177,5 +178,34 @@ describe('buildCleanLaunchEnv', () => {
       TMPDIR: '/var/folders/tmp',
       LANG: 'en_US.UTF-8',
     });
+  });
+});
+
+describe('resolvePackageArch', () => {
+  it('falls back to host architecture when --arch is omitted', () => {
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'arm64'), 'arm64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'x64'), 'x64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'ia32'), 'arm64');
+  });
+
+  it('parses --arch=<val> and --arch <val> forms', () => {
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch=x64'], 'arm64'), 'x64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch=arm64'], 'x64'), 'arm64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch', 'x64'], 'arm64'), 'x64');
+  });
+
+  it('throws on invalid or missing --arch value', () => {
+    assert.throws(
+      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch=universal'], 'arm64'),
+      /Unsupported --arch value/,
+    );
+    assert.throws(
+      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch'], 'arm64'),
+      /Unsupported --arch value/,
+    );
+    assert.throws(
+      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch='], 'arm64'),
+      /Unsupported --arch value/,
+    );
   });
 });

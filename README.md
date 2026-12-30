@@ -8,6 +8,9 @@
     <a href="https://github.com/takeItIzzy/izzy/actions/workflows/ci.yml">
       <img src="https://github.com/takeItIzzy/izzy/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
+    <a href="https://github.com/takeItIzzy/izzy/releases">
+      <img src="https://img.shields.io/github/v/release/takeItIzzy/izzy?label=release&color=blue" alt="GitHub Release" />
+    </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" />
     </a>
@@ -198,7 +201,21 @@ flowchart TB
 | **包管理器** | `pnpm 12+` | Monorepo workspace 管理 |
 | **官方 AI CLI** | 至少安装并登录其一 | OpenAI Codex CLI（`codex`）或 Antigravity CLI（`agy`） |
 
-### 源码启动
+### 下载稳定版安装包（推荐）
+
+前往 [GitHub Releases](https://github.com/takeItIzzy/izzy/releases) 下载对应架构的 macOS `.dmg` 安装包（`arm64` 适用 Apple Silicon，`x64` 适用 Intel Mac；注：`v0.1.0` 仅含源码，自下一个 Release tag 起自动附带双架构 `.dmg` 与 `SHA256SUMS.txt`）：
+
+1. 打开 `.dmg`，将 `Izzy.app` 拖入 `Applications`。
+2. 当前安装包采用 **ad-hoc 签名**（未做 Apple Developer 公证），首次打开前若系统拦截，请执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Izzy.app
+```
+
+### 从源码启动与打包（开发 / 尝鲜）
+
+> [!NOTE]
+> `main` 为持续演进的开发主干（CI 保证可构建）；如需稳定的源码快照，可在克隆后切换到最新 Release tag（例如 `git checkout v0.1.0`）。
 
 ```bash
 # 1. 克隆仓库并安装依赖
@@ -217,15 +234,7 @@ pnpm dev:desktop
 
 - **仅启动 Web 前端开发服务器**：`pnpm dev`（默认 `http://localhost:5173`）
 - **仅启动本地 Daemon 开发模式**：`pnpm dev:daemon`
-
-### 本地打包安装 macOS 应用
-
-```bash
-pnpm install:mac
-```
-
-> [!NOTE]
-> 当前打包脚本会将应用安装至 `/Applications/Izzy.app` 并执行本机 **ad-hoc 签名**（未做 Apple Developer 公证），仅推荐面向本机源码构建使用。
+- **本地打包安装至 `/Applications/Izzy.app`**：`pnpm install:mac`（执行本机 ad-hoc 签名，仅建议本机源码构建使用）
 
 ---
 
@@ -279,7 +288,7 @@ pnpm test:e2e   # 运行 Playwright 全栈端到端测试（需先执行 pnpm bu
 pnpm format     # 使用 oxfmt 自动格式化 apps/web
 ```
 
-工程分层与设计系统约束（L0–L3 + Q 门禁、单文件 `<= 500` 行等）详见 [AGENTS.md](AGENTS.md)。
+工程分层与设计系统约束（L0–L3 + Q 门禁、单文件 `<= 500` 行等）详见 [AGENTS.md](AGENTS.md)；日常开发、本地狗粮与发版流程详见 [docs/releasing.md](docs/releasing.md)。
 
 欢迎提交 Issue 和 Pull Request，尤其欢迎：
 - Windows / Linux 跨平台打包与图片压缩适配（当前打包脚本及大图缩略图/视觉输入压缩依赖 macOS 内置工具）；

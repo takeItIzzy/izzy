@@ -15,22 +15,57 @@ const MANIFESTS = [
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const VERSION_LINE_RE = /^(\s*"version"\s*:\s*)"([^"]*)"/m;
 
-const rawArg = process.argv[2]?.trim() ?? '';
-const nextVersion = rawArg.replace(/^v/, '');
+const firstArg = process.argv[2]?.trim() ?? '';
 
-if (!nextVersion || !SEMVER_RE.test(nextVersion)) {
-  console.error('Usage: pnpm bump <semver> (e.g. pnpm bump 0.2.0)');
-  process.exit(1);
-}
-
-for (const relPath of MANIFESTS) {
+async function readManifestVersion(relPath) {
   const fullPath = path.join(ROOT_DIR, relPath);
   const content = await fs.readFile(fullPath, 'utf8');
   const match = VERSION_LINE_RE.exec(content);
   if (!match) {
     throw new Error(`Missing "version" field in ${relPath}`);
   }
-  const prevVersion = match[2];
+  return { fullPath, content, version: match[2] };
+}
+
+if (firstArg === '--check') {
+  const rawExpected = process.argv[3]?.trim() ?? '';
+  const entries = await Promise.all(
+    MANIFESTS.map(async (relPath) => ({
+      relPath,
+      version: (await readManifestVersion(relPath)).version,
+    })),
+  );
+
+  const expected = rawExpected ? rawExpected.replace(/^v/, '') : entries[0].version;
+  if (!expected || !SEMVER_RE.test(expected)) {
+    console.error(`Invalid expected version: ${rawExpected || entries[0].version}`);
+    process.exit(1);
+  }
+
+  const mismatches = entries.filter((entry) => entry.version !== expected);
+  if (mismatches.length > 0) {
+    console.error(`Version check failed (expected ${expected}):`);
+    for (const entry of mismatches) {
+      console.error(`  ${entry.relPath}: ${entry.version}`);
+    }
+    process.exit(1);
+  }
+
+  console.log(`Version check passed: ${expected} (${entries.length} manifests)`);
+  process.exit(0);
+}
+
+const nextVersion = firstArg.replace(/^v/, '');
+
+if (!nextVersion || !SEMVER_RE.test(nextVersion)) {
+  console.error(
+    'Usage:\n  pnpm bump <semver> (e.g. pnpm bump 0.2.0)\n  node scripts/bump-version.mjs --check [tagOrVersion]',
+  );
+  process.exit(1);
+}
+
+for (const relPath of MANIFESTS) {
+  const { fullPath, content, version: prevVersion } = await readManifestVersion(relPath);
   if (prevVersion === nextVersion) {
     console.log(`${relPath}: ${prevVersion} (unchanged)`);
     continue;
@@ -40,4 +75,7 @@ for (const relPath of MANIFESTS) {
   console.log(`${relPath}: ${prevVersion} -> ${nextVersion}`);
 }
 
-console.log(`\nNext step: git tag v${nextVersion}`);
+console.log('\nNext steps:');
+console.log(`  git commit -am "chore: release v${nextVersion}"`);
+console.log(`  git tag -a v${nextVersion} -m "Release v${nextVersion}"`);
+console.log('  git push origin main --follow-tags');
