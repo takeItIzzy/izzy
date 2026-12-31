@@ -80,7 +80,7 @@ const MobileChatTurnList = memo(function MobileChatTurnList({
   return (
     <>
       {turns.map((turn) => (
-        <div key={turn.id} data-turn-id={turn.id}>
+        <div key={turn.id} data-turn-id={turn.id} className="min-w-0">
           <MessageTurn
             turn={turn}
             enableAnnotations
@@ -177,7 +177,7 @@ export function MobileChatStream({
         onWheel={handleUserScrollIntent}
         onTouchStart={handleUserScrollIntent}
         onPointerDown={handleUserScrollIntent}
-        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-3.5 pt-4 pb-6 focus:outline-none"
+        className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain px-3.5 pt-4 pb-6 focus:outline-none"
       >
         {turns.length === 0 && isLoading ? (
           <ConversationLoadingStage variant="session" ariaLabel="正在加载会话消息" />
@@ -189,7 +189,7 @@ export function MobileChatStream({
             </Button>
           </div>
         ) : (
-          <div ref={contentRef} className="flex flex-col gap-5">
+          <div ref={contentRef} className="flex min-w-0 flex-col gap-5">
             {(hasMore || isLoadingMore || loadMoreError) && onLoadMore ? (
               <div
                 ref={topSentinelRef}

@@ -57,13 +57,14 @@ function remarkSoftBreaks() {
   };
 }
 
+const REMARK_MATH_OPTIONS = { singleDollarTextMath: false } as const;
 const REMARK_PLUGINS: ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [
   remarkGfm,
-  remarkMath,
+  [remarkMath, REMARK_MATH_OPTIONS],
 ];
 const REMARK_PLUGINS_WITH_BREAKS: ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [
   remarkGfm,
-  remarkMath,
+  [remarkMath, REMARK_MATH_OPTIONS],
   remarkSoftBreaks,
 ];
 const REHYPE_PLUGINS = [rehypeKatex];

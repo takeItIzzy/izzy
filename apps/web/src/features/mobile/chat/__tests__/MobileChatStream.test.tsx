@@ -145,6 +145,7 @@ describe('MobileChatStream and MobileChatScreen scroll integration', () => {
     const scrollerTag = html.match(/<div[^>]*data-mobile-chat-scroll="true"[^>]*>/)?.[0] ?? '';
     expect(scrollerTag).not.toBe('');
     expect(scrollerTag).toContain('tabindex="-1"');
+    expect(scrollerTag).toContain('overflow-x-hidden');
     expect(scrollerTag).toContain('overflow-y-auto');
     expect(scrollerTag).toContain('overscroll-y-contain');
     expect(html).toContain(`data-turn-agent-body="${turn.id}"`);

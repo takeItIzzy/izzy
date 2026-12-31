@@ -253,7 +253,7 @@ export const MessageTurn = memo(function MessageTurn({
     turn.status === 'interrupted';
 
   return (
-    <div className={cn('flex flex-col', hasUserCopyText ? 'gap-2' : 'gap-4')}>
+    <div className={cn('flex min-w-0 flex-col', hasUserCopyText ? 'gap-2' : 'gap-4')}>
       <TurnUserMessagesBlock
         turnId={turn.id}
         messages={userMessages}
@@ -271,9 +271,9 @@ export const MessageTurn = memo(function MessageTurn({
         onOpenOrigin={handleOpenOrigin}
       />
 
-      <div data-turn-agent-body={turn.id} className="flex flex-col gap-2">
+      <div data-turn-agent-body={turn.id} className="flex min-w-0 flex-col gap-2">
         {hasAgentBody ? (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-2.5">
             {hasLazyCollapsedTrace ? (
               <ProcessDisclosure
                 open={processExpanded}

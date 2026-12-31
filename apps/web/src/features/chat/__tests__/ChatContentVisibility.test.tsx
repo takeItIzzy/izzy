@@ -100,7 +100,12 @@ describe('Phase 3 render optimizations', () => {
       turnsBySession: { [ses.id]: turns },
     });
 
-    assertTurnsNotDeferred(renderToStaticMarkup(<ChatView />));
+    const desktopHtml = renderToStaticMarkup(<ChatView />);
+    const desktopScrollerTag =
+      desktopHtml.match(/<div[^>]*data-chat-scroll="true"[^>]*>/)?.[0] ?? '';
+    expect(desktopScrollerTag).toContain('overflow-x-hidden');
+    expect(desktopScrollerTag).toContain('overflow-y-auto');
+    assertTurnsNotDeferred(desktopHtml);
     assertTurnsNotDeferred(
       renderToStaticMarkup(
         <MobileChatStream

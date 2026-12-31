@@ -171,7 +171,7 @@ export function MobileSideChatSheet({
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain rounded-2xl border border-border/60 bg-background/60 px-3 py-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-y-contain rounded-2xl border border-border/60 bg-background/60 px-3 py-3">
           {turns.length === 0 ? (
             <div className="m-auto text-[12.5px] text-muted-foreground">基于当前上下文追问</div>
           ) : (

@@ -410,11 +410,11 @@ export function ChatView() {
         onTouchStart={handleUserScrollIntent}
         onPointerDown={handleUserScrollIntent}
         className={cn(
-          'relative flex-1 overflow-y-auto py-5 focus:outline-none',
+          'relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 focus:outline-none',
           turns.length > 0 ? 'px-8 md:px-10' : 'px-4 md:px-6',
         )}
       >
-        <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
+        <div ref={contentRef} className="mx-auto flex max-w-3xl min-w-0 flex-col gap-6">
           {hasMore || isLoadingMore || loadMoreError ? (
             <div
               ref={topSentinelRef}

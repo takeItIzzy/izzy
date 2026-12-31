@@ -306,3 +306,25 @@ describe('MarkdownProse table wrapper', () => {
     expect(first).toContain('href="https://example.com/docs"');
   });
 });
+
+describe('MarkdownProse math parsing', () => {
+  it('keeps single-dollar file links and currency prose out of KaTeX for both breaks modes', () => {
+    const md = '路由 [s.$code.tsx](file:///repo/app/src/routes/s.$code.tsx)，价格 $10 - $20。';
+
+    for (const breaks of [false, true]) {
+      const html = renderToStaticMarkup(<MarkdownProse content={md} breaks={breaks} />);
+      expect(html).not.toContain('katex');
+      expect(html).toContain('href="file:///repo/app/src/routes/s.$code.tsx"');
+      expect(html).toContain('>s.$code.tsx</a>');
+      expect(html).toContain('$10 - $20');
+    }
+  });
+
+  it('renders explicit double-dollar inline and block math with KaTeX', () => {
+    const inlineHtml = renderToStaticMarkup(<MarkdownProse content="公式 $$E = mc^2$$" />);
+    expect(inlineHtml).toContain('class="katex"');
+
+    const blockHtml = renderToStaticMarkup(<MarkdownProse content={'$$\n\\sum_{i=1}^{n} i\n$$'} />);
+    expect(blockHtml).toContain('class="katex-display"');
+  });
+});

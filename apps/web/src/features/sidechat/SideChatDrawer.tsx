@@ -202,12 +202,12 @@ export function SideChatDrawer({
           onWheel={handleUserScrollIntent}
           onTouchStart={handleUserScrollIntent}
           onPointerDown={handleUserScrollIntent}
-          className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-4 focus:outline-none"
+          className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3.5 py-4 focus:outline-none"
         >
           {isLoadingSideTurns ? (
             <ConversationLoadingStage variant="session" size="sm" ariaLabel="正在加载侧边会话" />
           ) : activeSideSession && turns.length > 0 ? (
-            <div ref={contentRef} className="flex flex-col gap-5">
+            <div ref={contentRef} className="flex min-w-0 flex-col gap-5">
               {hasMore || isLoadingMore || loadMoreError ? (
                 <div
                   ref={topSentinelRef}

@@ -210,7 +210,7 @@ export function TaskDetailDrawer() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="border-b border-border px-4 py-3">
           {editingTitle ? (
             <Input
