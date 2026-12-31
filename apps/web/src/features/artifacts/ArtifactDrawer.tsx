@@ -103,7 +103,7 @@ export function ArtifactDrawer() {
       ? { kind: 'artifact', artifact: previewArtifact }
       : null;
 
-  const scopeKey = `${mainView}:${isButlerView ? (butlerPreviewArtifactId ?? '') : (activeWorkspaceId ?? '')}`;
+  const scopeKey = `${mainView}:${isButlerView ? 'butler' : (activeWorkspaceId ?? '')}`;
   const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
   const [lastSheet, setLastSheet] = useState<ActivePreviewSheet | null>(currentSheet);
   if (scopeKey !== prevScopeKey) {
