@@ -89,11 +89,7 @@ export class WorkflowHierarchyCoordinator {
 
     const template = this.deps.workflowTemplateRepo.findById(opts.node.subTemplateId);
     if (!template) {
-      throw new AppError(
-        400,
-        'WORKFLOW_GRAPH_INVALID',
-        `Subworkflow node "${opts.node.title}" references missing template "${opts.node.subTemplateId}"`,
-      );
+      throw new AppError(400, 'WORKFLOW_GRAPH_INVALID', `Subworkflow node "${opts.node.title}" references missing template "${opts.node.subTemplateId}"`);
     }
 
     const now = opts.now ?? Date.now();
@@ -211,6 +207,7 @@ export class WorkflowHierarchyCoordinator {
         openTab: false,
         dispatchKickoff: true,
         kickoffMessageOverride: kickoffMessage,
+        waitForSourceSessionId: opts.fromSessionId,
         kickoffOrigin: opts.fromNode
           ? {
               kind: 'workflow_handoff',

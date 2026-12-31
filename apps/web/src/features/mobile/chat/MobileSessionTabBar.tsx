@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Session, WorkflowRun } from '@izzy/shared';
+import type { WorkflowRun } from '@izzy/shared';
 import { GitCommitHorizontal, Plus, Workflow } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { computeTabScrollEdges } from '@/features/chat/tabs/SessionTabBar';
 import { getWorkflowRunTabIconClass } from '@/features/chat/tabs/WorkflowRunTabItem';
 import { cn } from '@/lib/utils';
+import { resolveActiveMainSessionId, selectOpenMainTabSessions } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
 const EMPTY_IDS: readonly string[] = [];
@@ -36,6 +37,7 @@ export function MobileSessionTabBar({
   onSelectWorkflowRun,
   onNewTab,
 }: MobileSessionTabBarProps) {
+  const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
   const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
   const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
@@ -47,19 +49,15 @@ export function MobileSessionTabBar({
   const selectSessionTab = useWorkbenchStore((s) => s.selectSessionTab);
   const selectWorkflowRunTab = useWorkbenchStore((s) => s.selectWorkflowRunTab);
 
-  const openSessions = useMemo(() => {
-    const ids = primarySessionIdsByWorkspace[workspaceId] ?? EMPTY_IDS;
-    const primary = ids
-      .map((id) => sessionsById[id])
-      .filter((s): s is Session => Boolean(s && s.closedAt === undefined));
-    const nodeTabs = Object.values(sessionsById)
-      .filter(
-        (s) =>
-          s.workspaceId === workspaceId && s.kind === 'workflow_node' && s.closedAt === undefined,
-      )
-      .sort((a, b) => a.openedAt - b.openedAt || a.createdAt - b.createdAt);
-    return [...nodeTabs, ...primary];
-  }, [primarySessionIdsByWorkspace, sessionsById, workspaceId]);
+  const openSessions = useMemo(
+    () =>
+      selectOpenMainTabSessions({
+        workspaceId,
+        sessionsById,
+        primarySessionIdsByWorkspace,
+      }),
+    [primarySessionIdsByWorkspace, sessionsById, workspaceId],
+  );
 
   const openRuns = useMemo(() => {
     const ids = openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS;
@@ -69,7 +67,14 @@ export function MobileSessionTabBar({
   const activeRunId = onSelectWorkflowRun
     ? null
     : (activeWorkflowRunIdByWorkspace[workspaceId] ?? null);
-  const activeSessionId = activeSessionIdByWorkspace[workspaceId] ?? openSessions[0]?.id ?? '';
+  const activeSessionId =
+    resolveActiveMainSessionId({
+      workspaceId,
+      workspacesById,
+      sessionsById,
+      primarySessionIdsByWorkspace,
+      activeSessionIdByWorkspace,
+    }) ?? '';
   const activeKey = activeRunId ? `wf:${activeRunId}` : `ses:${activeSessionId}`;
   const totalTabs = openSessions.length + openRuns.length;
 

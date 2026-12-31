@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Session, WorkflowRun } from '@izzy/shared';
+import type { Session, WorkflowRun, Workspace } from '@izzy/shared';
 
 vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
@@ -19,6 +19,24 @@ import { MobileSessionTabBar } from '../MobileSessionTabBar';
 import { MobileTabSheet } from '../MobileTabSheet';
 
 const initialState = useWorkbenchStore.getState();
+
+function makeWorkspace(id = 'ws_tab'): Workspace {
+  return {
+    id,
+    directoryId: null,
+    primarySessionId: 'ses_1',
+    activeSessionId: 'ses_1',
+    title: 'Tab WS',
+    kind: 'scratch',
+    status: 'active',
+    sourcePath: '',
+    worktreeState: 'none',
+    dirtyFilesCount: 0,
+    unreferencedCommits: 0,
+    lastUsedAt: 100,
+    createdAt: 100,
+  };
+}
 
 function makeSession(id: string, openedAt: number, overrides: Partial<Session> = {}): Session {
   return {
@@ -98,6 +116,7 @@ describe('MobileSessionTabBar', () => {
     const wf = makeWorkflowRun('wfr_1');
 
     useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
       sessionsById: { [s1.id]: s1, [s2.id]: s2 },
       primarySessionIdsByWorkspace: { ws_tab: [s1.id, s2.id] },
       activeSessionIdByWorkspace: { ws_tab: s1.id },
@@ -145,6 +164,7 @@ describe('MobileSessionTabBar', () => {
     const wf = makeWorkflowRun('wfr_1');
 
     useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
       sessionsById: { [s1.id]: s1 },
       primarySessionIdsByWorkspace: { ws_tab: [s1.id] },
       activeSessionIdByWorkspace: { ws_tab: s1.id },
@@ -222,5 +242,45 @@ describe('MobileSessionTabBar', () => {
     expect(pausedBtn).not.toContain('text-workflow-text');
     expect(stoppedBtn).toContain('text-warning');
     expect(stoppedBtn).not.toContain('text-workflow-text');
+  });
+
+  it('does not highlight tab 1 when activeSessionIdByWorkspace is explicitly null, and falls back to open workflow_node', () => {
+    const s1 = makeSession('ses_1', 100);
+    const wf = makeWorkflowRun('wfr_1');
+
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [s1.id]: s1 },
+      primarySessionIdsByWorkspace: { ws_tab: [s1.id] },
+      activeSessionIdByWorkspace: { ws_tab: null },
+      openWorkflowRunTabsByWorkspace: { ws_tab: [wf.id] },
+      activeWorkflowRunIdByWorkspace: {},
+      workflowRunsById: { [wf.id]: wf },
+    });
+    const nullHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+    );
+    const nullS1 = nullHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
+    expect(nullS1).toContain('aria-selected="false"');
+
+    const adopted = makeSession('ses_1', 100, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wfr_1:n1',
+    });
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [adopted.id]: adopted },
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: {},
+      openWorkflowRunTabsByWorkspace: { ws_tab: [wf.id] },
+      activeWorkflowRunIdByWorkspace: {},
+      workflowRunsById: { [wf.id]: wf },
+    });
+    const adoptedHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+    );
+    const adoptedTab =
+      adoptedHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
+    expect(adoptedTab).toContain('aria-selected="true"');
   });
 });

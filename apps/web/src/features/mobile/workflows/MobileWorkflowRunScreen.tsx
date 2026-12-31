@@ -109,6 +109,7 @@ export function MobileWorkflowRunScreen({
   const theme = useWorkbenchStore((s) => s.theme);
   const workspace = useWorkbenchStore((s) => (run ? s.workspacesById[run.workspaceId] : undefined));
   const artifactsById = useWorkbenchStore((s) => s.artifactsById);
+  const startDraftWorkflowRun = useWorkbenchStore((s) => s.startDraftWorkflowRun);
   const togglePauseWorkflowRun = useWorkbenchStore((s) => s.togglePauseWorkflowRun);
   const terminateWorkflowRun = useWorkbenchStore((s) => s.terminateWorkflowRun);
   const retryWorkflowRunNode = useWorkbenchStore((s) => s.retryWorkflowRunNode);
@@ -266,6 +267,18 @@ export function MobileWorkflowRunScreen({
 
               {run.status !== 'completed' ? (
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {run.status === 'draft' ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      data-mobile-workflow-start
+                      onClick={() => void startDraftWorkflowRun(run.id)}
+                      className="h-7 gap-1 rounded-full px-2.5 text-[11.5px] font-medium"
+                    >
+                      <Play className="size-3" />
+                      <span>开始运行</span>
+                    </Button>
+                  ) : null}
                   {canPause ? (
                     <Button
                       type="button"

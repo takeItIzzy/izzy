@@ -6,6 +6,7 @@ import {
   type Workspace,
 } from '@izzy/shared';
 import { resolveDeepAttention } from '@/features/workflows/workflowHierarchySelectors';
+import { selectOpenMainTabSessions } from '@/store/storeTypes';
 import type { WorkspaceCreationJob } from '@/store/workspaceCreationSlice';
 
 export type WorkspaceAttentionLevel = 'waiting' | 'error' | 'running' | 'unread' | 'idle';
@@ -138,10 +139,11 @@ export function getWorkspaceAttentionInfo(
   readonly preview: string;
   readonly sessionCount: number;
 } {
-  const sessionIds = input.primarySessionIdsByWorkspace[workspaceId] ?? [];
-  const openSessions = sessionIds
-    .map((id) => input.sessionsById[id])
-    .filter((s): s is Session => Boolean(s && s.closedAt === undefined));
+  const openSessions = selectOpenMainTabSessions({
+    workspaceId,
+    sessionsById: input.sessionsById,
+    primarySessionIdsByWorkspace: input.primarySessionIdsByWorkspace,
+  });
   const runs = (input.workflowRunIdsByWorkspace[workspaceId] ?? [])
     .map((id) => input.workflowRunsById[id])
     .filter((r): r is WorkflowRun => Boolean(r));
@@ -241,13 +243,15 @@ export function getWorkspaceAttentionInfo(
     };
   }
 
-  const runningSes = openSessions.find((s) => s.status === 'running');
-  if (runningSes) {
+  const runningPrimarySes = openSessions.find(
+    (s) => s.kind === 'primary' && s.status === 'running',
+  );
+  if (runningPrimarySes) {
     return {
       info: { level: 'running', rank: 3, label: '运行中' },
-      targetSessionId: runningSes.id,
+      targetSessionId: runningPrimarySes.id,
       targetWorkflowRunId: null,
-      preview: runningSes.title,
+      preview: runningPrimarySes.title,
       sessionCount: openSessions.length,
     };
   }
@@ -262,6 +266,17 @@ export function getWorkspaceAttentionInfo(
         null,
       targetWorkflowRunId: runningRun.id,
       preview: formatRunningWorkflowPreview(runningRun, input.workflowRunsById),
+      sessionCount: openSessions.length,
+    };
+  }
+
+  const runningSes = openSessions.find((s) => s.status === 'running');
+  if (runningSes) {
+    return {
+      info: { level: 'running', rank: 3, label: '运行中' },
+      targetSessionId: runningSes.id,
+      targetWorkflowRunId: null,
+      preview: runningSes.title,
       sessionCount: openSessions.length,
     };
   }

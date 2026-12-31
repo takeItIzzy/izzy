@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { WorkflowRun } from '@/store/workflowStoreTypes';
-import { resolveActiveMainSessionId } from '@/store/storeTypes';
+import { resolveActiveMainSessionId, selectOpenMainTabSessions } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { requestMainComposerFocus } from '../composerFocusSignal';
 import { SessionTabItem } from './SessionTabItem';
@@ -115,13 +115,12 @@ export function SessionTabBar() {
     if (!workspace) return { openTabs: [] as Session[], closedTabs: [] as Session[] };
     const ids = primarySessionIdsByWorkspace[workspace.id] ?? EMPTY_IDS;
     const base = partitionWorkspacePrimarySessions(ids, sessionsById);
-    const nodeTabs = Object.values(sessionsById)
-      .filter(
-        (s) =>
-          s.workspaceId === workspace.id && s.kind === 'workflow_node' && s.closedAt === undefined,
-      )
-      .sort((a, b) => a.openedAt - b.openedAt || a.createdAt - b.createdAt);
-    return { openTabs: [...nodeTabs, ...base.openTabs], closedTabs: base.closedTabs };
+    const openTabs = selectOpenMainTabSessions({
+      workspaceId: workspace.id,
+      sessionsById,
+      primarySessionIdsByWorkspace,
+    });
+    return { openTabs, closedTabs: base.closedTabs };
   }, [workspace, primarySessionIdsByWorkspace, sessionsById]);
 
   const draftTab = workspace ? draftTabByWorkspace[workspace.id] : undefined;

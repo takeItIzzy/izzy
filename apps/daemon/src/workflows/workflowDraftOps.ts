@@ -1,5 +1,4 @@
 import {
-  MAX_WORKFLOW_NODE_SUMMARY_CHARS,
   isAgentWorkflowNode,
   isSubworkflowNode,
   type AdoptWorkflowSessionRequest,
@@ -7,11 +6,11 @@ import {
   SaveWorkflowRunAsTemplateRequest,
   SaveWorkflowRunAsTemplateResponse,
   Session,
+  type StartWorkflowRunRequest,
   StartWorkflowRunResponse,
-  WorkflowGraph,
-  WorkflowNodeRunState,
   WorkflowRun,
 } from '@izzy/shared';
+import type { ArtifactService } from '../artifacts/artifactService';
 import type { DaemonDatabase } from '../db/database';
 import type { ArtifactRepo } from '../db/repos/artifactRepo';
 import { newShortId } from '../db/repos/id';
@@ -23,84 +22,44 @@ import { AppError } from '../http/errors';
 import type { EventBus } from '../http/wsHub';
 import type { WorkflowExecutionEngine } from './workflowExecutionEngine';
 import type { WorkflowHierarchyCoordinator } from './workflowHierarchyCoordinator';
-import {
-  collectExplicitVerifiedArtifacts,
-  selectSeedSessionDeliverableArtifactIds,
-} from './workflowHandoffArtifacts';
+import { collectExplicitVerifiedArtifacts } from './workflowHandoffArtifacts';
 import { buildWorkflowNodeKickoffMessage } from './workflowPromptBuilder';
+import {
+  buildDraftInitialNodeStates,
+  buildSeedFallbackSummary,
+  extractLatestTurnSummary,
+  resolveSeedSessionHandoff,
+} from './workflowSeedHandoff';
 import {
   applyNodeDoneAndTraverse,
   createInitialEdgeTraversals,
   createInitialNodeStates,
+  mergeUniqueIds,
 } from './workflowStateMachine';
 import { cloneWorkflowGraph, type WorkflowTemplateService } from './workflowTemplateService';
+
+export { buildDraftInitialNodeStates, extractLatestTurnSummary };
 
 export interface WorkflowDraftOpsDeps {
   readonly db: DaemonDatabase;
   readonly workspaceRepo: WorkspaceRepo;
   readonly sessionRepo: SessionRepo;
   readonly artifactRepo: ArtifactRepo;
+  readonly artifactService?: ArtifactService;
   readonly turnRepo: TurnRepo;
   readonly workflowRunRepo: WorkflowRunRepo;
   readonly templateService: WorkflowTemplateService;
   readonly executionEngine: WorkflowExecutionEngine;
   readonly hierarchyCoordinator?: WorkflowHierarchyCoordinator;
   readonly eventBus: EventBus;
+  readonly getActiveTurnId?: (sessionId: string) => string | undefined;
 }
 
-export function extractLatestTurnSummary(turnRepo: TurnRepo, sessionId: string): string {
-  const latestTurn = turnRepo.listBySessionCursor(sessionId, undefined, 1).turns[0];
-  if (!latestTurn) return '';
-  const lastText = latestTurn.items
-    .filter((i): i is Extract<typeof i, { type: 'assistant_text' }> => i.type === 'assistant_text')
-    .findLast((i) => i.text.trim().length > 0);
-  return (lastText?.text ?? '').trim().slice(0, MAX_WORKFLOW_NODE_SUMMARY_CHARS);
-}
-
-export function buildDraftInitialNodeStates(opts: {
-  readonly graph: WorkflowGraph;
-  readonly workspaceId: string;
-  readonly seedSessionId?: string;
-  readonly sessionRepo: SessionRepo;
-  readonly artifactRepo: ArtifactRepo;
-  readonly turnRepo: TurnRepo;
-}): Record<string, WorkflowNodeRunState> {
-  const nodeStates = createInitialNodeStates(opts.graph);
-  const firstNode = opts.graph.nodes[0];
-  if (!opts.seedSessionId || !firstNode || !isAgentWorkflowNode(firstNode) || firstNode.mode !== 'manual' || opts.graph.nodes.length < 2) {
-    return nodeStates;
-  }
-  const seed = opts.sessionRepo.findById(opts.seedSessionId);
-  if (!seed || seed.workspaceId !== opts.workspaceId || seed.kind !== 'primary') {
-    return nodeStates;
-  }
-  const wsArtifacts = opts.artifactRepo.listByWorkspace(opts.workspaceId);
-  const artifactIds = wsArtifacts.filter((a) => a.sessionId === seed.id).map((a) => a.id);
-  const latestTurnId = opts.turnRepo.listBySessionCursor(seed.id, undefined, 1).turns[0]?.id;
-  const latestArtifactIds = selectSeedSessionDeliverableArtifactIds({
-    artifactRepo: opts.artifactRepo,
-    workspaceId: opts.workspaceId,
-    sessionId: seed.id,
-    latestTurnId,
-    wsArtifacts,
-  });
-  const summary = extractLatestTurnSummary(opts.turnRepo, seed.id);
-  nodeStates[firstNode.id] = {
-    status: 'done',
-    round: 1,
-    summary: summary || `来自会话「${seed.title}」的方案定稿`,
-    artifactIds,
-    latestArtifactIds,
-    lastCompletedAt: Date.now(),
-    sessionIds: [seed.id],
-  };
-  return nodeStates;
-}
-
-export function startDraftRunOp(
+export async function startDraftRunOp(
   deps: WorkflowDraftOpsDeps,
   run: WorkflowRun,
-): StartWorkflowRunResponse {
+  input?: StartWorkflowRunRequest & { readonly skipSeedRefresh?: boolean },
+): Promise<StartWorkflowRunResponse> {
   if (run.status !== 'draft') {
     throw new AppError(
       409,
@@ -118,128 +77,157 @@ export function startDraftRunOp(
     ? run.graph.nodes.find((n) => n.id === firstOutEdge.to)
     : undefined;
 
-  if (firstNs?.status === 'done' && firstOutEdge && nextNode && isSubworkflowNode(nextNode) && deps.hierarchyCoordinator) {
-    const now = Date.now();
-    const handoffArtifactIds = firstNs.latestArtifactIds ?? firstNs.artifactIds.slice(-3);
-    let adoptedSession: Session | null = null;
-    const traversed = deps.db.runInTransaction(() => {
-      if (run.seedSessionId) {
-        const seed = deps.sessionRepo.findById(run.seedSessionId);
-        if (seed && seed.workspaceId === run.workspaceId && seed.kind === 'primary') {
-          adoptedSession = deps.sessionRepo.adoptAsWorkflowNode(
-            seed.id,
-            `${run.id}:${firstNode.id}`,
-            now,
-          );
-        }
-      }
-      const next = applyNodeDoneAndTraverse(
-        { ...run, status: 'running' },
-        firstNode.id,
-        firstOutEdge,
-        (run.edgeTraversals[firstOutEdge.id] ?? 0) + 1,
-        firstNs.summary,
-        handoffArtifactIds,
-        now,
-      );
-      return deps.workflowRunRepo.update(next);
-    });
-    if (adoptedSession) {
-      deps.eventBus.publish({ type: 'session_updated', session: adoptedSession });
-    }
-    const artifacts = collectExplicitVerifiedArtifacts(
-      deps.artifactRepo,
-      run.workspaceId,
-      handoffArtifactIds,
-    );
-    const entered = deps.hierarchyCoordinator.enterSubworkflowNode({
-      parentRun: traversed,
-      node: nextNode,
-      fromNode: firstNode,
-      fromSessionId: run.seedSessionId ?? undefined,
-      edge: firstOutEdge,
-      handoffSummary: firstNs.summary,
-      handoffArtifacts: artifacts,
-      now,
-    });
-    return { run: entered.parentRun };
-  }
-
-  if (firstNs?.status === 'done' && firstOutEdge && nextNode && isAgentWorkflowNode(nextNode)) {
-    const now = Date.now();
-    const handoffArtifactIds = firstNs.latestArtifactIds ?? firstNs.artifactIds.slice(-3);
-    const landInSession = isAgentWorkflowNode(nextNode) && nextNode.mode === 'manual';
-    let adoptedSession: Session | null = null;
-
-    const tx = deps.db.runInTransaction(() => {
-      if (run.seedSessionId) {
-        const seed = deps.sessionRepo.findById(run.seedSessionId);
-        if (seed && seed.workspaceId === run.workspaceId && seed.kind === 'primary') {
-          adoptedSession = deps.sessionRepo.adoptAsWorkflowNode(
-            seed.id,
-            `${run.id}:${firstNode.id}`,
-            now,
-          );
-        }
-      }
-      return deps.executionEngine.dispatchTraverseTransaction({
-        run: { ...run, status: 'running' },
-        fromNodeId: firstNode.id,
-        targetNode: nextNode,
-        edge: firstOutEdge,
-        nextCount: (run.edgeTraversals[firstOutEdge.id] ?? 0) + 1,
-        summary: firstNs.summary,
-        artifactIds: handoffArtifactIds,
-        openTargetTab: landInSession,
-        now,
+  if (firstNs?.status === 'done' && firstOutEdge && nextNode) {
+    let handoffSummary = firstNs.summary;
+    let handoffArtifactIds = firstNs.latestArtifactIds ?? firstNs.artifactIds.slice(-3);
+    const seed = run.seedSessionId ? deps.sessionRepo.findById(run.seedSessionId) : null;
+    if (seed && !input?.skipSeedRefresh) {
+      const fresh = await resolveSeedSessionHandoff({
+        workspaceId: run.workspaceId,
+        seedSession: seed,
+        turnRepo: deps.turnRepo,
+        artifactRepo: deps.artifactRepo,
+        artifactService: deps.artifactService,
+        activeTurnId: deps.getActiveTurnId?.(seed.id),
+        explicitSummary: input?.summary,
+        explicitArtifactPaths: input?.artifactPaths,
+        explicitArtifactIds: input?.artifactIds,
       });
-    });
-
-    if (adoptedSession) {
-      deps.eventBus.publish({ type: 'session_updated', session: adoptedSession });
+      const hasExplicitSummary = Boolean(input?.summary?.trim());
+      const hasExplicitArtifacts =
+        (input?.artifactPaths?.length ?? 0) > 0 || (input?.artifactIds?.length ?? 0) > 0;
+      if (hasExplicitSummary) {
+        handoffSummary = fresh.summary;
+      } else if (
+        !firstNs.summary.trim() ||
+        firstNs.summary === buildSeedFallbackSummary(seed.title) ||
+        (fresh.latestTurn && fresh.latestTurn.createdAt > (firstNs.lastCompletedAt ?? 0))
+      ) {
+        handoffSummary = fresh.summary || firstNs.summary;
+      }
+      handoffArtifactIds = hasExplicitArtifacts
+        ? fresh.latestArtifactIds
+        : mergeUniqueIds(fresh.latestArtifactIds, handoffArtifactIds);
     }
-    if (tx.created) {
-      deps.eventBus.publish({ type: 'session_updated', session: tx.session });
-    }
-    deps.eventBus.publish({ type: 'workflow_run_upserted', run: tx.run });
 
-    if (landInSession) {
-      const ws = deps.workspaceRepo.setActiveSessionId(run.workspaceId, tx.session.id);
-      if (ws) deps.eventBus.publish({ type: 'workspace_updated', workspace: ws });
-    }
-
-    const artifacts = collectExplicitVerifiedArtifacts(
-      deps.artifactRepo,
-      run.workspaceId,
-      handoffArtifactIds,
-    );
-    deps.executionEngine.dispatchTurnAsync(
-      tx.session.id,
-      buildWorkflowNodeKickoffMessage({
-        run: tx.run,
+    if (isSubworkflowNode(nextNode) && deps.hierarchyCoordinator) {
+      const now = Date.now();
+      let adoptedSession: Session | null = null;
+      const traversed = deps.db.runInTransaction(() => {
+        if (seed && seed.workspaceId === run.workspaceId && seed.kind === 'primary') {
+          adoptedSession = deps.sessionRepo.adoptAsWorkflowNode(
+            seed.id,
+            `${run.id}:${firstNode.id}`,
+            now,
+          );
+        }
+        const next = applyNodeDoneAndTraverse(
+          { ...run, status: 'running' },
+          firstNode.id,
+          firstOutEdge,
+          (run.edgeTraversals[firstOutEdge.id] ?? 0) + 1,
+          handoffSummary,
+          handoffArtifactIds,
+          now,
+        );
+        return deps.workflowRunRepo.update(next);
+      });
+      if (adoptedSession) {
+        deps.executionEngine.markSeedSessionHandedOff(run.seedSessionId, firstNode);
+        deps.eventBus.publish({ type: 'session_updated', session: adoptedSession });
+      }
+      const artifacts = collectExplicitVerifiedArtifacts(
+        deps.artifactRepo,
+        run.workspaceId,
+        handoffArtifactIds,
+      );
+      const entered = deps.hierarchyCoordinator.enterSubworkflowNode({
+        parentRun: traversed,
         node: nextNode,
         fromNode: firstNode,
         fromSessionId: run.seedSessionId ?? undefined,
         edge: firstOutEdge,
-        handoffSummary: firstNs.summary,
+        handoffSummary,
         handoffArtifacts: artifacts,
-        workspaceArtifacts: deps.executionEngine.listWorkspaceArtifacts(run.workspaceId),
-      }),
-      [],
-      {
-        kind: 'workflow_handoff',
-        label: firstNode.title.slice(0, 80),
-        sourceRunId: tx.run.id,
-        sourceNodeId: firstNode.id,
-        ...(run.seedSessionId ? { sourceSessionId: run.seedSessionId } : {}),
-        ...(firstOutEdge ? { edgeId: firstOutEdge.id } : {}),
-      },
-    );
+        now,
+      });
+      return { run: entered.parentRun };
+    }
 
-    return {
-      run: tx.run,
-      ...(landInSession ? { landingSession: tx.session } : {}),
-    };
+    if (isAgentWorkflowNode(nextNode)) {
+      const now = Date.now();
+      const landInSession = nextNode.mode === 'manual';
+      let adoptedSession: Session | null = null;
+
+      const tx = deps.db.runInTransaction(() => {
+        if (seed && seed.workspaceId === run.workspaceId && seed.kind === 'primary') {
+          adoptedSession = deps.sessionRepo.adoptAsWorkflowNode(
+            seed.id,
+            `${run.id}:${firstNode.id}`,
+            now,
+          );
+        }
+        return deps.executionEngine.dispatchTraverseTransaction({
+          run: { ...run, status: 'running' },
+          fromNodeId: firstNode.id,
+          targetNode: nextNode,
+          edge: firstOutEdge,
+          nextCount: (run.edgeTraversals[firstOutEdge.id] ?? 0) + 1,
+          summary: handoffSummary,
+          artifactIds: handoffArtifactIds,
+          openTargetTab: landInSession,
+          now,
+        });
+      });
+
+      if (adoptedSession) {
+        deps.executionEngine.markSeedSessionHandedOff(run.seedSessionId, firstNode);
+        deps.eventBus.publish({ type: 'session_updated', session: adoptedSession });
+      }
+      if (tx.created) {
+        deps.eventBus.publish({ type: 'session_updated', session: tx.session });
+      }
+      deps.eventBus.publish({ type: 'workflow_run_upserted', run: tx.run });
+
+      if (landInSession) {
+        const ws = deps.workspaceRepo.setActiveSessionId(run.workspaceId, tx.session.id);
+        if (ws) deps.eventBus.publish({ type: 'workspace_updated', workspace: ws });
+      }
+
+      const artifacts = collectExplicitVerifiedArtifacts(
+        deps.artifactRepo,
+        run.workspaceId,
+        handoffArtifactIds,
+      );
+      deps.executionEngine.dispatchTurnAsync(
+        tx.session.id,
+        buildWorkflowNodeKickoffMessage({
+          run: tx.run,
+          node: nextNode,
+          fromNode: firstNode,
+          fromSessionId: run.seedSessionId ?? undefined,
+          edge: firstOutEdge,
+          handoffSummary,
+          handoffArtifacts: artifacts,
+          workspaceArtifacts: deps.executionEngine.listWorkspaceArtifacts(run.workspaceId),
+        }),
+        [],
+        {
+          kind: 'workflow_handoff',
+          label: firstNode.title.slice(0, 80),
+          sourceRunId: tx.run.id,
+          sourceNodeId: firstNode.id,
+          ...(run.seedSessionId ? { sourceSessionId: run.seedSessionId } : {}),
+          ...(firstOutEdge ? { edgeId: firstOutEdge.id } : {}),
+        },
+        run.seedSessionId ?? undefined,
+      );
+
+      return {
+        run: tx.run,
+        ...(landInSession ? { landingSession: tx.session } : {}),
+      };
+    }
   }
 
   if (isSubworkflowNode(firstNode) && deps.hierarchyCoordinator) {
@@ -334,17 +322,15 @@ export async function adoptSessionIntoWorkflowOp(
     );
   }
 
-  const wsArtifacts = deps.artifactRepo.listByWorkspace(workspace.id);
-  const artifactIds = wsArtifacts.filter((a) => a.sessionId === session.id).map((a) => a.id);
-  const latestTurnId = deps.turnRepo.listBySessionCursor(session.id, undefined, 1).turns[0]?.id;
-  const latestArtifactIds = selectSeedSessionDeliverableArtifactIds({
-    artifactRepo: deps.artifactRepo,
+  const { summary, artifactIds, latestArtifactIds } = await resolveSeedSessionHandoff({
     workspaceId: workspace.id,
-    sessionId: session.id,
-    latestTurnId,
-    wsArtifacts,
+    seedSession: session,
+    turnRepo: deps.turnRepo,
+    artifactRepo: deps.artifactRepo,
+    artifactService: deps.artifactService,
+    activeTurnId: deps.getActiveTurnId?.(session.id),
+    fallbackSummary: `已从会话「${session.title}」原地接入`,
   });
-  const summary = extractLatestTurnSummary(deps.turnRepo, session.id) || `已从会话「${session.title}」原地接入`;
   const now = Date.now();
   const runId = newShortId('wfr');
   const seq = deps.workflowRunRepo.countByWorkspaceAndTemplate(workspace.id, template.id) + 1;

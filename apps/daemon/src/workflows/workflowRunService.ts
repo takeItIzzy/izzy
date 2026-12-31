@@ -11,11 +11,13 @@ import {
   SaveWorkflowRunAsTemplateRequest,
   SaveWorkflowRunAsTemplateResponse,
   Session,
+  type StartWorkflowRunRequest,
   StartWorkflowRunResponse,
   WorkflowGraph,
   WorkflowRun,
   Workspace,
 } from '@izzy/shared';
+import type { ArtifactService } from '../artifacts/artifactService';
 import type { DaemonConfig } from '../config';
 import type { DaemonDatabase } from '../db/database';
 import type { ArtifactRepo } from '../db/repos/artifactRepo';
@@ -60,6 +62,7 @@ export interface WorkflowRunServiceDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly sessionRepo: SessionRepo;
   readonly artifactRepo: ArtifactRepo;
+  readonly artifactService?: ArtifactService;
   readonly turnRepo: TurnRepo;
   readonly workflowTemplateRepo: WorkflowTemplateRepo;
   readonly workflowRunRepo: WorkflowRunRepo;
@@ -69,6 +72,7 @@ export interface WorkflowRunServiceDeps {
   readonly hierarchyCoordinator?: WorkflowHierarchyCoordinator;
   readonly eventBus: EventBus;
   readonly isSessionRunning?: (sessionId: string) => boolean;
+  readonly getActiveTurnId?: (sessionId: string) => string | undefined;
   readonly getMentionResolver?: () => MentionContextResolver | undefined;
 }
 
@@ -143,17 +147,22 @@ export class WorkflowRunService {
     const defaultName = template ? `${template.name} #${seq}` : '即兴工作流';
     const runName = (input.name?.trim() || defaultName).slice(0, 100);
     const firstNode = graph.nodes[0]!;
-    const nodeStates =
-      input.mode === 'draft'
-        ? buildDraftInitialNodeStates({
-            graph,
-            workspaceId: workspace.id,
-            seedSessionId: input.seedSessionId,
-            sessionRepo: this.deps.sessionRepo,
-            artifactRepo: this.deps.artifactRepo,
-            turnRepo: this.deps.turnRepo,
-          })
-        : createInitialNodeStates(graph);
+    const shouldBuildSeedStates = input.mode === 'draft' || Boolean(input.seedSessionId);
+    const nodeStates = shouldBuildSeedStates
+      ? await buildDraftInitialNodeStates({
+          graph,
+          workspaceId: workspace.id,
+          seedSessionId: input.seedSessionId,
+          sessionRepo: this.deps.sessionRepo,
+          artifactRepo: this.deps.artifactRepo,
+          artifactService: this.deps.artifactService,
+          turnRepo: this.deps.turnRepo,
+          activeTurnId: input.seedSessionId ? this.deps.getActiveTurnId?.(input.seedSessionId) : undefined,
+          explicitSummary: input.summary,
+          explicitArtifactPaths: input.artifactPaths,
+          explicitArtifactIds: input.artifactIds,
+        })
+      : createInitialNodeStates(graph);
     const baseRun: WorkflowRun = this.deps.workflowRunRepo.insert({
       workspaceId: workspace.id,
       templateId: template?.id ?? null,
@@ -175,13 +184,20 @@ export class WorkflowRunService {
       completedAt: null,
     });
 
-    if (createdWorkspace) {
-      this.deps.eventBus.publish({ type: 'workspace_updated', workspace });
-    }
-
+    if (createdWorkspace) this.deps.eventBus.publish({ type: 'workspace_updated', workspace });
     if (input.mode === 'draft') {
       this.deps.eventBus.publish({ type: 'workflow_run_upserted', run: baseRun });
       return { run: baseRun, workspace };
+    }
+    if (baseRun.nodeStates[firstNode.id]?.status === 'done') {
+      const started = await startDraftRunOp(this.draftOpsDeps(), baseRun, { skipSeedRefresh: true });
+      return {
+        run: started.run,
+        workspace,
+        ...(started.landingSession ? { landingSession: started.landingSession } : {}),
+        ...(evictedWorkspace ? { evictedWorkspace } : {}),
+        ...(fallbackWarning ? { fallbackWarning } : {}),
+      };
     }
 
     if (isSubworkflowNode(firstNode) && this.deps.hierarchyCoordinator) {
@@ -353,8 +369,8 @@ export class WorkflowRunService {
     return this.resolveLimitTree(id, input).then((res) => res.run);
   }
 
-  startDraftRun(id: string): StartWorkflowRunResponse {
-    return startDraftRunOp(this.draftOpsDeps(), this.getRunOrThrow(id));
+  startDraftRun(id: string, input?: StartWorkflowRunRequest): Promise<StartWorkflowRunResponse> {
+    return startDraftRunOp(this.draftOpsDeps(), this.getRunOrThrow(id), input);
   }
 
   saveRunAsTemplate(
@@ -380,12 +396,14 @@ export class WorkflowRunService {
       workspaceRepo: this.deps.workspaceRepo,
       sessionRepo: this.deps.sessionRepo,
       artifactRepo: this.deps.artifactRepo,
+      artifactService: this.deps.artifactService,
       turnRepo: this.deps.turnRepo,
       workflowRunRepo: this.deps.workflowRunRepo,
       templateService: this.deps.templateService,
       executionEngine: this.deps.executionEngine,
       hierarchyCoordinator: this.deps.hierarchyCoordinator,
       eventBus: this.deps.eventBus,
+      getActiveTurnId: this.deps.getActiveTurnId,
     };
   }
 

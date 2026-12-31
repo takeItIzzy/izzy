@@ -10,6 +10,7 @@ import {
 } from '@/features/chat/tabs/TabHistoryPopover';
 import { getWorkflowRunTabIconClass } from '@/features/chat/tabs/WorkflowRunTabItem';
 import { cn } from '@/lib/utils';
+import { resolveActiveMainSessionId, selectOpenMainTabSessions } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
 const EMPTY_IDS: readonly string[] = [];
@@ -53,23 +54,16 @@ export function MobileTabSheet({
 
   const { openTabs, closedTabs } = useMemo(() => {
     if (!workspaceId) return { openTabs: [] as Session[], closedTabs: [] as Session[] };
-    const ids = primarySessionIdsByWorkspace[workspaceId] ?? EMPTY_IDS;
-    const opened: Session[] = [];
-    const closed: Session[] = [];
-    for (const id of ids) {
-      const s = sessionsById[id];
-      if (!s) continue;
-      if (s.closedAt === undefined) opened.push(s);
-      else closed.push(s);
-    }
-    const nodeTabs = Object.values(sessionsById)
-      .filter(
-        (s) =>
-          s.workspaceId === workspaceId && s.kind === 'workflow_node' && s.closedAt === undefined,
-      )
-      .sort((a, b) => a.openedAt - b.openedAt || a.createdAt - b.createdAt);
-    closed.sort((a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt));
-    return { openTabs: [...nodeTabs, ...opened], closedTabs: closed };
+    const opened = selectOpenMainTabSessions({
+      workspaceId,
+      sessionsById,
+      primarySessionIdsByWorkspace,
+    });
+    const closed = (primarySessionIdsByWorkspace[workspaceId] ?? EMPTY_IDS)
+      .map((id) => sessionsById[id])
+      .filter((s): s is Session => Boolean(s && s.closedAt !== undefined))
+      .sort((a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt));
+    return { openTabs: opened, closedTabs: closed };
   }, [primarySessionIdsByWorkspace, sessionsById, workspaceId]);
 
   const openRuns = useMemo(() => {
@@ -100,9 +94,13 @@ export function MobileTabSheet({
     : workspaceId
       ? (activeWorkflowRunIdByWorkspace[workspaceId] ?? null)
       : null;
-  const activeSessionId = workspaceId
-    ? (activeSessionIdByWorkspace[workspaceId] ?? openTabs[0]?.id ?? null)
-    : null;
+  const activeSessionId = resolveActiveMainSessionId({
+    workspaceId,
+    workspacesById,
+    sessionsById,
+    primarySessionIdsByWorkspace,
+    activeSessionIdByWorkspace,
+  });
 
   return (
     <MobileBottomSheet open={open} title="会话列表" onClose={onClose}>

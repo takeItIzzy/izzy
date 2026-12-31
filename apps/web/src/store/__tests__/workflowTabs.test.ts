@@ -5,6 +5,7 @@ import { workflowApi } from '@/api/workflowApi';
 import * as notifyToastModule from '@/components/patterns/notifyToast';
 import { INITIAL_ENTITIES_STATE } from '../entitiesSlice';
 import { draftTabComposerKey } from '../sessionTabsSlice';
+import { resolveActiveMainSessionId } from '../storeTypes';
 import { useWorkbenchStore, type WorkbenchState } from '../useWorkbenchStore';
 
 const DRAFT_TAB = {
@@ -340,5 +341,59 @@ describe('Workflow run rename and cross-type tab closing', () => {
     expect(useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace['ws_1']).toBe('wf_closed');
     expect(useWorkbenchStore.getState().rightDrawerMode).toBe('closed');
     expect(patchTabSpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves activeSessionIdByWorkspace when launching or starting a workflow without landingSession', async () => {
+    const s1 = ses('ses_seed');
+    const startedRun = run('wf_started', 300, { status: 'running', seedSessionId: s1.id });
+    vi.spyOn(workflowApi, 'startRun').mockResolvedValueOnce({ run: startedRun });
+    vi.spyOn(workflowApi, 'createRun').mockResolvedValueOnce({
+      run: startedRun,
+      workspace: ws(s1.id),
+    });
+
+    seed({
+      workspacesById: { ws_1: ws(s1.id) },
+      sessionsById: { [s1.id]: s1 },
+      primarySessionIdsByWorkspace: { ws_1: [s1.id] },
+      activeSessionIdByWorkspace: { ws_1: s1.id },
+      workflowRunsById: { [startedRun.id]: { ...startedRun, status: 'draft' } },
+      openWorkflowRunTabsByWorkspace: { ws_1: [startedRun.id] },
+    });
+    await useWorkbenchStore.getState().startDraftWorkflowRun(startedRun.id);
+    expect(useWorkbenchStore.getState().activeSessionIdByWorkspace['ws_1']).toBe(s1.id);
+    expect(useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace['ws_1']).toBe(startedRun.id);
+
+    seed({
+      workspacesById: { ws_1: ws(s1.id) },
+      sessionsById: { [s1.id]: s1 },
+      primarySessionIdsByWorkspace: { ws_1: [s1.id] },
+      activeSessionIdByWorkspace: { ws_1: s1.id },
+    });
+    await useWorkbenchStore.getState().launchWorkflowFromDraft({
+      workspaceId: 'ws_1',
+      directoryId: null,
+      templateId: 'tpl_1',
+      goal: 'run auto',
+      composerKey: draftTabComposerKey('ws_1'),
+    });
+    expect(useWorkbenchStore.getState().activeSessionIdByWorkspace['ws_1']).toBe(s1.id);
+    expect(useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace['ws_1']).toBe(startedRun.id);
+  });
+
+  it('falls back to open workflow_node sessions when primarySessionIdsByWorkspace is empty', () => {
+    const adopted: Session = {
+      ...ses('ses_adopted'),
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_1:n1',
+    };
+    const resolved = resolveActiveMainSessionId({
+      workspaceId: 'ws_1',
+      workspacesById: { ws_1: ws('ses_stale') },
+      sessionsById: { [adopted.id]: adopted },
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: {},
+    });
+    expect(resolved).toBe('ses_adopted');
   });
 });

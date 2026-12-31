@@ -444,6 +444,7 @@ export function MobileChatScreen({
         lastTurn={turns.at(-1)}
         onClose={() => setMoreSheetOpen(false)}
         onArchived={onBack}
+        onOpenWorkflowRun={onOpenWorkflowRun}
       />
       <MobileDirectoryBrowserSheet
         open={dirSheetOpen}

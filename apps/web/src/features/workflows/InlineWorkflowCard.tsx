@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isSubworkflowNode } from '@izzy/shared';
-import { ArrowRight, ChevronRight, Layers, Play, Workflow } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Layers, Play, Workflow } from 'lucide-react';
 import { AuraSurfaceLayer } from '@/components/patterns/aura/AuraSurfaceLayer';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Button } from '@/components/ui/button';
@@ -135,20 +135,36 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {run.graph.nodes.map((node, idx) => (
-            <div key={node.id} className="inline-flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-secondary/70 px-2.5 py-0.5 text-[11.5px] text-foreground">
+          {run.graph.nodes.map((node, idx) => {
+            const isDone = run.nodeStates[node.id]?.status === 'done';
+            return (
+              <div key={node.id} className="inline-flex items-center gap-1.5">
                 <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full border border-muted-foreground/60 bg-transparent"
-                />
-                <span>{node.title}</span>
-              </span>
-              {idx < run.graph.nodes.length - 1 ? (
-                <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
-              ) : null}
-            </div>
-          ))}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] text-foreground',
+                    isDone ? 'border-success/35 bg-success/10' : 'border-border/80 bg-secondary/70',
+                  )}
+                >
+                  {isDone ? (
+                    <Check
+                      aria-hidden="true"
+                      data-draft-node-done={node.id}
+                      className="size-3 shrink-0 text-success"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 rounded-full border border-muted-foreground/60 bg-transparent"
+                    />
+                  )}
+                  <span>{node.title}</span>
+                </span>
+                {idx < run.graph.nodes.length - 1 ? (
+                  <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </div>
     );

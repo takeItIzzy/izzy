@@ -105,12 +105,12 @@ export function useComposerController(opts?: {
 
   const workspaceHasAnyTurns = useWorkbenchStore((s) => {
     if (!workspace) return false;
-    const ids = s.primarySessionIdsByWorkspace[workspace.id];
-    if (!ids) return false;
-    return ids.some((id) => {
-      const ses = s.sessionsById[id];
-      return Boolean(ses && (ses.turnCount > 0 || (s.turnsBySession[id]?.length ?? 0) > 0));
-    });
+    return Object.values(s.sessionsById).some(
+      (ses) =>
+        ses.workspaceId === workspace.id &&
+        (ses.kind === 'primary' || ses.kind === 'workflow_node') &&
+        (ses.turnCount > 0 || (s.turnsBySession[ses.id]?.length ?? 0) > 0),
+    );
   });
 
   const pendingAnnotations = useWorkbenchStore(

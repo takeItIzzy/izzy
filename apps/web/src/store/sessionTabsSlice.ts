@@ -23,6 +23,7 @@ import {
   resolveActiveMainSessionId,
   resolveDraftModel,
   saveModelPreference,
+  selectOpenMainTabSessions,
   type ModelPreference,
   type WorkbenchState,
 } from './storeTypes';
@@ -163,17 +164,11 @@ export function createSessionTabsSliceActions(
 
     closeDraftTab: (workspaceId) => {
       const state = get();
-      const openPrimaryIds = (state.primarySessionIdsByWorkspace[workspaceId] ?? []).filter(
-        (id) => state.sessionsById[id]?.closedAt === undefined,
-      );
-      const openNodeIds = Object.values(state.sessionsById)
-        .filter(
-          (s) =>
-            s.workspaceId === workspaceId && s.kind === 'workflow_node' && s.closedAt === undefined,
-        )
-        .sort((a, b) => a.openedAt - b.openedAt || a.createdAt - b.createdAt)
-        .map((s) => s.id);
-      const openSessionIds = [...openNodeIds, ...openPrimaryIds];
+      const openSessionIds = selectOpenMainTabSessions({
+        workspaceId,
+        sessionsById: state.sessionsById,
+        primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
+      }).map((s) => s.id);
       const openWorkflowRunIds = (state.openWorkflowRunTabsByWorkspace[workspaceId] ?? []).filter(
         (id) => Boolean(state.workflowRunsById[id]),
       );

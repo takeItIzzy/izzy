@@ -401,4 +401,64 @@ describe('Cross-device read-state synchronization', () => {
     expect(closeRes.status).toBe(200);
     expect(container.sessionRepo.findById(ses2.id)?.lastReadTurnSeq).toBe(1);
   });
+
+  it('tracks unread and read watermarks only for open workflow_node tabs, not closed auto nodes', async () => {
+    const { container } = await setupWithWs();
+    const createRes = await container.app.request('/api/workspaces', {
+      method: 'POST',
+      headers: makeAuthHeaders(),
+      body: JSON.stringify({
+        directoryId: null,
+        provider: 'codex',
+        modelId: 'gpt-6.3-astra',
+        thinkingLevel: 'high',
+      }),
+    });
+    const { workspace } = (await createRes.json()) as { workspace: { id: string } };
+    const now = Date.now();
+    const openNode = container.sessionRepo.insert({
+      id: 'ses_wf_open',
+      workspaceId: workspace.id,
+      kind: 'workflow_node',
+      title: 'Open Node',
+      provider: 'codex',
+      providerLocked: false,
+      modelId: 'gpt-6.3-astra',
+      thinkingLevel: 'high',
+      workflowNodeRunId: 'wfr_1:n1',
+      status: 'idle',
+      turnCount: 0,
+      openedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const closedNode = container.sessionRepo.insert({
+      id: 'ses_wf_closed',
+      workspaceId: workspace.id,
+      kind: 'workflow_node',
+      title: 'Closed Auto Node',
+      provider: 'codex',
+      providerLocked: false,
+      modelId: 'gpt-6.3-astra',
+      thinkingLevel: 'high',
+      workflowNodeRunId: 'wfr_1:n2',
+      status: 'idle',
+      turnCount: 0,
+      openedAt: now,
+      closedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    container.sessionRepo.markTurnCompleted(openNode.id, 'idle', 2, now + 10);
+    container.sessionRepo.markTurnCompleted(closedNode.id, 'idle', 2, now + 10);
+    expect(container.sessionRepo.findById(openNode.id)?.lastCompletedTurnSeq).toBe(2);
+    expect(container.sessionRepo.findById(closedNode.id)?.lastCompletedTurnSeq).toBe(0);
+
+    expect(container.sessionRepo.markRead(openNode.id, 1)).toBe(1);
+    expect(container.sessionRepo.findById(openNode.id)?.lastReadTurnSeq).toBe(1);
+
+    container.sessionRepo.markWorkspaceRead(workspace.id);
+    expect(container.sessionRepo.findById(openNode.id)?.lastReadTurnSeq).toBe(2);
+  });
 });

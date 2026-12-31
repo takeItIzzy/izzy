@@ -396,4 +396,30 @@ describe('InlineWorkflowCard', () => {
 
     expect(resolveOverflowBadgeTone(null, fiveWin.rightHiddenNodes)).toBe('pending');
   });
+
+  it('renders done indicator for pre-completed seed nodes in draft mode', () => {
+    const prev = useWorkbenchStore.getState().workflowRunsById;
+    try {
+      const base = makeRun('draft');
+      const seededDraft = {
+        ...base,
+        seedSessionId: 'ses_seed',
+        nodeStates: {
+          ...base.nodeStates,
+          n1: {
+            ...base.nodeStates.n1!,
+            status: 'done' as const,
+            round: 1,
+            sessionIds: ['ses_seed'],
+          },
+        },
+      };
+      useWorkbenchStore.setState({ workflowRunsById: { wfr_card_1: seededDraft } });
+      const html = renderToStaticMarkup(<InlineWorkflowCard runId="wfr_card_1" />);
+      expect(html).toContain('data-draft-node-done="n1"');
+      expect(html).not.toContain('data-draft-node-done="n2"');
+    } finally {
+      useWorkbenchStore.setState({ workflowRunsById: prev });
+    }
+  });
 });

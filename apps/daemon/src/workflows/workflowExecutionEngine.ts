@@ -141,6 +141,7 @@ export class WorkflowExecutionEngine {
     readonly dispatchKickoff: boolean;
     readonly kickoffMessageOverride?: string;
     readonly kickoffOrigin?: MessageOrigin;
+    readonly waitForSourceSessionId?: string;
   }): { readonly run: WorkflowRun; readonly session: Session } {
     const now = Date.now();
     const shouldStartWaiting =
@@ -168,9 +169,7 @@ export class WorkflowExecutionEngine {
       return { run: updatedRun, session, created };
     });
 
-    if (tx.created) {
-      this.deps.eventBus.publish({ type: 'session_updated', session: tx.session });
-    }
+    if (tx.created) this.deps.eventBus.publish({ type: 'session_updated', session: tx.session });
     this.deps.eventBus.publish({ type: 'workflow_run_upserted', run: tx.run });
 
     if (!shouldStartWaiting) {
@@ -179,6 +178,7 @@ export class WorkflowExecutionEngine {
         opts.kickoffMessageOverride ?? buildWorkflowNodeKickoffMessage({ run: tx.run, node: opts.node }),
         opts.attachmentIds ?? [],
         opts.kickoffOrigin,
+        opts.waitForSourceSessionId,
       );
     }
 
@@ -453,18 +453,23 @@ export class WorkflowExecutionEngine {
   }
 
   async pauseRun(run: WorkflowRun): Promise<WorkflowRun> {
-    if (this.hierarchyCoordinator) return (await this.hierarchyCoordinator.pauseTree(run.id)).run;
-    throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    if (!this.hierarchyCoordinator) throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    return (await this.hierarchyCoordinator.pauseTree(run.id)).run;
   }
 
   async resumeRun(run: WorkflowRun): Promise<WorkflowRun> {
-    if (this.hierarchyCoordinator) return (await this.hierarchyCoordinator.resumeTree(run.id)).run;
-    throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    if (!this.hierarchyCoordinator) throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    return (await this.hierarchyCoordinator.resumeTree(run.id)).run;
   }
 
   async terminateRun(run: WorkflowRun): Promise<WorkflowRun> {
-    if (this.hierarchyCoordinator) return (await this.hierarchyCoordinator.terminateTree(run.id)).run;
-    throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    if (!this.hierarchyCoordinator) throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Workflow hierarchy coordinator unavailable');
+    return (await this.hierarchyCoordinator.terminateTree(run.id)).run;
+  }
+
+  markSeedSessionHandedOff(sessionId: string | null | undefined, fromNode: WorkflowNodeDef): void {
+    if (!sessionId) return;
+    this.markHandoffTurnSettlement(sessionId, fromNode, this.deps.orchestrator.getActiveTurnId(sessionId));
   }
 
   listWorkspaceArtifacts(workspaceId: string): StoredArtifact[] { return this.deps.artifactRepo.listByWorkspace(workspaceId); }

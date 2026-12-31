@@ -381,6 +381,21 @@ describe('mobile workflow status trigger buttons', () => {
     expect(html).toContain(`data-mobile-open-workflow="${run.id}"`);
     expect(html).toContain('aria-label="查看工作流执行状态"');
   });
+
+  it('renders 开始运行 action on draft workflow runs', () => {
+    const draftRun: WorkflowRun = { ...makeRun(''), status: 'draft', currentNodeId: null };
+    useWorkbenchStore.setState({ workflowRunsById: { [draftRun.id]: draftRun } });
+
+    const html = renderToStaticMarkup(
+      <MobileWorkflowRunScreen
+        runId={draftRun.id}
+        onEnterNodeSession={() => {}}
+        onOpenArtifact={() => {}}
+      />,
+    );
+    expect(html).toContain('data-mobile-workflow-start');
+    expect(html).toContain('开始运行');
+  });
 });
 
 describe('WorkflowNodeSummary markdown and line breaks', () => {

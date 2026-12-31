@@ -197,7 +197,8 @@ export class SessionRepo {
         `UPDATE sessions
          SET status = ?,
              last_completed_turn_seq = CASE
-               WHEN kind = 'primary' THEN MAX(last_completed_turn_seq, ?)
+               WHEN kind = 'primary' OR (kind = 'workflow_node' AND closed_at IS NULL)
+                 THEN MAX(last_completed_turn_seq, ?)
                ELSE last_completed_turn_seq
              END,
              updated_at = ?
@@ -217,7 +218,7 @@ export class SessionRepo {
         `UPDATE sessions
          SET last_read_turn_seq = MIN(last_completed_turn_seq, MAX(last_read_turn_seq, ?))
          WHERE id = ?
-           AND kind = 'primary'
+           AND kind IN ('primary', 'workflow_node')
            AND last_read_turn_seq < MIN(last_completed_turn_seq, ?)`,
       )
       .run(upToTurnSeq, id, upToTurnSeq);
@@ -228,14 +229,14 @@ export class SessionRepo {
     return row ? row.last_read_turn_seq : null;
   }
 
-  /** Aligns all primary sessions in a workspace as read without touching updated_at. */
+  /** Aligns all primary and workflow_node sessions in a workspace as read without touching updated_at. */
   markWorkspaceRead(workspaceId: string): void {
     this.db.sqlite
       .prepare(
         `UPDATE sessions
          SET last_read_turn_seq = last_completed_turn_seq
          WHERE workspace_id = ?
-           AND kind = 'primary'
+           AND kind IN ('primary', 'workflow_node')
            AND last_read_turn_seq < last_completed_turn_seq`,
       )
       .run(workspaceId);

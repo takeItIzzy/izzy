@@ -135,7 +135,7 @@ export const BUTLER_WORKFLOW_ACTIONS: readonly ButlerWorkflowActionEntry[] = [
     helpSpec: '{ runId: string }',
     formatStep: () => '启动工作流草稿',
     execute: async (deps, args) => {
-      const res = deps.workflowRunService.startDraftRun(args.runId);
+      const res = await deps.workflowRunService.startDraftRun(args.runId);
       const run = res.run;
       return {
         result: { id: run.id, workspaceId: run.workspaceId, name: run.name, status: run.status },

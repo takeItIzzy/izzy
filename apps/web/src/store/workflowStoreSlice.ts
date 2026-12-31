@@ -299,10 +299,14 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
               ...s.workflowRunStackByWorkspace,
               [res.workspace.id]: landInSession ? [] : [res.run.id],
             },
-            activeSessionIdByWorkspace: {
-              ...s.activeSessionIdByWorkspace,
-              [res.workspace.id]: landInSession ? res.landingSession!.id : null,
-            },
+            ...(landInSession
+              ? {
+                  activeSessionIdByWorkspace: {
+                    ...s.activeSessionIdByWorkspace,
+                    [res.workspace.id]: res.landingSession!.id,
+                  },
+                }
+              : {}),
             composerTextBySessionKey: { ...s.composerTextBySessionKey, [composerKey]: '' },
             ...clearComposerAttachmentsForKeys(s, [composerKey]),
             draftWorkflowIdByComposerKey: {
@@ -352,10 +356,14 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
               ...s.workflowRunStackByWorkspace,
               [res.run.workspaceId]: landInSession ? [] : [res.run.id],
             },
-            activeSessionIdByWorkspace: {
-              ...s.activeSessionIdByWorkspace,
-              [res.run.workspaceId]: landInSession ? res.landingSession!.id : null,
-            },
+            ...(landInSession
+              ? {
+                  activeSessionIdByWorkspace: {
+                    ...s.activeSessionIdByWorkspace,
+                    [res.run.workspaceId]: res.landingSession!.id,
+                  },
+                }
+              : {}),
           };
         });
         if (landInSession && res.landingSession) {

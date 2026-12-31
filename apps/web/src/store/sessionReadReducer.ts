@@ -7,7 +7,7 @@ export function isSessionEligibleForUnread(
 ): boolean {
   return Boolean(
     ses &&
-    ses.kind === 'primary' &&
+    (ses.kind === 'primary' || ses.kind === 'workflow_node') &&
     ses.closedAt === undefined &&
     workspacesById[ses.workspaceId]?.status === 'active',
   );
@@ -27,11 +27,9 @@ export function clearWorkspaceSessionUnreads(
   state: NormalizedEntitiesState,
   workspaceId: string,
 ): NormalizedEntitiesState {
-  const sessionIds = state.primarySessionIdsByWorkspace[workspaceId];
-  if (!sessionIds || sessionIds.length === 0) return state;
   let next: Record<string, true> | null = null;
-  for (const sid of sessionIds) {
-    if (state.unreadCompletedSessionIds[sid]) {
+  for (const sid of Object.keys(state.unreadCompletedSessionIds)) {
+    if (state.sessionsById[sid]?.workspaceId === workspaceId) {
       if (!next) next = { ...state.unreadCompletedSessionIds };
       delete next[sid];
     }

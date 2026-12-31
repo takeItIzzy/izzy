@@ -9,6 +9,7 @@ import {
   PatchWorkflowTemplateRequestSchema,
   ResolveWorkflowLimitRequestSchema,
   SaveWorkflowRunAsTemplateRequestSchema,
+  StartWorkflowRunRequestSchema,
 } from '@izzy/shared';
 import { Hono } from 'hono';
 import type { WorkflowRunService } from '../../workflows/workflowRunService';
@@ -104,8 +105,9 @@ export function createWorkflowRoutes(
     return c.json(result);
   });
 
-  router.post('/workflow-runs/:id/start', (c) => {
-    return c.json(runService.startDraftRun(c.req.param('id')));
+  router.post('/workflow-runs/:id/start', async (c) => {
+    const input = await parseOptionalJsonBody(c, StartWorkflowRunRequestSchema);
+    return c.json(await runService.startDraftRun(c.req.param('id'), input));
   });
 
   router.post('/workflow-runs/:id/save-template', async (c) => {

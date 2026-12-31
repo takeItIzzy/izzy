@@ -47,6 +47,7 @@ const WorkflowInspectArgsSchema = z.object({
 const WorkflowManageArgsSchema = z.object({
   action: z.enum([
     'create_run',
+    'start_run',
     'dispatch_subworkflow',
     'save_as_template',
     'create_template',
@@ -76,6 +77,16 @@ const CreateRunPayloadSchema = z.object({
   graph: WorkflowGraphSchema.optional(),
   mode: z.enum(['start', 'draft']).default('draft'),
   seedSessionId: z.string().trim().min(1).optional(),
+  summary: z.string().trim().min(1).max(MAX_WORKFLOW_NODE_SUMMARY_CHARS).optional(),
+  artifactPaths: z.array(z.string().trim().min(1)).max(50).optional(),
+  artifactIds: z.array(z.string().trim().min(1)).max(50).optional(),
+});
+
+const StartRunPayloadSchema = z.object({
+  runId: z.string().trim().min(1),
+  summary: z.string().trim().min(1).max(MAX_WORKFLOW_NODE_SUMMARY_CHARS).optional(),
+  artifactPaths: z.array(z.string().trim().min(1)).max(50).optional(),
+  artifactIds: z.array(z.string().trim().min(1)).max(50).optional(),
 });
 
 const SaveTemplatePayloadSchema = SaveWorkflowRunAsTemplateRequestSchema.extend({
@@ -126,7 +137,7 @@ export const WORKFLOW_WRITE_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'workflow_manage',
     description:
-      'Create an ad-hoc workflow run (defaults to mode="draft" and attaches a card in the current turn), dispatch a managed subworkflow with optional parent suspend/wakeup (action="dispatch_subworkflow"), promote a run to a template, or create/update templates. Call workflow_inspect(target="schema") first if unsure about graph fields or models.',
+      'Create a workflow run from a templateId or ad-hoc graph (defaults to mode="draft" and attaches a card in the current turn; pass mode="start" from a primary session to adopt the current session as the completed first manual node and immediately advance to the next node), start an existing draft run (action="start_run"), dispatch a managed subworkflow with optional parent suspend/wakeup (action="dispatch_subworkflow"), promote a run to a template, or create/update templates. Call workflow_inspect(target="schema") first if unsure about graph fields or models.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -134,6 +145,7 @@ export const WORKFLOW_WRITE_MCP_TOOLS: readonly McpToolDefinition[] = [
           type: 'string',
           enum: [
             'create_run',
+            'start_run',
             'dispatch_subworkflow',
             'save_as_template',
             'create_template',
@@ -143,7 +155,7 @@ export const WORKFLOW_WRITE_MCP_TOOLS: readonly McpToolDefinition[] = [
         payload: {
           type: 'object',
           description:
-            'Action-specific payload (e.g., { templateId?, graph?, name?, goal, suspendParent? } for dispatch_subworkflow; { name, goal, graph } for create_run; { runId, name?, description? } for save_as_template).',
+            'Action-specific payload: create_run { templateId?, graph?, name?, goal?, mode?: "draft"|"start", seedSessionId?, workspaceId?, summary?, artifactPaths?, artifactIds? }; start_run { runId, summary?, artifactPaths?, artifactIds? }; dispatch_subworkflow { templateId?, graph?, name?, goal, suspendParent? }; save_as_template { runId, name?, description? }.',
         },
       },
       required: ['action', 'payload'],
@@ -326,10 +338,30 @@ export async function executeWorkflowMcpTool(
         mode: payload.mode,
         seedSessionId:
           payload.seedSessionId ?? (ctx.sessionKind === 'primary' ? ctx.productSessionId : undefined),
+        summary: payload.summary,
+        artifactPaths: payload.artifactPaths,
+        artifactIds: payload.artifactIds,
         attachmentIds: [],
       });
       deps.orchestrator.appendTurnWorkflowRunRef(ctx.productSessionId, res.run.id);
-      return { run: res.run, workspaceId: res.workspace.id };
+      return {
+        run: res.run,
+        workspaceId: res.workspace.id,
+        ...(res.landingSession ? { landingSessionId: res.landingSession.id } : {}),
+      };
+    }
+    if (args.action === 'start_run') {
+      const payload = parseWithSchemaHint(StartRunPayloadSchema, args.payload, 'start_run payload');
+      const res = await deps.workflowRunService.startDraftRun(payload.runId, {
+        summary: payload.summary,
+        artifactPaths: payload.artifactPaths,
+        artifactIds: payload.artifactIds,
+      });
+      deps.orchestrator.appendTurnWorkflowRunRef(ctx.productSessionId, res.run.id);
+      return {
+        run: res.run,
+        ...(res.landingSession ? { landingSessionId: res.landingSession.id } : {}),
+      };
     }
     if (args.action === 'dispatch_subworkflow') {
       if (!deps.workflowHierarchyCoordinator) {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SessionSchema } from '../domain/session';
 import {
+  MAX_WORKFLOW_NODE_SUMMARY_CHARS,
   WorkflowGraphSchema,
   WorkflowRunSchema,
   WorkflowTemplateSchema,
@@ -56,6 +57,9 @@ export const CreateWorkflowRunRequestSchema = z.object({
   graph: WorkflowGraphSchema.optional(),
   mode: z.enum(['start', 'draft']).default('start'),
   seedSessionId: z.string().trim().min(1).optional(),
+  summary: z.string().trim().min(1).max(MAX_WORKFLOW_NODE_SUMMARY_CHARS).optional(),
+  artifactPaths: z.array(z.string().trim().min(1)).max(50).optional(),
+  artifactIds: z.array(z.string().trim().min(1)).max(50).optional(),
   attachmentIds: z.array(z.string().trim().min(1)).default([]),
   forceEvictWorkspaceId: z.string().trim().min(1).optional(),
 });
@@ -83,6 +87,13 @@ export const AdoptWorkflowSessionResponseSchema = z.object({
   session: SessionSchema,
 });
 export type AdoptWorkflowSessionResponse = z.infer<typeof AdoptWorkflowSessionResponseSchema>;
+
+export const StartWorkflowRunRequestSchema = z.object({
+  summary: z.string().trim().min(1).max(MAX_WORKFLOW_NODE_SUMMARY_CHARS).optional(),
+  artifactPaths: z.array(z.string().trim().min(1)).max(50).optional(),
+  artifactIds: z.array(z.string().trim().min(1)).max(50).optional(),
+});
+export type StartWorkflowRunRequest = z.infer<typeof StartWorkflowRunRequestSchema>;
 
 export const StartWorkflowRunResponseSchema = z.object({
   run: WorkflowRunSchema,

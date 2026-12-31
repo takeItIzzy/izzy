@@ -75,6 +75,7 @@ export function createWorkflowModule(deps: CreateWorkflowModuleDeps): WorkflowMo
     workspaceRepo: deps.workspaceRepo,
     sessionRepo: deps.sessionRepo,
     artifactRepo: deps.artifactRepo,
+    artifactService: deps.artifactService,
     turnRepo: deps.turnRepo,
     workflowTemplateRepo: deps.workflowTemplateRepo,
     workflowRunRepo: deps.workflowRunRepo,
@@ -84,6 +85,7 @@ export function createWorkflowModule(deps: CreateWorkflowModuleDeps): WorkflowMo
     hierarchyCoordinator: workflowHierarchyCoordinator,
     eventBus: deps.eventBus,
     isSessionRunning: (sid) => deps.orchestrator.isSessionRunning(sid),
+    getActiveTurnId: (sid) => deps.orchestrator.getActiveTurnId(sid),
     getMentionResolver: deps.getMentionResolver,
   });
 

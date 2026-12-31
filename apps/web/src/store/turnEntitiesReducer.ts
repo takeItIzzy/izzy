@@ -432,7 +432,12 @@ export function reduceTurnFinishedEvent(
 
   let sessionLastCompletedSeqById = state.sessionLastCompletedSeqById;
   let unreadCompletedSessionIds = state.unreadCompletedSessionIds;
-  if (event.status === 'completed' && finishedSes?.kind === 'primary') {
+  if (
+    event.status === 'completed' &&
+    finishedSes &&
+    (finishedSes.kind === 'primary' ||
+      (finishedSes.kind === 'workflow_node' && finishedSes.closedAt === undefined))
+  ) {
     const prevCompleted = state.sessionLastCompletedSeqById[event.sessionId] ?? 0;
     const cachedSeq = turnIdx >= 0 ? turns![turnIdx]!.seq : undefined;
     const nextCompleted = Math.max(prevCompleted, event.turnSeq ?? cachedSeq ?? prevCompleted + 1);

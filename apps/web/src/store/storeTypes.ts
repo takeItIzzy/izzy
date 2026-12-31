@@ -158,11 +158,33 @@ export function resolveDraftModel(
   };
 }
 
+export function selectOpenMainTabSessions(opts: {
+  readonly workspaceId: string | null;
+  readonly sessionsById: Readonly<Record<string, Session>>;
+  readonly primarySessionIdsByWorkspace: Readonly<Record<string, readonly string[]>>;
+  readonly includeClosed?: boolean;
+}): Session[] {
+  const { workspaceId, sessionsById, primarySessionIdsByWorkspace, includeClosed = false } = opts;
+  if (!workspaceId) return [];
+  const nodeTabs = Object.values(sessionsById)
+    .filter(
+      (s) =>
+        s.workspaceId === workspaceId &&
+        s.kind === 'workflow_node' &&
+        (includeClosed || s.closedAt === undefined),
+    )
+    .sort((a, b) => a.openedAt - b.openedAt || a.createdAt - b.createdAt);
+  const primary = (primarySessionIdsByWorkspace[workspaceId] ?? [])
+    .map((id) => sessionsById[id])
+    .filter((s): s is Session => Boolean(s && (includeClosed || s.closedAt === undefined)));
+  return [...nodeTabs, ...primary];
+}
+
 export function resolveActiveMainSessionId(opts: {
   readonly workspaceId: string | null;
   readonly workspacesById: Readonly<Record<string, Workspace>>;
   readonly sessionsById: Readonly<Record<string, Session>>;
-  readonly primarySessionIdsByWorkspace: Readonly<Record<string, string[]>>;
+  readonly primarySessionIdsByWorkspace: Readonly<Record<string, readonly string[]>>;
   readonly activeSessionIdByWorkspace: Readonly<Record<string, string | null>>;
 }): string | null {
   const { workspaceId } = opts;
@@ -190,14 +212,13 @@ export function resolveActiveMainSessionId(opts: {
     }
   }
 
-  const orderedIds = opts.primarySessionIdsByWorkspace[workspaceId] ?? [];
-  for (const id of orderedIds) {
-    const ses = opts.sessionsById[id];
-    if (ses && (isArchived || ses.closedAt === undefined)) {
-      return ses.id;
-    }
-  }
-  return null;
+  const openTabs = selectOpenMainTabSessions({
+    workspaceId,
+    sessionsById: opts.sessionsById,
+    primarySessionIdsByWorkspace: opts.primarySessionIdsByWorkspace,
+    includeClosed: isArchived,
+  });
+  return openTabs[0]?.id ?? null;
 }
 
 export function resolveActiveSideSessionId(opts: {
