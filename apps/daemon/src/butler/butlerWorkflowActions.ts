@@ -70,6 +70,18 @@ const SaveAsTemplateSchema = SaveWorkflowRunAsTemplateRequestSchema.extend({
   runId: z.string().trim().min(1),
 });
 
+const AdvanceWorkflowRunSchema = z.object({
+  runId: z.string().trim().min(1),
+  edgeId: z.string().trim().min(1),
+  summary: z.string().max(4000).optional(),
+});
+
+const ResolveWorkflowLimitSchema = z.object({
+  runId: z.string().trim().min(1),
+  action: z.enum(['add_round', 'branch', 'terminate']),
+  branchEdgeId: z.string().trim().min(1).optional(),
+});
+
 function wfEntry<TArgs>(def: {
   readonly name: string;
   readonly schema: z.ZodType<TArgs>;
@@ -280,6 +292,60 @@ export const BUTLER_WORKFLOW_ACTIONS: readonly ButlerWorkflowActionEntry[] = [
             subtitle: `工作流模板 · ${tpl.graph.nodes.length} 个节点`,
           },
         ],
+      };
+    },
+  }),
+  wfEntry({
+    name: 'advance_workflow_run',
+    schema: AdvanceWorkflowRunSchema,
+    helpSpec: '{ runId: string, edgeId: string, summary?: string }',
+    formatStep: () => '推进工作流节点',
+    execute: async (deps, args) => {
+      const run = await deps.workflowRunService.advanceRunManually(args.runId, {
+        edgeId: args.edgeId,
+        ...(args.summary !== undefined ? { summary: args.summary } : {}),
+      });
+      return {
+        result: { id: run.id, status: run.status, currentNodeId: run.currentNodeId },
+        entityRefs: [
+          {
+            kind: 'workflow_run',
+            id: run.id,
+            title: run.name,
+            subtitle: `工作流 · ${WORKFLOW_STATUS_LABEL[run.status] ?? run.status}`,
+            workspaceId: run.workspaceId,
+          },
+        ],
+      };
+    },
+  }),
+  wfEntry({
+    name: 'resolve_workflow_limit',
+    schema: ResolveWorkflowLimitSchema,
+    helpSpec: '{ runId: string, action: "add_round"|"branch"|"terminate", branchEdgeId?: string }',
+    formatStep: (args) =>
+      args.action === 'terminate'
+        ? '终止达到上限的工作流'
+        : args.action === 'add_round'
+          ? '为工作流增加一轮循环'
+          : '切换工作流分支出口',
+    execute: async (deps, args) => {
+      const run = await deps.workflowRunService.resolveLimit(args.runId, {
+        action: args.action,
+        ...(args.branchEdgeId ? { branchEdgeId: args.branchEdgeId } : {}),
+      });
+      return {
+        result: { id: run.id, status: run.status, currentNodeId: run.currentNodeId },
+        entityRefs: [
+          {
+            kind: 'workflow_run',
+            id: run.id,
+            title: run.name,
+            subtitle: `工作流 · ${WORKFLOW_STATUS_LABEL[run.status] ?? run.status}`,
+            workspaceId: run.workspaceId,
+          },
+        ],
+        ...(args.action === 'terminate' ? { unwatchWorkflowRunId: args.runId } : {}),
       };
     },
   }),

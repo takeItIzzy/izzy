@@ -56,6 +56,21 @@ const UnwatchTargetSchema = z.object({
   id: z.string().trim().min(1),
 });
 
+const RespondUserInputSchema = z.object({
+  sessionId: z.string().trim().min(1),
+  requestId: z.string().trim().min(1),
+  action: z.enum(['submit', 'skip']),
+  answers: z
+    .record(
+      z.string(),
+      z.object({
+        selectedOptionIds: z.array(z.string().trim().min(1)).default([]),
+        customText: z.string().default(''),
+      }),
+    )
+    .optional(),
+});
+
 const STALLED_WORKFLOW_STATUSES = new Set([
   'waiting_input',
   'paused_limit',
@@ -222,5 +237,50 @@ export const BUTLER_WATCH_ACTIONS: readonly ButlerWatchActionEntry[] = [
       result: { unwatched: true, kind: args.kind, id: args.id },
       unwatchTargets: [{ kind: args.kind, id: args.id }],
     }),
+  }),
+  watchEntry({
+    name: 'respond_user_input',
+    topic: 'session',
+    schema: RespondUserInputSchema,
+    helpSpec:
+      '{ sessionId: string, requestId: string, action: "submit"|"skip", answers?: Record<string, { selectedOptionIds?: string[], customText?: string }> }',
+    formatStep: (args) => (args.action === 'skip' ? '跳过待确认问题' : '代答待确认问题'),
+    execute: async (deps, args) => {
+      const res = await deps.orchestrator.resolveUserInput(
+        args.sessionId,
+        args.action === 'submit'
+          ? { requestId: args.requestId, action: 'submit', answers: args.answers ?? {} }
+          : { requestId: args.requestId, action: 'skip' },
+      );
+      const session = deps.sessionRepo.findById(args.sessionId);
+      const workspace = session ? deps.workspaceRepo.findById(session.workspaceId) : null;
+      const entityRefs: ButlerEntityRef[] = [];
+      if (session) {
+        entityRefs.push({
+          kind: 'session',
+          id: session.id,
+          title: session.title,
+          subtitle: workspace ? `会话 · ${workspace.title}` : '会话',
+          workspaceId: session.workspaceId,
+        });
+        if (session.kind === 'workflow_node') {
+          const linked = deps.workflowRunRepo?.findBySessionId(session.id);
+          if (linked) {
+            entityRefs.push({
+              kind: 'workflow_run',
+              id: linked.run.id,
+              title: linked.run.name,
+              subtitle: `工作流 · ${WORKFLOW_STATUS_LABEL[linked.run.status] ?? linked.run.status}`,
+              workspaceId: linked.run.workspaceId,
+            });
+          }
+        }
+      }
+      return {
+        result: res,
+        ...(entityRefs.length > 0 ? { entityRefs } : {}),
+        clearSessionWatchTurnId: args.sessionId,
+      };
+    },
   }),
 ];

@@ -7,6 +7,8 @@ import { createDaemonContainer, type DaemonContainer } from '../app';
 import { ButlerMcpHandler } from '../butler/butlerMcpHandler';
 import { ButlerConfirmationRepo } from '../butler/repos/butlerConfirmationRepo';
 import { ButlerEntryRepo } from '../butler/repos/butlerEntryRepo';
+import { ButlerSegmentRepo } from '../butler/repos/butlerSegmentRepo';
+import { ButlerWatchRepo } from '../butler/repos/butlerWatchRepo';
 import { loadDaemonConfig } from '../config';
 import { createAsyncEventQueue } from '../providers/asyncEventQueue';
 import type { CanonicalProviderEvent, ProviderAdapter } from '../providers/types';
@@ -109,6 +111,7 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
       mcpGuard: container.mcpBridge.callGuard,
       memoryService: container.butlerMemoryService,
       butlerEntryRepo,
+      watchService: container.butlerWatchService,
       getActiveSink: () => ({
         entryId: 'bmsg_test',
         segmentId: 'bseg_test',
@@ -615,5 +618,293 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
         refs: [{ kind: 'artifact', id: 'art_html_1' }],
       }),
     ).rejects.toThrow(/active Butler turn/);
+  });
+
+  it('supports workflow_run inspection context, respond_user_input, advance_workflow_run, resolve_workflow_limit, and butler_confirm execution', async () => {
+    const { container, handler, collectedRefs, butlerEntryRepo, dir } = await setup();
+    const ws = (await handler.executeTool('izzy_execute', {
+      action: 'create_workspace',
+      payload: { title: '托管流转工作区', initialPrompt: 'init' },
+    })) as { id: string; primarySessionId: string };
+    await container.orchestrator.waitForIdle(ws.primarySessionId);
+
+    const now = Date.now();
+    const artPath = path.join(dir, 'node-plan.md');
+    await fs.writeFile(artPath, '# plan', 'utf8');
+    container.artifactRepo.upsert({
+      id: 'art_wf_1',
+      workspaceId: ws.id,
+      sessionId: ws.primarySessionId,
+      kind: 'markdown',
+      title: '评审方案',
+      sourcePath: artPath,
+      snapshotPath: artPath,
+      mimeType: 'text/markdown',
+      sizeBytes: 6,
+      rawUrl: '/api/artifacts/art_wf_1/raw',
+      contentUrl: '/api/artifacts/art_wf_1/content',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const run = container.workflowRunRepo.insert({
+      workspaceId: ws.id,
+      templateId: null,
+      seedSessionId: null,
+      name: '托管发布流',
+      goal: 'release',
+      status: 'waiting_input',
+      currentNodeId: 'n1',
+      graph: {
+        nodes: [
+          {
+            id: 'n1',
+            title: '方案拍板',
+            reentry: 'reuse',
+            kind: 'agent',
+            mode: 'manual',
+            provider: 'antigravity',
+            modelId: 'gemini-2.5-pro',
+            thinkingLevel: 'high',
+            sop: 'design',
+          },
+          {
+            id: 'n2',
+            title: '执行开发',
+            reentry: 'reuse',
+            kind: 'agent',
+            mode: 'manual',
+            provider: 'antigravity',
+            modelId: 'gemini-2.5-pro',
+            thinkingLevel: 'high',
+            sop: 'dev',
+          },
+        ],
+        edges: [
+          {
+            id: 'e12',
+            from: 'n1',
+            to: 'n2',
+            label: '定稿进入开发',
+            maxTraversals: 1,
+            onLimitReached: 'pause',
+          },
+          {
+            id: 'e_exit',
+            from: 'n2',
+            to: null,
+            targetExitId: 'exit_done',
+            label: '完成',
+            maxTraversals: null,
+            onLimitReached: 'pause',
+          },
+        ],
+        exits: [{ id: 'exit_done', label: '结束' }],
+      },
+      edgeTraversals: {},
+      lastTraversedEdgeId: null,
+      nodeStates: {
+        n1: {
+          status: 'waiting_input',
+          round: 1,
+          summary: '等待确认进入开发',
+          artifactIds: ['art_wf_1'],
+          latestArtifactIds: ['art_wf_1'],
+          sessionIds: [ws.primarySessionId],
+        },
+        n2: { status: 'pending', round: 0, summary: '', artifactIds: [], sessionIds: [] },
+      },
+      limitEdgeId: null,
+      errorMessage: null,
+      pendingQuestionPrompt: '请确认定稿',
+      tabOpen: true,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    });
+
+    // 1. izzy_query(scope="workflow_run") enriches activeNodeSessionId, pendingUserInput, outgoingEdges, latestArtifacts
+    const origListPending = container.orchestrator.listPendingUserInputs.bind(container.orchestrator);
+    const origResolve = container.orchestrator.resolveUserInput.bind(container.orchestrator);
+    const resolvedCalls: Array<{ sessionId: string; input: unknown }> = [];
+    container.orchestrator.listPendingUserInputs = () => ({
+      [ws.primarySessionId]: {
+        requestId: 'req_wf_uin',
+        sessionId: ws.primarySessionId,
+        turnId: 'trn_wf_1',
+        provider: 'antigravity',
+        origin: 'antigravity_elicitation',
+        questions: [
+          {
+            id: 'q_confirm',
+            question: '采用方案 A 吗？',
+            kind: 'single_select',
+            required: true,
+            allowCustomInput: false,
+            options: [{ id: 'opt_a', label: '方案 A' }],
+          },
+        ],
+        createdAt: now,
+      },
+    });
+    container.orchestrator.resolveUserInput = async (sessionId, input) => {
+      resolvedCalls.push({ sessionId, input });
+      return { ok: true as const, status: input.action === 'submit' ? 'answered' : 'skipped', itemId: 'uin_1' };
+    };
+
+    try {
+      const wfDetail = (await handler.executeTool('izzy_query', {
+        scope: 'workflow_run',
+        id: run.id,
+      })) as {
+        activeNodeSessionId?: string;
+        pendingUserInput?: { requestId: string; questions: Array<{ options: Array<{ id: string }> }> };
+        outgoingEdges: Array<{ edgeId: string; label: string }>;
+        latestArtifacts: Array<{ id: string; title: string; kind: string }>;
+      };
+      expect(wfDetail.activeNodeSessionId).toBe(ws.primarySessionId);
+      expect(wfDetail.pendingUserInput?.requestId).toBe('req_wf_uin');
+      expect(wfDetail.pendingUserInput?.questions[0]?.options[0]?.id).toBe('opt_a');
+      expect(wfDetail.outgoingEdges).toEqual([
+        { edgeId: 'e12', label: '定稿进入开发', to: 'n2' },
+      ]);
+      expect(wfDetail.latestArtifacts).toEqual([
+        { id: 'art_wf_1', title: '评审方案', kind: 'markdown', sizeBytes: 6 },
+      ]);
+
+      // 2. respond_user_input (submit & skip) + clears watch turnId + attaches workflow_run ref for workflow_node session
+      const nodeSes = container.sessionRepo.insert({
+        id: 'ses_wf_node_resp',
+        workspaceId: ws.id,
+        kind: 'workflow_node',
+        title: '节点会话',
+        provider: 'antigravity',
+        providerLocked: true,
+        modelId: 'gemini-2.5-pro',
+        thinkingLevel: 'high',
+        workflowNodeRunId: `${run.id}:n1`,
+        status: 'idle',
+        turnCount: 0,
+        openedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      container.butlerWatchService.watch([
+        { kind: 'session', sessionId: nodeSes.id, workspaceId: ws.id, title: '节点会话', turnId: 'trn_old', mode: 'delegate' },
+      ]);
+      collectedRefs.length = 0;
+      const resp = (await handler.executeTool('izzy_execute', {
+        action: 'respond_user_input',
+        payload: {
+          sessionId: nodeSes.id,
+          requestId: 'req_wf_uin',
+          action: 'submit',
+          answers: { q_confirm: { selectedOptionIds: ['opt_a'] } },
+        },
+      })) as { ok: boolean; status: string };
+      expect(resp).toMatchObject({ ok: true, status: 'answered' });
+      expect(resolvedCalls[0]).toEqual({
+        sessionId: nodeSes.id,
+        input: {
+          requestId: 'req_wf_uin',
+          action: 'submit',
+          answers: { q_confirm: { selectedOptionIds: ['opt_a'], customText: '' } },
+        },
+      });
+      expect(collectedRefs.some((r) => r.kind === 'workflow_run' && r.id === run.id)).toBe(true);
+      expect(new ButlerWatchRepo(container.db).find('session', nodeSes.id)?.turnId).toBeUndefined();
+      await handler.executeTool('izzy_execute', {
+        action: 'respond_user_input',
+        payload: { sessionId: ws.primarySessionId, requestId: 'req_wf_uin', action: 'skip' },
+      });
+      expect(resolvedCalls[1]).toEqual({
+        sessionId: ws.primarySessionId,
+        input: { requestId: 'req_wf_uin', action: 'skip' },
+      });
+    } finally {
+      container.orchestrator.listPendingUserInputs = origListPending;
+      container.orchestrator.resolveUserInput = origResolve;
+    }
+
+    // 3. advance_workflow_run advances manual waiting_input node to n2
+    const advRes = (await handler.executeTool('izzy_execute', {
+      action: 'advance_workflow_run',
+      payload: { runId: run.id, edgeId: 'e12', summary: '已按授权定稿' },
+    })) as { id: string; status: string; currentNodeId: string | null };
+    expect(advRes.currentNodeId).toBe('n2');
+    const afterAdv = container.workflowRunRepo.findById(run.id)!;
+    for (const sid of Object.values(afterAdv.nodeStates).flatMap((ns) => ns.sessionIds)) {
+      await container.orchestrator.waitForIdle(sid);
+    }
+
+    // 4. resolve_workflow_limit: add_round keeps watch, terminate removes watch
+    const currentRun = container.workflowRunRepo.findById(run.id)!;
+    container.workflowRunRepo.update({
+      ...currentRun,
+      status: 'paused_limit',
+      limitEdgeId: 'e12',
+      edgeTraversals: { e12: 1 },
+    });
+    container.butlerWatchService.watch([
+      { kind: 'workflow_run', runId: run.id, workspaceId: ws.id, name: run.name, mode: 'delegate' },
+    ]);
+
+    const addRoundRes = (await handler.executeTool('izzy_execute', {
+      action: 'resolve_workflow_limit',
+      payload: { runId: run.id, action: 'add_round' },
+    })) as { id: string; status: string };
+    expect(addRoundRes.status).not.toBe('paused_limit');
+    expect(container.butlerWatchService.listActiveWatches().some((w) => w.kind === 'workflow_run' && w.id === run.id)).toBe(true);
+    const afterAddRound = container.workflowRunRepo.findById(run.id)!;
+    for (const sid of Object.values(afterAddRound.nodeStates).flatMap((ns) => ns.sessionIds)) {
+      await container.orchestrator.waitForIdle(sid);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+
+    // 5. butler_confirm propose + button confirmation executes destructive terminate & removes watch
+    const pausedAgain = container.workflowRunRepo.findById(run.id)!;
+    container.workflowRunRepo.update({
+      ...pausedAgain,
+      status: 'paused_limit',
+      limitEdgeId: 'e12',
+    });
+    const seg = new ButlerSegmentRepo(container.db).create(
+      { provider: 'antigravity', handoffFromSeq: 0 },
+      now,
+    );
+    const entry = butlerEntryRepo.insertAssistant({
+      segmentId: seg.id,
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+      status: 'completed',
+      bubbles: [],
+      createdAt: now,
+    });
+    const card = new ButlerConfirmationRepo(container.db).insert({
+      entryId: entry.id,
+      title: '确认终止工作流',
+      summary: '已达循环上限，请确认是否终止',
+      confirmLabel: '确认执行',
+      cancelLabel: '先不处理',
+      actions: [
+        {
+          action: 'resolve_workflow_limit',
+          payload: { runId: run.id, action: 'terminate' },
+        },
+      ],
+    });
+    const resolveRes = await container.app.request(`/api/butler/confirmations/${card.id}/resolve`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer tok',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ decision: 'confirmed' }),
+    });
+    expect(resolveRes.status).toBe(200);
+    const confirmed = (await resolveRes.json()) as { confirmation: { status: string } };
+    expect(confirmed.confirmation.status).toBe('confirmed');
+    expect(container.butlerWatchService.listActiveWatches().some((w) => w.kind === 'workflow_run' && w.id === run.id)).toBe(false);
   });
 });

@@ -45,6 +45,7 @@ import {
 import { listButlerHistory, readButlerHistoryDetail } from './butlerHistoryReader';
 import type { ButlerMemoryService } from './butlerMemoryService';
 import { formatButlerToolStep } from './butlerStepFormatter';
+import { buildWorkflowRunInspectionContext } from './butlerWatchFormatter';
 import type { ButlerWatchService } from './butlerWatchService';
 import type { ButlerEntryRepo } from './repos/butlerEntryRepo';
 
@@ -450,9 +451,17 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
             currentNodeId: r.currentNodeId,
           })),
         };
-      case 'workflow_run':
+      case 'workflow_run': {
         if (!args.id) throw new Error('izzy_query(scope="workflow_run") requires id (wfr_*)');
-        return { run: this.deps.workflowRunService.getRunOrThrow(args.id) };
+        const run = this.deps.workflowRunService.getRunOrThrow(args.id);
+        return {
+          run,
+          ...buildWorkflowRunInspectionContext(run, {
+            artifactRepo: this.deps.artifactRepo,
+            getPendingUserInput: (sid) => this.deps.orchestrator.listPendingUserInputs()[sid] ?? null,
+          }),
+        };
+      }
       case 'watches':
         return { watches: this.deps.watchService?.listActiveWatches() ?? [] };
       case 'memories':
