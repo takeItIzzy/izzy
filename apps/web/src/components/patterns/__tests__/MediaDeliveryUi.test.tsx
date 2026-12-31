@@ -49,7 +49,7 @@ describe('VideoPosterThumbnail', () => {
     expect(missingHtml).not.toContain('<img ');
     expect(missingHtml).toContain('data-video-poster-thumbnail="true"');
     expect(missingHtml).toContain('data-poster-state="placeholder"');
-    expect(missingHtml).toContain('bg-[var(--ds-player-thumb-bg)]');
+    expect(missingHtml).toContain('[background-image:var(--ds-player-thumb-bg)]');
 
     const hiddenHtml = renderToStaticMarkup(
       <VideoPosterThumbnail

@@ -1,4 +1,9 @@
-import { clampVideoTime, type VideoPlaybackRate, type VideoPlayerStatus } from './videoPlayerTypes';
+import {
+  clampVideoTime,
+  type VideoPlaybackRate,
+  type VideoPlayerStatus,
+  type VideoQuality,
+} from './videoPlayerTypes';
 
 export const DOUBLE_TAP_WINDOW_MS = 280;
 
@@ -136,6 +141,48 @@ export interface VideoDimensions {
 
 export function normalizePositiveNumber(value: number | undefined | null): number {
   return value !== undefined && value !== null && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export type SetQualityAction =
+  | 'noop'
+  | 'switch_original_from_gesture'
+  | 'set_idle_quality'
+  | 'commit_original'
+  | 'commit_preview'
+  | 'start_preview_negotiation';
+
+export function resolveSetQualityAction(opts: {
+  readonly nextQuality: VideoQuality;
+  readonly currentQuality: VideoQuality;
+  readonly status: VideoPlayerStatus;
+  readonly canSwitchQuality: boolean;
+  readonly hasPreviewStreamUrl: boolean;
+  readonly hasPreparingResume: boolean;
+  readonly isNegotiating: boolean;
+  readonly isPreviewReadyOrDirect: boolean;
+}): SetQualityAction {
+  if (
+    opts.nextQuality === 'original' &&
+    (opts.status === 'preparing' || opts.status === 'error' || opts.hasPreparingResume)
+  ) {
+    return 'switch_original_from_gesture';
+  }
+  if (opts.nextQuality === 'preview' && (opts.status === 'preparing' || opts.isNegotiating)) {
+    return 'noop';
+  }
+  if (opts.nextQuality === opts.currentQuality && opts.status !== 'error') {
+    return 'noop';
+  }
+  if (opts.nextQuality === 'preview' && (!opts.canSwitchQuality || !opts.hasPreviewStreamUrl)) {
+    return 'noop';
+  }
+  if (opts.status === 'idle') {
+    return 'set_idle_quality';
+  }
+  if (opts.nextQuality === 'original') {
+    return 'commit_original';
+  }
+  return opts.isPreviewReadyOrDirect ? 'commit_preview' : 'start_preview_negotiation';
 }
 
 export function resolveVideoAspectRatio(

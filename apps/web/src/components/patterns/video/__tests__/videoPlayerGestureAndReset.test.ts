@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   hasActiveVideoSource,
   resetVideoElementSource,
+  resolveSetQualityAction,
   resolveVideoAspectRatio,
   runGestureVideoPlay,
   startVideoPlaybackFromGesture,
@@ -282,6 +283,77 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
       resolveVideoAspectRatio({ width: 1280, height: 720 }, { width: 720, height: 1280 }),
     ).toBeCloseTo(16 / 9);
     expect(resolveVideoAspectRatio({ width: Number.NaN, height: 100 })).toBeCloseTo(16 / 9);
+  });
+
+  it('resolves setQuality actions idempotently across preparing, negotiating, and error states', () => {
+    const base = {
+      canSwitchQuality: true,
+      hasPreviewStreamUrl: true,
+      hasPreparingResume: false,
+      isNegotiating: false,
+      isPreviewReadyOrDirect: false,
+    };
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'original',
+        currentQuality: 'preview',
+        status: 'preparing',
+      }),
+    ).toBe('switch_original_from_gesture');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'original',
+        currentQuality: 'original',
+        status: 'playing',
+        hasPreparingResume: true,
+        isNegotiating: true,
+      }),
+    ).toBe('switch_original_from_gesture');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'preview',
+        currentQuality: 'original',
+        status: 'preparing',
+      }),
+    ).toBe('noop');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'preview',
+        currentQuality: 'original',
+        status: 'playing',
+        hasPreparingResume: true,
+        isNegotiating: true,
+      }),
+    ).toBe('noop');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'original',
+        currentQuality: 'preview',
+        status: 'error',
+      }),
+    ).toBe('switch_original_from_gesture');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'preview',
+        currentQuality: 'original',
+        status: 'playing',
+      }),
+    ).toBe('start_preview_negotiation');
+    expect(
+      resolveSetQualityAction({
+        ...base,
+        nextQuality: 'preview',
+        currentQuality: 'original',
+        status: 'playing',
+        isPreviewReadyOrDirect: true,
+      }),
+    ).toBe('commit_preview');
   });
 
   it('catches synchronous InvalidStateError from webkitEnterFullscreen and exit errors', () => {

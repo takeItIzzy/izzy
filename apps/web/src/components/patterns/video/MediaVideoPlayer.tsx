@@ -97,11 +97,18 @@ export function MediaVideoPlayer({
       onKeyDown={controller.handleKeyDown}
       onClick={controller.handleSurfaceClick}
       className={cn(
-        '@container group/player relative flex touch-manipulation items-center justify-center overflow-hidden bg-[var(--ds-player-stage-bg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring fullscreen:!h-full fullscreen:!w-full fullscreen:!max-h-none fullscreen:!max-w-none fullscreen:rounded-none fullscreen:border-0 fullscreen:bg-[var(--ds-player-fullscreen-bg)] fullscreen:shadow-none',
-        fillHeight
-          ? 'min-h-0 min-w-0 max-h-full max-w-full rounded-xl border border-border shadow-card'
-          : cn('w-full max-w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
-        className,
+        '@container group/player relative flex touch-manipulation items-center justify-center overflow-hidden outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
+        controller.isFullscreen
+          ? 'h-full w-full max-h-none max-w-none rounded-none border-0 bg-[var(--ds-player-fullscreen-bg)] shadow-none'
+          : cn(
+              fillHeight
+                ? 'min-h-0 min-w-0 max-h-full max-w-full bg-[var(--ds-player-stage-bg)] rounded-xl border border-border shadow-card'
+                : cn(
+                    'w-full max-w-full bg-[var(--ds-player-stage-bg)]',
+                    compact ? 'max-h-[320px]' : 'max-h-[520px]',
+                  ),
+              className,
+            ),
       )}
     >
       <video

@@ -118,6 +118,38 @@ describe('MediaVideoPlayer states', () => {
     expect(html).toContain('rounded-xl border border-border shadow-card');
   });
 
+  it('applies cinema fullscreen classes and strips card/compact caps when isFullscreen is true', () => {
+    const fillFsHtml = renderToStaticMarkup(
+      <MediaVideoPlayer
+        src="/api/artifacts/v1/raw"
+        fillHeight
+        className="rounded-xl shadow-card"
+        uiStateOverride={{ status: 'playing', isFullscreen: true }}
+      />,
+    );
+    const compactFsHtml = renderToStaticMarkup(
+      <MediaVideoPlayer
+        src="/api/artifacts/v1/raw"
+        compact
+        uiStateOverride={{ status: 'playing', isFullscreen: true }}
+      />,
+    );
+    for (const html of [fillFsHtml, compactFsHtml]) {
+      const playerTag = html.match(/<div[^>]*data-media-video-player="true"[^>]*>/)?.[0] ?? '';
+      expect(playerTag).toContain('bg-[var(--ds-player-fullscreen-bg)]');
+      expect(playerTag).toContain('max-h-none');
+      expect(playerTag).toContain('max-w-none');
+      expect(playerTag).toContain('rounded-none');
+      expect(playerTag).toContain('border-0');
+      expect(playerTag).toContain('shadow-none');
+      expect(playerTag).not.toContain('max-h-[320px]');
+      expect(playerTag).not.toContain('max-h-[520px]');
+      expect(playerTag).not.toContain('shadow-card');
+      expect(playerTag).not.toContain('rounded-xl');
+      expect(playerTag).not.toContain('fullscreen:');
+    }
+  });
+
   it('renders loading state with spinner, poster attribute, and control bar', () => {
     const html = renderToStaticMarkup(
       <MediaVideoPlayer

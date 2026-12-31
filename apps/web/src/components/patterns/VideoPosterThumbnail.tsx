@@ -44,7 +44,7 @@ export function VideoPosterThumbnail({
       data-video-poster-thumbnail="true"
       data-poster-state={shouldRenderImg ? (isLoaded ? 'loaded' : 'loading') : 'placeholder'}
       className={cn(
-        'relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--ds-player-thumb-bg)]',
+        'relative flex h-full w-full items-center justify-center overflow-hidden [background-image:var(--ds-player-thumb-bg)]',
         className,
       )}
     >

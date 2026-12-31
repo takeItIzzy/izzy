@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
 import {
   normalizePositiveNumber,
+  resolveSetQualityAction,
   runGestureVideoPlay,
   unlockVideoElementForGesture,
   type PendingPlaybackIntent,
@@ -181,6 +182,8 @@ export function useVideoQualityNegotiation({
         signal: ac.signal,
         onMetaUpdate: (meta) => setMediaMetaEntry({ src, meta }),
         onPreparing: () => {
+          setQualityState('preview');
+          onQualityChange?.('preview');
           notifyStatus('preparing');
           wakeControls();
         },
@@ -202,7 +205,15 @@ export function useVideoQualityNegotiation({
         );
       });
     },
-    [commitQualityIntent, currentMeta, notifyStatus, previewStreamUrl, src, wakeControls],
+    [
+      commitQualityIntent,
+      currentMeta,
+      notifyStatus,
+      onQualityChange,
+      previewStreamUrl,
+      src,
+      wakeControls,
+    ],
   );
 
   const switchToOriginalFromGesture = useCallback(() => {
@@ -255,18 +266,28 @@ export function useVideoQualityNegotiation({
 
   const setQuality = useCallback(
     (nextQuality: VideoQuality) => {
-      if (nextQuality === 'original' && (status === 'preparing' || status === 'error')) {
-        switchToOriginalFromGesture();
-        return;
-      }
-      if (nextQuality === quality && status !== 'error') {
+      const action = resolveSetQualityAction({
+        nextQuality,
+        currentQuality: quality,
+        status,
+        canSwitchQuality,
+        hasPreviewStreamUrl: Boolean(previewStreamUrl),
+        hasPreparingResume: preparingResumeRef.current !== null,
+        isNegotiating: negotiateAbortRef.current !== null,
+        isPreviewReadyOrDirect:
+          currentMeta?.previewStatus === 'ready' || !fetchMediaMetaRef.current,
+      });
+      if (action === 'noop') {
         revealControls();
         return;
       }
-      if (nextQuality === 'preview' && (!canSwitchQuality || !previewStreamUrl)) return;
-      negotiateAbortRef.current?.abort();
-      negotiateAbortRef.current = null;
-      if (status === 'idle') {
+      if (action === 'switch_original_from_gesture') {
+        switchToOriginalFromGesture();
+        return;
+      }
+      if (action === 'set_idle_quality') {
+        negotiateAbortRef.current?.abort();
+        negotiateAbortRef.current = null;
         setQualityState(nextQuality);
         onQualityChange?.(nextQuality);
         revealControls();
@@ -281,11 +302,11 @@ export function useVideoQualityNegotiation({
         status === 'loading' ||
         Boolean(video && !video.paused && !video.ended);
       pendingSeekTargetRef.current = null;
-      if (nextQuality === 'original') {
+      if (action === 'commit_original') {
         commitQualityIntent('original', src, resumeTime, shouldPlay);
         return;
       }
-      if (currentMeta?.previewStatus === 'ready' || !fetchMediaMetaRef.current) {
+      if (action === 'commit_preview') {
         commitQualityIntent('preview', previewStreamUrl!, resumeTime, shouldPlay);
         return;
       }
