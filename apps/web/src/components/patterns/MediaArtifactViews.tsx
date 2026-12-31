@@ -4,10 +4,17 @@ import { ImageOff, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { LightboxItem } from './MediaLightbox';
+import { OriginalImageButton } from './OriginalImageButton';
+import { useOnDemandOriginalImage, type OriginalImageStatus } from './useOnDemandOriginalImage';
 
 export interface ImageArtifactViewProps {
-  artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'>;
+  artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'> & { readonly sizeBytes?: number };
   previewUrl?: string;
+  lightboxPreviewUrl?: string;
+  sizeBytes?: number;
+  allowLoadOriginal?: boolean;
+  originalState?: OriginalImageStatus;
+  onRequestOriginal?: () => void;
   compact?: boolean;
   framed?: boolean;
   fillHeight?: boolean;
@@ -20,24 +27,46 @@ export interface ImageArtifactViewProps {
 export function ImageArtifactView({
   artifact,
   previewUrl,
+  lightboxPreviewUrl,
+  sizeBytes,
+  allowLoadOriginal = false,
+  originalState,
+  onRequestOriginal,
   compact = false,
   framed = true,
   fillHeight = false,
   onPreview,
 }: ImageArtifactViewProps) {
   const url = artifact.rawUrl;
-  const displayUrl = previewUrl ?? url;
+  const effectiveSizeBytes = sizeBytes ?? artifact.sizeBytes;
   const imgRef = useRef<HTMLImageElement>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { displayUrl, isShowingOriginal, isLoadingOriginal, showOriginalButton, requestOriginal } =
+    useOnDemandOriginalImage({
+      previewUrl,
+      originalUrl: url,
+      allowLoadOriginal,
+      controlledState: originalState,
+      onRequestOriginal,
+    });
   const hasError = failedUrl === displayUrl;
 
   const triggerPreview = () => {
     if (!onPreview) return;
     const img = imgRef.current;
+    const candidateLightboxPreviewUrl = isShowingOriginal
+      ? undefined
+      : (lightboxPreviewUrl ?? (allowLoadOriginal ? previewUrl : undefined));
+    const nextLightboxPreviewUrl =
+      candidateLightboxPreviewUrl && candidateLightboxPreviewUrl !== url
+        ? candidateLightboxPreviewUrl
+        : undefined;
     onPreview(
       {
         title: artifact.title,
         url,
+        ...(nextLightboxPreviewUrl ? { previewUrl: nextLightboxPreviewUrl } : {}),
+        ...(effectiveSizeBytes !== undefined ? { sizeBytes: effectiveSizeBytes } : {}),
         naturalWidth: img?.naturalWidth || undefined,
         naturalHeight: img?.naturalHeight || undefined,
       },
@@ -90,17 +119,29 @@ export function ImageArtifactView({
             : cn('mx-auto', compact ? 'max-h-[300px]' : 'max-h-[540px]'),
         )}
       />
-      {onPreview ? (
-        <Button
-          variant="outline"
-          size="icon-xs"
-          title="放大"
-          aria-label="放大"
-          onClick={triggerPreview}
-          className="absolute top-2.5 right-2.5 bg-card/90 opacity-0 transition-opacity group-hover:opacity-100"
-        >
-          <Maximize2 className="size-3.5" />
-        </Button>
+      {showOriginalButton || onPreview ? (
+        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+          {onPreview ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-xs"
+              title="放大"
+              aria-label="放大"
+              onClick={triggerPreview}
+              className="bg-card/90 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            >
+              <Maximize2 className="size-3.5" />
+            </Button>
+          ) : null}
+          {showOriginalButton ? (
+            <OriginalImageButton
+              sizeBytes={effectiveSizeBytes}
+              loading={isLoadingOriginal}
+              onClick={requestOriginal}
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { ArtifactKind, ArtifactMeta } from '@izzy/shared';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
+import { VideoPosterThumbnail } from '@/components/patterns/VideoPosterThumbnail';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -23,12 +24,14 @@ export interface MobileArtifactsListScreenProps {
   readonly workspaceId: string;
   readonly onBack: () => void;
   readonly onPreviewArtifact: (workspaceId: string, artifactId: string) => void;
+  readonly resolveVideoPosterUrl?: (artifact: ArtifactMeta) => string | undefined;
 }
 
 export function MobileArtifactsListScreen({
   workspaceId,
   onBack,
   onPreviewArtifact,
+  resolveVideoPosterUrl,
 }: MobileArtifactsListScreenProps) {
   const [filter, setFilter] = useState<FilterKind>('all');
   const workspace = useWorkbenchStore((s) => s.workspacesById[workspaceId]);
@@ -97,10 +100,11 @@ export function MobileArtifactsListScreen({
           {media.length > 0 ? (
             <div className="mb-3 grid grid-cols-2 gap-2.5">
               {media.map((art) => {
-                const rawUrl = daemonClient.resolveAssetUrl(
-                  art.rawUrl,
-                  art.kind === 'image' ? { thumbWidth: 480 } : undefined,
-                );
+                const imageUrl =
+                  art.kind === 'image'
+                    ? daemonClient.resolveAssetUrl(art.rawUrl, { thumbWidth: 480 })
+                    : '';
+                const posterUrl = art.kind === 'video' ? resolveVideoPosterUrl?.(art) : undefined;
                 return (
                   <Button
                     key={art.id}
@@ -112,25 +116,18 @@ export function MobileArtifactsListScreen({
                     <div className="relative flex h-[112px] w-full items-center justify-center overflow-hidden bg-muted">
                       {art.kind === 'image' ? (
                         <img
-                          src={rawUrl}
+                          src={imageUrl}
                           alt={art.title}
                           loading="lazy"
                           decoding="async"
                           className="size-full object-cover"
                         />
                       ) : (
-                        <>
-                          <video
-                            src={rawUrl}
-                            muted
-                            playsInline
-                            preload="none"
-                            className="size-full object-cover"
-                          />
-                          <span className="absolute flex size-8 items-center justify-center rounded-full bg-media-scrim text-primary-foreground">
-                            <Play className="size-3.5 fill-current" />
-                          </span>
-                        </>
+                        <VideoPosterThumbnail
+                          posterUrl={posterUrl}
+                          title={art.title}
+                          playButtonSize="sm"
+                        />
                       )}
                     </div>
                     <div className="flex flex-col gap-0.5 px-2.5 py-2">

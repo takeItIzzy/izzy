@@ -14,7 +14,9 @@ export interface MediaPreviewCardProps {
   readonly title: string;
   readonly url?: string;
   readonly previewUrl?: string;
+  readonly lightboxPreviewUrl?: string;
   readonly sizeBytes?: number;
+  readonly allowLoadOriginal?: boolean;
   readonly status?: MediaPreviewStatus;
   readonly compact?: boolean;
   readonly displayPath?: string;
@@ -32,7 +34,9 @@ export function MediaPreviewCard({
   title,
   url,
   previewUrl,
+  lightboxPreviewUrl,
   sizeBytes,
+  allowLoadOriginal,
   status = 'ready',
   compact = true,
   displayPath,
@@ -88,6 +92,9 @@ export function MediaPreviewCard({
         <ImageArtifactView
           artifact={{ title, rawUrl: url }}
           previewUrl={previewUrl}
+          lightboxPreviewUrl={lightboxPreviewUrl}
+          sizeBytes={sizeBytes}
+          allowLoadOriginal={allowLoadOriginal}
           compact={compact}
           framed={false}
           onPreview={onPreview}

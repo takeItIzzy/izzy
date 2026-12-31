@@ -141,4 +141,77 @@ describe('VideoArtifactView', () => {
     expect(videoHtml).not.toContain('shadow-card');
     expect(videoHtml).not.toContain('max-h-[520px]');
   });
+
+  it('controls on-demand original image button states without leaking shadow-card on cardless view', () => {
+    const disabledHtml = renderToStaticMarkup(
+      <ImageArtifactView
+        artifact={{
+          title: 'shot.png',
+          rawUrl: '/api/artifacts/a1/versions/v1/raw',
+          sizeBytes: 2_516_582,
+        }}
+        previewUrl="/api/artifacts/a1/versions/v1/raw?w=1080&fmt=webp"
+        allowLoadOriginal={false}
+        fillHeight
+        framed={false}
+      />,
+    );
+    expect(disabledHtml).not.toContain('data-original-image-button="true"');
+
+    const idleHtml = renderToStaticMarkup(
+      <ImageArtifactView
+        artifact={{
+          title: 'shot.png',
+          rawUrl: '/api/artifacts/a1/versions/v1/raw',
+          sizeBytes: 2_516_582,
+        }}
+        previewUrl="/api/artifacts/a1/versions/v1/raw?w=1080&fmt=webp"
+        allowLoadOriginal
+        fillHeight
+        framed={false}
+      />,
+    );
+    expect(idleHtml).toContain('src="/api/artifacts/a1/versions/v1/raw?w=1080&amp;fmt=webp"');
+    expect(idleHtml).toContain('data-original-image-button="true"');
+    expect(idleHtml).toContain('data-state="idle"');
+    expect(idleHtml).toContain('原图 · 2.4 MB');
+    expect(idleHtml).not.toContain('shadow-card');
+
+    const loadingHtml = renderToStaticMarkup(
+      <ImageArtifactView
+        artifact={{
+          title: 'shot.png',
+          rawUrl: '/api/artifacts/a1/versions/v1/raw',
+          sizeBytes: 2_516_582,
+        }}
+        previewUrl="/api/artifacts/a1/versions/v1/raw?w=1080&fmt=webp"
+        allowLoadOriginal
+        originalState="loading"
+        fillHeight
+        framed={false}
+      />,
+    );
+    expect(loadingHtml).toContain('data-state="loading"');
+    expect(loadingHtml).toContain('aria-busy="true"');
+    expect(loadingHtml).toContain('disabled=""');
+    expect(loadingHtml).toContain('加载中…');
+    expect(loadingHtml).not.toContain('shadow-card');
+
+    const loadedHtml = renderToStaticMarkup(
+      <ImageArtifactView
+        artifact={{
+          title: 'shot.png',
+          rawUrl: '/api/artifacts/a1/versions/v1/raw',
+          sizeBytes: 2_516_582,
+        }}
+        previewUrl="/api/artifacts/a1/versions/v1/raw?w=1080&fmt=webp"
+        allowLoadOriginal
+        originalState="loaded"
+        fillHeight
+        framed={false}
+      />,
+    );
+    expect(loadedHtml).toContain('src="/api/artifacts/a1/versions/v1/raw"');
+    expect(loadedHtml).not.toContain('data-original-image-button="true"');
+  });
 });

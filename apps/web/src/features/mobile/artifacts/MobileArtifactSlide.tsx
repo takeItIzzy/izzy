@@ -1,9 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ArtifactMeta, TextQuoteAnchor } from '@izzy/shared';
+import { ImageOff } from 'lucide-react';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { MarkdownProse, type MarkdownMediaAdapter } from '@/components/patterns/MarkdownProse';
+import type { LightboxItem } from '@/components/patterns/MediaLightbox';
 import { notifyToast } from '@/components/patterns/notifyToast';
+import { OriginalImageButton } from '@/components/patterns/OriginalImageButton';
 import { SandboxedHtmlFrame } from '@/components/patterns/SandboxedHtmlFrame';
+import {
+  useOnDemandOriginalImage,
+  type OriginalImageStatus,
+} from '@/components/patterns/useOnDemandOriginalImage';
 import { highlightRegistry } from '@/features/chat/annotations/highlightRegistry';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import type { AnchorRectSnapshot } from '@/store/storeTypes';
@@ -15,12 +22,16 @@ export interface MobileArtifactSlideProps {
   readonly artifact: ArtifactMeta;
   readonly rawUrl: string;
   readonly previewUrl?: string;
+  readonly imageDisplayUrl?: string;
+  readonly allowLoadOriginal?: boolean;
+  readonly originalState?: OriginalImageStatus;
+  readonly onRequestOriginal?: () => void;
   readonly isActive: boolean;
   readonly theme: 'light' | 'dark';
   readonly content: string | undefined;
   readonly mediaAdapter: MarkdownMediaAdapter;
   readonly onJumpSession: (workspaceId: string, sessionId: string) => void;
-  readonly onPreviewImage: (item: { readonly title: string; readonly url: string }) => void;
+  readonly onPreviewImage: (item: LightboxItem, sourceEl?: HTMLElement | null) => void;
   readonly onCreateAnnotation: (
     sessionId: string,
     anchor: TextQuoteAnchor,
@@ -33,6 +44,10 @@ export function MobileArtifactSlide({
   artifact,
   rawUrl,
   previewUrl,
+  imageDisplayUrl,
+  allowLoadOriginal = false,
+  originalState,
+  onRequestOriginal,
   isActive,
   theme,
   content,
@@ -43,6 +58,16 @@ export function MobileArtifactSlide({
 }: MobileArtifactSlideProps) {
   const mdHostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [failedImgUrl, setFailedImgUrl] = useState<string | null>(null);
+
+  const originalImage = useOnDemandOriginalImage({
+    previewUrl: imageDisplayUrl,
+    originalUrl: rawUrl,
+    allowLoadOriginal: Boolean(allowLoadOriginal && artifact.kind === 'image'),
+    controlledState: originalState,
+    onRequestOriginal,
+  });
 
   const selectionEngine = useMobileSelectionEngine({
     hostRef: mdHostRef,
@@ -120,19 +145,56 @@ export function MobileArtifactSlide({
   }
 
   if (artifact.kind === 'image') {
+    const hasImgError = failedImgUrl === originalImage.displayUrl;
+    if (hasImgError) {
+      return (
+        <div className="flex min-h-0 flex-1 items-center justify-center gap-2 overflow-hidden rounded-2xl border border-border bg-card p-4 text-[12px] text-muted-foreground shadow-card">
+          <ImageOff className="size-4 shrink-0" />
+          <span className="truncate">{artifact.title}</span>
+        </div>
+      );
+    }
+
+    const nextPreviewUrl =
+      !originalImage.isShowingOriginal && imageDisplayUrl && imageDisplayUrl !== rawUrl
+        ? imageDisplayUrl
+        : undefined;
+
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-card">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-card">
         <img
-          src={rawUrl}
+          ref={imgRef}
+          src={originalImage.displayUrl}
           alt={artifact.title}
-          onClick={() =>
-            onPreviewImage({
-              title: artifact.title,
-              url: rawUrl,
-            })
-          }
+          loading={isActive ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={isActive ? undefined : 'low'}
+          onError={() => setFailedImgUrl(originalImage.displayUrl)}
+          onClick={() => {
+            const img = imgRef.current;
+            onPreviewImage(
+              {
+                title: artifact.title,
+                url: rawUrl,
+                ...(nextPreviewUrl ? { previewUrl: nextPreviewUrl } : {}),
+                sizeBytes: artifact.sizeBytes,
+                naturalWidth: img?.naturalWidth || undefined,
+                naturalHeight: img?.naturalHeight || undefined,
+              },
+              img,
+            );
+          }}
           className="max-h-full max-w-full cursor-zoom-in rounded-xl object-contain"
         />
+        {originalImage.showOriginalButton ? (
+          <div className="absolute top-3 right-3 z-10">
+            <OriginalImageButton
+              sizeBytes={artifact.sizeBytes}
+              loading={originalImage.isLoadingOriginal}
+              onClick={originalImage.requestOriginal}
+            />
+          </div>
+        ) : null}
       </div>
     );
   }

@@ -70,3 +70,51 @@ describe('ArtifactThumbnailPreview HTML snapshot rendering', () => {
     expect(html).not.toContain('<iframe');
   });
 });
+
+const VERSIONED_VIDEO_ARTIFACT: ArtifactMeta = {
+  ...VERSIONED_HTML_ARTIFACT,
+  id: 'art_vid_1',
+  kind: 'video',
+  title: 'demo.mp4',
+  mimeType: 'video/mp4',
+  rawUrl: '/api/artifacts/art_vid_1/versions/ver_1/raw',
+};
+
+describe('ArtifactThumbnailPreview video poster rendering', () => {
+  it('removes <video> and shows placeholder when posterUrl is omitted or not visible', () => {
+    const missingPosterHtml = renderToStaticMarkup(
+      <ArtifactThumbnailPreview artifact={VERSIONED_VIDEO_ARTIFACT} isVisible />,
+    );
+    expect(missingPosterHtml).not.toContain('<video');
+    expect(missingPosterHtml).not.toContain('<img ');
+    expect(missingPosterHtml).toContain('data-video-poster-thumbnail="true"');
+    expect(missingPosterHtml).toContain('data-poster-state="placeholder"');
+
+    const hiddenHtml = renderToStaticMarkup(
+      <ArtifactThumbnailPreview
+        artifact={VERSIONED_VIDEO_ARTIFACT}
+        isVisible={false}
+        posterUrl="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&fmt=webp"
+      />,
+    );
+    expect(hiddenHtml).not.toContain('<video');
+    expect(hiddenHtml).not.toContain('<img ');
+    expect(hiddenHtml).toContain('data-poster-state="placeholder"');
+  });
+
+  it('renders a static lazy poster image without <video> when visible and posterUrl is provided', () => {
+    const html = renderToStaticMarkup(
+      <ArtifactThumbnailPreview
+        artifact={VERSIONED_VIDEO_ARTIFACT}
+        isVisible
+        posterUrl="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&fmt=webp"
+      />,
+    );
+    expect(html).not.toContain('<video');
+    expect(html).toContain(
+      'src="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&amp;fmt=webp"',
+    );
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('decoding="async"');
+  });
+});

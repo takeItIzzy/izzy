@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArtifactMeta } from '@izzy/shared';
-import { ImageOff, Play } from 'lucide-react';
+import { ImageOff } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
 import { buildHtmlIframeKey } from '@/components/patterns/SandboxedHtmlFrame';
+import { VideoPosterThumbnail } from '@/components/patterns/VideoPosterThumbnail';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
@@ -27,6 +28,7 @@ export function buildHtmlThumbnailPath(
 export interface ArtifactThumbnailPreviewProps {
   readonly artifact: ArtifactMeta;
   readonly isVisible: boolean;
+  readonly posterUrl?: string;
   readonly previewSize?: { readonly width: number; readonly height: number };
   readonly markdownScale?: number;
   readonly playButtonSize?: 'sm' | 'md';
@@ -48,6 +50,7 @@ function PreviewSkeleton() {
 export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
   artifact,
   isVisible,
+  posterUrl,
   previewSize,
   markdownScale = 0.56,
   playButtonSize = 'md',
@@ -67,10 +70,9 @@ export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
 
   const resolvedRawUrl = useMemo(
     () =>
-      daemonClient.resolveAssetUrl(
-        artifact.rawUrl,
-        artifact.kind === 'image' ? { thumbWidth: 480 } : undefined,
-      ),
+      artifact.kind === 'image'
+        ? daemonClient.resolveAssetUrl(artifact.rawUrl, { thumbWidth: 480 })
+        : '',
     [artifact.kind, artifact.rawUrl],
   );
 
@@ -293,30 +295,11 @@ export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-media-scrim">
-      <video
-        src={isVisible ? resolvedRawUrl : undefined}
-        muted
-        playsInline
-        preload={isVisible ? 'metadata' : 'none'}
-        tabIndex={-1}
-        className="pointer-events-none block h-full w-full object-cover"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center"
-      >
-        <span
-          className={cn(
-            'flex items-center justify-center rounded-full border border-border-strong/50 bg-card/85 text-foreground shadow-card backdrop-blur-sm',
-            playButtonSize === 'sm' ? 'size-8' : 'size-10',
-          )}
-        >
-          <Play
-            className={cn('ml-0.5 fill-current', playButtonSize === 'sm' ? 'size-3.5' : 'size-4')}
-          />
-        </span>
-      </div>
-    </div>
+    <VideoPosterThumbnail
+      posterUrl={posterUrl}
+      title={artifact.title}
+      isVisible={isVisible}
+      playButtonSize={playButtonSize}
+    />
   );
 });

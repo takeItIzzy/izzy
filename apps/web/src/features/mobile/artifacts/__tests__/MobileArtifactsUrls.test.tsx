@@ -83,9 +83,30 @@ describe('Mobile artifact screens immutable versioned URLs', () => {
     );
     expect(listHtml).toContain('/api/artifacts/art_img/versions/ver_42/raw?w=480');
     expect(listHtml).toContain('decoding="async"');
-    expect(listHtml).toContain('/api/artifacts/art_vid/versions/ver_7/raw');
-    expect(listHtml).toContain('preload="none"');
+    expect(listHtml).not.toContain('<video');
+    expect(listHtml).toContain('data-video-poster-thumbnail="true"');
+    expect(listHtml).toContain('data-poster-state="placeholder"');
+    expect(listHtml).toContain('bg-media-scrim');
     expect(listHtml).not.toContain('"/api/artifacts/art_img/raw"');
+
+    const listWithPosterHtml = renderToStaticMarkup(
+      <MobileArtifactsListScreen
+        workspaceId="ws_art"
+        onBack={() => {}}
+        onPreviewArtifact={() => {}}
+        resolveVideoPosterUrl={(art) =>
+          art.id === 'art_vid'
+            ? '/api/artifacts/art_vid/versions/ver_7/poster?w=480&fmt=webp'
+            : undefined
+        }
+      />,
+    );
+    expect(listWithPosterHtml).not.toContain('<video');
+    expect(listWithPosterHtml).toContain(
+      'src="/api/artifacts/art_vid/versions/ver_7/poster?w=480&amp;fmt=webp"',
+    );
+    expect(listWithPosterHtml).toContain('loading="lazy"');
+    expect(listWithPosterHtml).toContain('decoding="async"');
 
     const previewHtml = renderToStaticMarkup(
       <MobileArtifactPreviewScreen
