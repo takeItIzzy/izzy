@@ -36,7 +36,6 @@ import { createAuthMiddleware } from './http/authMiddleware';
 import { createCompressionMiddleware } from './http/compressionMiddleware';
 import { AppError } from './http/errors';
 import { createDefaultHtmlThumbnailResolver, type HtmlThumbnailRendererClient } from './http/htmlThumbnail';
-import { createImageThumbnailResolver } from './http/imageThumbnail';
 import { createAnnotationRoutes } from './http/routes/annotations';
 import { createArtifactPreviewRoutes } from './http/routes/artifactPreview';
 import { createArtifactRoutes } from './http/routes/artifacts';
@@ -445,12 +444,9 @@ export function createDaemonContainer(
   app.route('/api', createTaskRoutes(taskService));
   app.route('/api', createWorkflowRoutes(workflowTemplateService, workflowRunService));
   app.route('/api', createAnnotationRoutes(annotationService));
-  const imageThumbnails = createImageThumbnailResolver({
-    cacheDir: path.join(config.izzyHome, 'cache', 'thumbs'),
-  });
   const htmlThumbnails = createDefaultHtmlThumbnailResolver(config, options.htmlThumbnailRenderer);
-  app.route('/api', createAttachmentRoutes(attachmentService, imageThumbnails));
-  app.route('/api', createArtifactRoutes(artifactService, imageThumbnails, localFileRevealService, htmlThumbnails, localPreviewRegistry));
+  app.route('/api', createAttachmentRoutes(attachmentService, mediaModule.imageProcessor));
+  app.route('/api', createArtifactRoutes(artifactService, mediaModule.imageProcessor, localFileRevealService, htmlThumbnails, localPreviewRegistry, mediaModule.videoProcessor));
   app.route('/api', createModelRoutes(modelCatalogService));
   app.route('/api', createButlerRoutes({ orchestrator: butlerOrchestrator, memoryService: butlerMemoryService, actionExecutor: butlerActionExecutor }));
   app.route('/', createArtifactPreviewRoutes(artifactService, previewSigner, localPreviewRegistry));
