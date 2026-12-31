@@ -126,10 +126,13 @@ describe('MobileTaskDetailSheet', () => {
       <MobileNavigationProvider
         getTopWorkspaceId={() => null}
         onOpenArtifactPreview={vi.fn()}
+        onOpenLocalFilePreview={vi.fn()}
         onOpenWorkspace={vi.fn()}
         onOpenWorkflowRun={vi.fn()}
+        onOpenWorkflowTemplate={vi.fn()}
         onOpenButler={vi.fn()}
         onOpenBrowser={onOpenBrowser}
+        onOpenTask={vi.fn()}
       >
         <MobileTaskDetailSheet
           taskId="tsk_1"

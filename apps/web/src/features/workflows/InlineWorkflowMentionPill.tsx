@@ -1,6 +1,7 @@
 import type { MentionKind } from '@izzy/shared';
 import { Workflow, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
@@ -17,13 +18,11 @@ export function InlineWorkflowMentionPill({
   removable = false,
   onRemove,
 }: InlineWorkflowMentionPillProps) {
+  const nav = useWorkbenchNavigation();
   const tpl = useWorkbenchStore((s) => (kind === 'workflow' ? s.workflowsById[id] : undefined));
   const run = useWorkbenchStore((s) =>
     kind === 'workflow_run' ? s.workflowRunsById[id] : undefined,
   );
-  const selectWorkflowTemplate = useWorkbenchStore((s) => s.selectWorkflowTemplate);
-  const openWorkflowTemplates = useWorkbenchStore((s) => s.openWorkflowTemplates);
-  const selectWorkflowRunTab = useWorkbenchStore((s) => s.selectWorkflowRunTab);
 
   const label = kind === 'workflow' ? tpl?.name : run?.name;
 
@@ -47,10 +46,9 @@ export function InlineWorkflowMentionPill({
           e.preventDefault();
           e.stopPropagation();
           if (kind === 'workflow' && tpl) {
-            selectWorkflowTemplate(tpl.id);
-            openWorkflowTemplates();
+            nav.openWorkflowTemplate(tpl.id);
           } else if (kind === 'workflow_run' && run) {
-            selectWorkflowRunTab(run.workspaceId, run.id);
+            nav.openWorkflowRun(run.workspaceId, run.id);
           }
         }}
         className="h-full gap-[5px] rounded-none border-0 bg-transparent p-0 text-[12px] font-medium text-current hover:bg-transparent active:not-aria-[haspopup]:translate-y-0"

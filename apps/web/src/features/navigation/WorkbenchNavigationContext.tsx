@@ -19,6 +19,7 @@ export interface WorkbenchNavigation {
   readonly openSession: (workspaceId: string, sessionId: string) => void;
   readonly openSideSession?: (sessionId: string) => void;
   readonly openWorkflowRun: (workspaceId: string, runId: string) => void;
+  readonly openWorkflowTemplate: (templateId: string) => void;
   readonly openTask: (taskId: string) => void;
   readonly openWorkspace: (workspaceId: string) => void;
   readonly openButler: () => void;
@@ -60,6 +61,11 @@ export const DEFAULT_DESKTOP_NAVIGATION: WorkbenchNavigation = {
   },
   openWorkflowRun: (workspaceId, runId) =>
     useWorkbenchStore.getState().selectWorkflowRunTab(workspaceId, runId),
+  openWorkflowTemplate: (templateId) => {
+    const state = useWorkbenchStore.getState();
+    state.selectWorkflowTemplate(templateId);
+    state.openWorkflowTemplates();
+  },
   openTask: (taskId) => useWorkbenchStore.getState().openTaskDrawer(taskId),
   openWorkspace: (workspaceId) => {
     void useWorkbenchStore.getState().jumpToWorkspaceFromTask(workspaceId);
@@ -90,6 +96,7 @@ export interface WorkbenchNavigationOverrideProps {
   readonly openSession?: WorkbenchNavigation['openSession'];
   readonly openSideSession?: WorkbenchNavigation['openSideSession'];
   readonly openWorkflowRun?: WorkbenchNavigation['openWorkflowRun'];
+  readonly openWorkflowTemplate?: WorkbenchNavigation['openWorkflowTemplate'];
   readonly openTask?: WorkbenchNavigation['openTask'];
   readonly openWorkspace?: WorkbenchNavigation['openWorkspace'];
   readonly openButler?: WorkbenchNavigation['openButler'];
@@ -104,6 +111,7 @@ export function WorkbenchNavigationOverride({
   openSession,
   openSideSession,
   openWorkflowRun,
+  openWorkflowTemplate,
   openTask,
   openWorkspace,
   openButler,
@@ -119,6 +127,7 @@ export function WorkbenchNavigationOverride({
     const resolvedOpenSession = openSession ?? parent.openSession;
     const resolvedOpenSideSession = openSideSession ?? parent.openSideSession;
     const resolvedOpenWorkflowRun = openWorkflowRun ?? parent.openWorkflowRun;
+    const resolvedOpenWorkflowTemplate = openWorkflowTemplate ?? parent.openWorkflowTemplate;
     const resolvedOpenTask = openTask ?? parent.openTask;
     const resolvedOpenWorkspace = openWorkspace ?? parent.openWorkspace;
     const resolvedOpenButler = openButler ?? parent.openButler;
@@ -132,6 +141,7 @@ export function WorkbenchNavigationOverride({
         openSession: resolvedOpenSession,
         ...(resolvedOpenSideSession ? { openSideSession: resolvedOpenSideSession } : {}),
         openWorkflowRun: resolvedOpenWorkflowRun,
+        openWorkflowTemplate: resolvedOpenWorkflowTemplate,
         openTask: resolvedOpenTask,
         openWorkspace: resolvedOpenWorkspace,
         openButler: resolvedOpenButler,
@@ -165,6 +175,10 @@ export function WorkbenchNavigationOverride({
         beforeNavigate();
         resolvedOpenWorkflowRun(workspaceId, runId);
       },
+      openWorkflowTemplate: (templateId) => {
+        beforeNavigate();
+        resolvedOpenWorkflowTemplate(templateId);
+      },
       openTask: (taskId) => {
         beforeNavigate();
         resolvedOpenTask(taskId);
@@ -192,6 +206,7 @@ export function WorkbenchNavigationOverride({
     openTask,
     openUrl,
     openWorkflowRun,
+    openWorkflowTemplate,
     openWorkspace,
     parent,
   ]);

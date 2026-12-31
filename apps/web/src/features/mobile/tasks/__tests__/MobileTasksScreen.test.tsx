@@ -82,8 +82,10 @@ describe('MobileTasksScreen', () => {
       <MobileNavigationProvider
         getTopWorkspaceId={() => null}
         onOpenArtifactPreview={vi.fn()}
+        onOpenLocalFilePreview={vi.fn()}
         onOpenWorkspace={vi.fn()}
         onOpenWorkflowRun={vi.fn()}
+        onOpenWorkflowTemplate={vi.fn()}
         onOpenButler={vi.fn()}
         onOpenBrowser={vi.fn()}
         onOpenTask={onOpenTask}

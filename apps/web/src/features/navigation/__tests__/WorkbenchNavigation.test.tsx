@@ -78,6 +78,7 @@ import { MobileSideChatSheet } from '@/features/mobile/chat/MobileSideChatSheet'
 import {
   createMobileNavigation,
   MobileNavigationProvider,
+  type MobileNavigationDeps,
 } from '@/features/mobile/navigation/MobileNavigationProvider';
 import { INITIAL_ENTITIES_STATE } from '@/store/entitiesSlice';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -151,6 +152,21 @@ const SAMPLE_PREVIEW: LocalFilePreviewDescriptor = {
   rawUrl: '/api/local-preview/lp_1/raw',
   contentUrl: '/api/local-preview/lp_1/content',
 };
+
+const makeMobileNavDeps = (
+  overrides: Partial<MobileNavigationDeps> = {},
+): MobileNavigationDeps => ({
+  getTopWorkspaceId: () => 'ws_1',
+  onOpenArtifactPreview: vi.fn(),
+  onOpenLocalFilePreview: vi.fn(),
+  onOpenWorkspace: vi.fn(),
+  onOpenWorkflowRun: vi.fn(),
+  onOpenWorkflowTemplate: vi.fn(),
+  onOpenButler: vi.fn(),
+  onOpenBrowser: vi.fn(),
+  onOpenTask: vi.fn(),
+  ...overrides,
+});
 
 describe('WorkbenchNavigationContext and dual-host providers', () => {
   const initialState = useWorkbenchStore.getState();
@@ -263,6 +279,7 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
       openLocalFilePreview: () => order.push('parent:local'),
       openSession: () => order.push('parent:session'),
       openWorkflowRun: () => order.push('parent:wf'),
+      openWorkflowTemplate: () => order.push('parent:tpl'),
       openTask: () => order.push('parent:task'),
       openWorkspace: () => order.push('parent:ws'),
       openButler: () => order.push('parent:butler'),
@@ -301,16 +318,7 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
   });
 
   it('routes createMobileNavigation intents without touching desktop rightDrawerMode', () => {
-    const deps = {
-      getTopWorkspaceId: () => 'ws_2',
-      onOpenArtifactPreview: vi.fn(),
-      onOpenLocalFilePreview: vi.fn(),
-      onOpenWorkspace: vi.fn(),
-      onOpenWorkflowRun: vi.fn(),
-      onOpenButler: vi.fn(),
-      onOpenBrowser: vi.fn(),
-      onOpenTask: vi.fn(),
-    };
+    const deps = makeMobileNavDeps({ getTopWorkspaceId: () => 'ws_2' });
     const nav = createMobileNavigation(deps);
     nav.openArtifact('art_md_1');
     expect(deps.onOpenArtifactPreview).toHaveBeenCalledWith('ws_1', 'art_md_1');
@@ -322,6 +330,8 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     expect(deps.onOpenWorkspace).toHaveBeenCalledWith('ws_2', 'ses_ws_2');
     nav.openWorkflowRun('ws_1', 'wfr_1');
     expect(deps.onOpenWorkflowRun).toHaveBeenCalledWith('ws_1', 'wfr_1');
+    nav.openWorkflowTemplate('wf_1');
+    expect(deps.onOpenWorkflowTemplate).toHaveBeenCalledWith('wf_1');
     nav.openWorkspace('ws_1');
     expect(deps.onOpenWorkspace).toHaveBeenCalledWith('ws_1');
     nav.openWorkspace('ws_missing');
@@ -338,15 +348,7 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
   });
 
   it('wires mobile MessageTurn media cards, artifact links, and node origin capsules via MobileNavigationProvider', () => {
-    const deps = {
-      getTopWorkspaceId: () => 'ws_1',
-      onOpenArtifactPreview: vi.fn(),
-      onOpenLocalFilePreview: vi.fn(),
-      onOpenWorkspace: vi.fn(),
-      onOpenWorkflowRun: vi.fn(),
-      onOpenButler: vi.fn(),
-      onOpenBrowser: vi.fn(),
-    };
+    const deps = makeMobileNavDeps();
     const turn: Turn = {
       id: 'trn_m1',
       sessionId: 'ses_ws_1',
@@ -403,12 +405,13 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     renderToStaticMarkup(
       <TooltipProvider>
         <MobileNavigationProvider
-          getTopWorkspaceId={() => 'ws_1'}
-          onOpenArtifactPreview={() => order.push('openArtifact')}
-          onOpenWorkspace={() => order.push('openSession')}
-          onOpenWorkflowRun={() => order.push('openWorkflowRun')}
-          onOpenButler={() => order.push('openButler')}
-          onOpenBrowser={() => order.push('openBrowser')}
+          {...makeMobileNavDeps({
+            onOpenArtifactPreview: () => order.push('openArtifact'),
+            onOpenWorkspace: () => order.push('openSession'),
+            onOpenWorkflowRun: () => order.push('openWorkflowRun'),
+            onOpenButler: () => order.push('openButler'),
+            onOpenBrowser: () => order.push('openBrowser'),
+          })}
         >
           <MobileSideChatSheet
             open
@@ -428,14 +431,7 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     const onOpenBrowser = vi.fn();
     renderToStaticMarkup(
       <TooltipProvider>
-        <MobileNavigationProvider
-          getTopWorkspaceId={() => 'ws_1'}
-          onOpenArtifactPreview={onOpenArtifactPreview}
-          onOpenWorkspace={vi.fn()}
-          onOpenWorkflowRun={vi.fn()}
-          onOpenButler={vi.fn()}
-          onOpenBrowser={onOpenBrowser}
-        >
+        <MobileNavigationProvider {...makeMobileNavDeps({ onOpenArtifactPreview, onOpenBrowser })}>
           <MobileArtifactPreviewScreen
             workspaceId="ws_1"
             artifactId="art_md_1"

@@ -20,15 +20,16 @@ export function getStackEntryWorkspaceId(entry: MobileStackEntry | null): string
 export interface MobileNavigationDeps {
   readonly getTopWorkspaceId: () => string | null;
   readonly onOpenArtifactPreview: (workspaceId: string, artifactId: string) => void;
-  readonly onOpenLocalFilePreview?: (
+  readonly onOpenLocalFilePreview: (
     workspaceId: string,
     preview: LocalFilePreviewDescriptor,
   ) => void;
   readonly onOpenWorkspace: (workspaceId: string, sessionId?: string | null) => void;
   readonly onOpenWorkflowRun: (workspaceId: string, runId: string) => void;
+  readonly onOpenWorkflowTemplate: (templateId: string) => void;
   readonly onOpenButler: () => void;
   readonly onOpenBrowser: (workspaceId: string, url?: string) => void;
-  readonly onOpenTask?: (taskId: string) => void;
+  readonly onOpenTask: (taskId: string) => void;
 }
 
 export function createMobileNavigation(deps: MobileNavigationDeps): WorkbenchNavigation {
@@ -45,7 +46,7 @@ export function createMobileNavigation(deps: MobileNavigationDeps): WorkbenchNav
       deps.onOpenArtifactPreview(wsId, artifactId);
     },
     openLocalFilePreview: (workspaceId, preview) => {
-      deps.onOpenLocalFilePreview?.(workspaceId, preview);
+      deps.onOpenLocalFilePreview(workspaceId, preview);
     },
     openSession: (workspaceId, sessionId) => {
       const state = useWorkbenchStore.getState();
@@ -56,13 +57,16 @@ export function createMobileNavigation(deps: MobileNavigationDeps): WorkbenchNav
     openWorkflowRun: (workspaceId, runId) => {
       deps.onOpenWorkflowRun(workspaceId, runId);
     },
+    openWorkflowTemplate: (templateId) => {
+      deps.onOpenWorkflowTemplate(templateId);
+    },
     openTask: (taskId) => {
       const state = useWorkbenchStore.getState();
       if (!state.tasksById[taskId]) {
         notifyToast('info', '该任务已不存在或已删除');
         return;
       }
-      deps.onOpenTask?.(taskId);
+      deps.onOpenTask(taskId);
     },
     openWorkspace: (workspaceId) => {
       const state = useWorkbenchStore.getState();
@@ -98,6 +102,7 @@ export function useMobileNavigationHandlers(opts: {
     replaceTopWorkspace,
     navigateToRunPath,
     resetToWorkspace,
+    setTab,
   } = opts.router;
   const { topEntryRef } = opts;
 
@@ -164,6 +169,11 @@ export function useMobileNavigationHandlers(opts: {
     [navigateToRunPath],
   );
 
+  const handleOpenWorkflowTemplate = useCallback(
+    (_templateId: string) => setTab('workflows'),
+    [setTab],
+  );
+
   const handleOpenButler = useCallback(() => {
     if (topEntryRef.current?.kind === 'butler') return;
     routerPush({ kind: 'butler' });
@@ -184,6 +194,7 @@ export function useMobileNavigationHandlers(opts: {
     handleOpenLocalFilePreview,
     handleJumpSessionFromArtifact,
     handleOpenWorkflowRun,
+    handleOpenWorkflowTemplate,
     handleOpenButler,
     handleOpenBrowser,
   };
@@ -199,6 +210,7 @@ export function MobileNavigationProvider({
   onOpenLocalFilePreview,
   onOpenWorkspace,
   onOpenWorkflowRun,
+  onOpenWorkflowTemplate,
   onOpenButler,
   onOpenBrowser,
   onOpenTask,
@@ -212,6 +224,7 @@ export function MobileNavigationProvider({
         onOpenLocalFilePreview,
         onOpenWorkspace,
         onOpenWorkflowRun,
+        onOpenWorkflowTemplate,
         onOpenButler,
         onOpenBrowser,
         onOpenTask,
@@ -224,6 +237,7 @@ export function MobileNavigationProvider({
       onOpenLocalFilePreview,
       onOpenTask,
       onOpenWorkflowRun,
+      onOpenWorkflowTemplate,
       onOpenWorkspace,
     ],
   );

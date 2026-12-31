@@ -59,10 +59,13 @@ describe('desktop vs mobile preview button and icon comparison', () => {
         <MobileNavigationProvider
           getTopWorkspaceId={() => 'ws_cmp'}
           onOpenArtifactPreview={vi.fn()}
+          onOpenLocalFilePreview={vi.fn()}
           onOpenWorkspace={vi.fn()}
           onOpenWorkflowRun={vi.fn()}
+          onOpenWorkflowTemplate={vi.fn()}
           onOpenButler={vi.fn()}
           onOpenBrowser={vi.fn()}
+          onOpenTask={vi.fn()}
         >
           <AdapterProbe onResult={(v) => (mobileVariant = v)} />
           <InlineArtifactCard artifact={MD_ARTIFACT} />

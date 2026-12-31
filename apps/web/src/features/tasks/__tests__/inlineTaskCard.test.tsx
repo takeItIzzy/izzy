@@ -187,8 +187,10 @@ describe('task_ref turn visibility and InlineTaskCard', () => {
       <MobileNavigationProvider
         getTopWorkspaceId={() => 'ws_1'}
         onOpenArtifactPreview={vi.fn()}
+        onOpenLocalFilePreview={vi.fn()}
         onOpenWorkspace={onOpenWorkspace}
         onOpenWorkflowRun={vi.fn()}
+        onOpenWorkflowTemplate={vi.fn()}
         onOpenButler={vi.fn()}
         onOpenBrowser={vi.fn()}
         onOpenTask={onOpenTask}

@@ -153,10 +153,13 @@ describe('MobileLocalFilePreviewScreen', () => {
         <MobileNavigationProvider
           getTopWorkspaceId={() => 'ws_1'}
           onOpenArtifactPreview={onOpenArtifactPreview}
+          onOpenLocalFilePreview={vi.fn()}
           onOpenWorkspace={vi.fn()}
           onOpenWorkflowRun={vi.fn()}
+          onOpenWorkflowTemplate={vi.fn()}
           onOpenButler={vi.fn()}
           onOpenBrowser={vi.fn()}
+          onOpenTask={vi.fn()}
         >
           <MobileLocalFilePreviewScreen
             workspaceId="ws_1"

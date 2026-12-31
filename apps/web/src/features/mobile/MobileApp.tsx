@@ -203,6 +203,7 @@ export function MobileApp() {
     handleOpenLocalFilePreview,
     handleJumpSessionFromArtifact,
     handleOpenWorkflowRun,
+    handleOpenWorkflowTemplate,
     handleOpenButler,
     handleOpenBrowser,
   } = useMobileNavigationHandlers({ router, topEntryRef });
@@ -404,6 +405,7 @@ export function MobileApp() {
       onOpenLocalFilePreview={handleOpenLocalFilePreview}
       onOpenWorkspace={handleOpenWorkspace}
       onOpenWorkflowRun={handleOpenWorkflowRun}
+      onOpenWorkflowTemplate={handleOpenWorkflowTemplate}
       onOpenButler={handleOpenButler}
       onOpenBrowser={handleOpenBrowser}
       onOpenTask={handleOpenTask}
