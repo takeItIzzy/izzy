@@ -174,6 +174,10 @@ describe('butlerContextBuilder rollover & handoff budgets', () => {
       id: i % 2 === 0 ? `ses_${i}` : `wfr_${i}`,
       workspaceId: `ws_${i}`,
       title: `后台运行任务 ${i}：${'描'.repeat(40)}`,
+      mode: i % 2 === 0 ? ('notify' as const) : ('delegate' as const),
+      ...(i % 2 === 1 ? { guidance: '常规放行' } : {}),
+      createdAt: i,
+      updatedAt: i,
     }));
     const capsule = buildHandoffCapsule({
       memories,

@@ -63,6 +63,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
   mobile,
   onResolveConfirmation,
   onOpenEntity,
+  onOpenArtifact,
 }: {
   readonly entryId: string;
   readonly mobile: boolean;
@@ -71,6 +72,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
     decision: 'confirmed' | 'dismissed',
   ) => void;
   readonly onOpenEntity: (entity: ButlerEntityRef) => void;
+  readonly onOpenArtifact?: (artifactId: string) => void;
 }) {
   const entry = useButlerStore((s) => s.entriesById[entryId]);
   const resolvingMap = useButlerStore((s) => s.resolvingConfirmationIds);
@@ -167,6 +169,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
                 entity={entity}
                 mobile={mobile}
                 onOpenEntity={onOpenEntity}
+                onOpenArtifact={onOpenArtifact}
               />
             ))}
           </div>
@@ -185,6 +188,7 @@ export interface ButlerMessageFeedProps {
     decision: 'confirmed' | 'dismissed',
   ) => void;
   readonly onOpenEntity: (entity: ButlerEntityRef) => void;
+  readonly onOpenArtifact?: (artifactId: string) => void;
   readonly onScrollStateChange?: (
     showScrollBottom: boolean,
     scrollToBottom: (b?: ScrollBehavior) => void,
@@ -197,6 +201,7 @@ export function ButlerMessageFeed({
   onQuickPrompt,
   onResolveConfirmation,
   onOpenEntity,
+  onOpenArtifact,
   onScrollStateChange,
 }: ButlerMessageFeedProps) {
   const internalScrollRef = useRef<HTMLDivElement>(null);
@@ -239,6 +244,7 @@ export function ButlerMessageFeed({
     totalContainerHeight,
     showScrollBottom,
     handleScroll,
+    handleUserScrollIntent,
     registerItemNode,
     scrollToBottom,
   } = useButlerVirtualFeed({
@@ -311,6 +317,8 @@ export function ButlerMessageFeed({
     <div
       ref={scrollRef}
       onScroll={handleScroll}
+      onWheel={handleUserScrollIntent}
+      onTouchStart={handleUserScrollIntent}
       className={cn(
         'flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain',
         mobile ? 'px-3' : 'px-4 md:px-6',
@@ -355,6 +363,7 @@ export function ButlerMessageFeed({
                   mobile={mobile}
                   onResolveConfirmation={onResolveConfirmation}
                   onOpenEntity={onOpenEntity}
+                  onOpenArtifact={onOpenArtifact}
                 />
               )}
             </VirtualRowSlot>

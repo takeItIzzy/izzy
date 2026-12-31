@@ -189,6 +189,27 @@ export class TurnStreamAccumulator {
     });
   }
 
+  appendSessionRef(sessionId: string): void {
+    this.flushDeltas();
+    const id = `sref_${this.turnId}_${sessionId}`;
+    if (this.items.has(id)) return;
+    const item: TurnItem = {
+      id,
+      seq: this.nextSeq++,
+      type: 'session_ref',
+      sessionId,
+    };
+    this.items.set(item.id, item);
+    this.dirtyIds.delete(item.id);
+    this.turnRepo.upsertTurnItemsBatch(this.turnId, [item], Date.now());
+    this.eventBus.publish({
+      type: 'turn_item_upsert',
+      sessionId: this.sessionId,
+      turnId: this.turnId,
+      item,
+    });
+  }
+
   appendUserSteer(
     text: string,
     attachments: readonly FileAttachment[],

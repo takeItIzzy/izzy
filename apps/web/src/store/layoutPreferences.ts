@@ -89,6 +89,8 @@ export function createLayoutStoreActions(
   | 'openArtifactInDrawer'
   | 'openEphemeralPreview'
   | 'closeArtifactPreview'
+  | 'openButlerArtifactPreview'
+  | 'closeButlerArtifactPreview'
   | 'updateArtifactsCanvasLayout'
 > {
   return {
@@ -133,6 +135,7 @@ export function createLayoutStoreActions(
           set((prev) => ({
             rightDrawerMode: mode,
             rightDrawerPrefs: nextRightDrawerPrefs,
+            ...(mode !== 'artifacts' ? { butlerPreviewArtifactId: null } : {}),
             sideChatOpenBySession: { ...prev.sideChatOpenBySession, [activeMainId]: false },
           }));
           onSyncSessions();
@@ -144,6 +147,7 @@ export function createLayoutStoreActions(
         set({
           rightDrawerMode: mode,
           rightDrawerPrefs: nextRightDrawerPrefs,
+          ...(mode !== 'artifacts' ? { butlerPreviewArtifactId: null } : {}),
         });
         if (mode === 'browser') {
           get().activateWorkspaceBrowser(resolveBrowserWorkspaceKey(s.activeWorkspaceId));
@@ -155,6 +159,7 @@ export function createLayoutStoreActions(
         rightDrawerMode: mode,
         rightDrawerPrefs: nextRightDrawerPrefs,
         mainPaneCollapsed: false,
+        butlerPreviewArtifactId: null,
         ...(s.mainView === 'tasks' ? { activeTaskId: null, stackedArtifactId: null } : {}),
       });
     },
@@ -229,6 +234,22 @@ export function createLayoutStoreActions(
               }
             : {}),
         };
+      });
+    },
+
+    openButlerArtifactPreview: (artifactId) => {
+      set({
+        butlerPreviewArtifactId: artifactId,
+        rightDrawerMode: 'artifacts',
+      });
+      void get().ensureArtifactContent(artifactId);
+    },
+
+    closeButlerArtifactPreview: () => {
+      set({
+        butlerPreviewArtifactId: null,
+        rightDrawerMode: 'closed',
+        mainPaneCollapsed: false,
       });
     },
 

@@ -3,8 +3,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureArtifactBundleMigrations } from './artifactMigrations';
 import { ensureButlerConfigMigrations } from './butlerConfigMigrations';
+import { ensureButlerWatchMigrations } from './butlerWatchMigrations';
 import { ensureReadWatermarkMigrations } from './readWatermarkMigrations';
 import { ensureShareMigrations } from './shareMigrations';
+import { ensureTurnItemsMigrations } from './turnItemsMigrations';
 import { ensureWorkflowHierarchyMigrations } from './workflowHierarchyMigrations';
 import { newShortId } from './repos/id';
 
@@ -69,40 +71,7 @@ export class DaemonDatabase {
     if (!colNames.has('quotes_json')) this.sqlite.exec('ALTER TABLE turns ADD COLUMN quotes_json TEXT;');
     if (!colNames.has('origin_session_id')) this.sqlite.exec('ALTER TABLE turns ADD COLUMN origin_session_id TEXT;');
 
-    const turnItemsDdl = this.sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'turn_items'")
-      .get() as { sql?: string } | undefined;
-    if (
-      turnItemsDdl?.sql &&
-      (!turnItemsDdl.sql.includes("'user_input'") ||
-        !turnItemsDdl.sql.includes("'task_ref'") ||
-        !turnItemsDdl.sql.includes("'workflow_run_ref'"))
-    ) {
-      this.sqlite.exec('PRAGMA foreign_keys = OFF;');
-      try {
-        this.runInTransaction(() => {
-          this.sqlite.exec(`
-            CREATE TABLE turn_items_new (
-              id                TEXT PRIMARY KEY,
-              turn_id           TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
-              seq               INTEGER NOT NULL,
-              type              TEXT NOT NULL CHECK (type IN ('reasoning', 'tool_call', 'assistant_text', 'artifact_ref', 'error', 'user_steer', 'user_input', 'task_ref', 'workflow_run_ref')),
-              payload_json      TEXT NOT NULL,
-              created_at        INTEGER NOT NULL,
-              updated_at        INTEGER NOT NULL,
-              UNIQUE (turn_id, seq)
-            );
-            INSERT INTO turn_items_new (id, turn_id, seq, type, payload_json, created_at, updated_at)
-              SELECT id, turn_id, seq, type, payload_json, created_at, updated_at FROM turn_items;
-            DROP TABLE turn_items;
-            ALTER TABLE turn_items_new RENAME TO turn_items;
-            CREATE INDEX IF NOT EXISTS idx_turn_items_turn_seq ON turn_items(turn_id, seq ASC);
-          `);
-        });
-      } finally {
-        this.sqlite.exec('PRAGMA foreign_keys = ON;');
-      }
-    }
+    ensureTurnItemsMigrations(this.sqlite, (fn) => this.runInTransaction(fn));
 
     this.sqlite.exec(
       'CREATE INDEX IF NOT EXISTS idx_artifacts_workspace_source ON artifacts(workspace_id, source_path) WHERE source_path IS NOT NULL;',
@@ -364,6 +333,7 @@ export class DaemonDatabase {
     ensureArtifactBundleMigrations(this.sqlite);
     ensureReadWatermarkMigrations(this.sqlite);
     ensureButlerConfigMigrations(this.sqlite);
+    ensureButlerWatchMigrations(this.sqlite);
     ensureWorkflowHierarchyMigrations(this.sqlite);
     ensureShareMigrations(this.sqlite);
   }

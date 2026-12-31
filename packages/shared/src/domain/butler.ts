@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ArtifactKindSchema } from './artifact';
 import { ProviderIdSchema, ThinkingLevelSchema } from './provider';
 
 export const ButlerEntityKindSchema = z.enum([
@@ -7,6 +8,7 @@ export const ButlerEntityKindSchema = z.enum([
   'task',
   'workflow_template',
   'workflow_run',
+  'artifact',
 ]);
 export type ButlerEntityKind = z.infer<typeof ButlerEntityKindSchema>;
 
@@ -16,8 +18,16 @@ export const ButlerEntityRefSchema = z.object({
   title: z.string().trim().min(1),
   subtitle: z.string(),
   workspaceId: z.string().trim().min(1).optional(),
+  /** Only populated when kind === 'artifact', used for virtual list height estimates and deleted fallback icon. */
+  artifactKind: ArtifactKindSchema.optional(),
 });
 export type ButlerEntityRef = z.infer<typeof ButlerEntityRefSchema>;
+
+export const ButlerWatchModeSchema = z.enum(['notify', 'delegate']);
+export type ButlerWatchMode = z.infer<typeof ButlerWatchModeSchema>;
+
+export const ButlerWatchTargetKindSchema = z.enum(['session', 'workflow_run']);
+export type ButlerWatchTargetKind = z.infer<typeof ButlerWatchTargetKindSchema>;
 
 export const ButlerActivityStepStatusSchema = z.enum(['running', 'done', 'error']);
 export type ButlerActivityStepStatus = z.infer<typeof ButlerActivityStepStatusSchema>;

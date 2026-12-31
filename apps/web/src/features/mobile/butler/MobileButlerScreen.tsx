@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ButlerEntityRef } from '@izzy/shared';
 import { Brain, ChevronLeft, Settings } from 'lucide-react';
 import { MobileBottomSheet } from '@/components/patterns/MobileBottomSheet';
 import { notifyToast } from '@/components/patterns/notifyToast';
+import { ScrollToBottomButton } from '@/components/patterns/ScrollToBottomButton';
 import { Button } from '@/components/ui/button';
 import { ButlerAvatarCanvas } from '@/features/butler/ButlerAvatarCanvas';
 import { ButlerComposer } from '@/features/butler/ButlerComposer';
@@ -23,6 +24,7 @@ export interface MobileButlerScreenProps {
   readonly onOpenTasks: () => void;
   readonly onOpenWorkflows: () => void;
   readonly onOpenWorkflowRun: (workspaceId: string, runId: string) => void;
+  readonly onOpenArtifactPreview: (workspaceId: string, artifactId: string) => void;
 }
 
 export function MobileButlerScreen({
@@ -32,11 +34,14 @@ export function MobileButlerScreen({
   onOpenTasks,
   onOpenWorkflows,
   onOpenWorkflowRun,
+  onOpenArtifactPreview,
 }: MobileButlerScreenProps) {
   useVisualViewportInset(true);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const scrollToBottomRef = useRef<(b?: ScrollBehavior) => void>(() => {});
 
   const models = useWorkbenchStore((s) => s.models);
   const providers = useWorkbenchStore((s) => s.providers);
@@ -59,6 +64,27 @@ export function MobileButlerScreen({
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  const handleScrollStateChange = useCallback(
+    (show: boolean, scrollFn: (b?: ScrollBehavior) => void) => {
+      scrollToBottomRef.current = scrollFn;
+      setShowScrollBottom((prev) => (prev === show ? prev : show));
+    },
+    [],
+  );
+
+  const handleOpenArtifact = useCallback(
+    (artifactId: string) => {
+      const wb = useWorkbenchStore.getState();
+      const wsId = wb.artifactsById[artifactId]?.workspaceId;
+      if (wsId) {
+        onOpenArtifactPreview(wsId, artifactId);
+      } else {
+        notifyToast('info', '该产物已不存在');
+      }
+    },
+    [onOpenArtifactPreview],
+  );
 
   const handleOpenEntity = useCallback(
     (entity: ButlerEntityRef) => {
@@ -94,9 +120,25 @@ export function MobileButlerScreen({
         }
         return;
       }
+      if (entity.kind === 'artifact') {
+        const wsId = wb.artifactsById[entity.id]?.workspaceId ?? entity.workspaceId;
+        if (wsId && wb.artifactsById[entity.id]) {
+          onOpenArtifactPreview(wsId, entity.id);
+        } else {
+          notifyToast('info', '该产物已不存在');
+        }
+        return;
+      }
       onOpenWorkflows();
     },
-    [onOpenSession, onOpenTasks, onOpenWorkflowRun, onOpenWorkflows, onOpenWorkspace],
+    [
+      onOpenArtifactPreview,
+      onOpenSession,
+      onOpenTasks,
+      onOpenWorkflowRun,
+      onOpenWorkflows,
+      onOpenWorkspace,
+    ],
   );
 
   return (
@@ -156,12 +198,19 @@ export function MobileButlerScreen({
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <ButlerMessageFeed
           variant="mobile"
           onQuickPrompt={(prompt) => void sendMessage(prompt)}
           onResolveConfirmation={(id, decision) => void resolveConfirmation(id, decision)}
           onOpenEntity={handleOpenEntity}
+          onOpenArtifact={handleOpenArtifact}
+          onScrollStateChange={handleScrollStateChange}
+        />
+
+        <ScrollToBottomButton
+          visible={showScrollBottom}
+          onClick={() => scrollToBottomRef.current('smooth')}
         />
       </main>
 

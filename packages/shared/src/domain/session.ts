@@ -78,6 +78,14 @@ export const ToolCallPayloadSchema = z.object({
 });
 export type ToolCallPayload = z.infer<typeof ToolCallPayloadSchema>;
 
+export const SessionRefTurnItemSchema = z.object({
+  id: z.string().trim().min(1),
+  seq: z.number().int().nonnegative(),
+  type: z.literal('session_ref'),
+  sessionId: z.string().trim().min(1),
+});
+export type SessionRefTurnItem = z.infer<typeof SessionRefTurnItemSchema>;
+
 export const TurnItemSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().trim().min(1),
@@ -123,6 +131,7 @@ export const TurnItemSchema = z.discriminatedUnion('type', [
   UserInputTurnItemSchema,
   TaskRefTurnItemSchema,
   WorkflowRunRefTurnItemSchema,
+  SessionRefTurnItemSchema,
 ]);
 export type TurnItem = z.infer<typeof TurnItemSchema>;
 

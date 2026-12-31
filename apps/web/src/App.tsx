@@ -140,7 +140,9 @@ function DesktopWorkbenchApp({ compactDesktop }: { readonly compactDesktop: bool
 
   const handleCloseRightDrawer = useCallback(() => {
     const s = useWorkbenchStore.getState();
-    if (s.rightDrawerMode === 'task') {
+    if (s.mainView === 'butler' && s.rightDrawerMode === 'artifacts') {
+      s.closeButlerArtifactPreview();
+    } else if (s.rightDrawerMode === 'task') {
       s.closeTaskDrawer();
     } else if (s.rightDrawerMode === 'workflow') {
       s.closeWorkflowInspector();

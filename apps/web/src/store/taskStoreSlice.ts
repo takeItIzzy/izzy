@@ -98,6 +98,7 @@ export function createTaskStoreSlice(
     openButler: () =>
       set((s) => ({
         mainView: 'butler',
+        butlerPreviewArtifactId: null,
         ...resolveButlerRightDrawerState(s.rightDrawerPrefs),
       })),
 
@@ -111,6 +112,7 @@ export function createTaskStoreSlice(
           const nextCollapsed = s.mainView === 'tasks' ? s.mainPaneCollapsed : false;
           return {
             mainView: 'tasks',
+            butlerPreviewArtifactId: null,
             rightDrawerMode: 'task',
             mainPaneCollapsed: nextCollapsed,
             rightDrawerPrefs: updateTasksRightDrawerPref(s.rightDrawerPrefs, {
@@ -130,6 +132,7 @@ export function createTaskStoreSlice(
         artifactToEnsure = restoredStackedArtifactId;
         return {
           mainView: 'tasks',
+          butlerPreviewArtifactId: null,
           activeTaskId: resolved.activeTaskId,
           stackedArtifactId: restoredStackedArtifactId,
           rightDrawerMode: resolved.rightDrawerMode,

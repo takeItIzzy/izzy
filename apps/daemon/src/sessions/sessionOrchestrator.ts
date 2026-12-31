@@ -133,13 +133,9 @@ export class SessionOrchestrator {
     return this.userInputCoordinator.hasPending(sessionId);
   }
 
-  appendTurnTaskRef(sessionId: string, taskId: string, action: TaskRefAction): void {
-    this.activeRuns.get(sessionId)?.accumulator?.appendTaskRef(taskId, action);
-  }
-
-  appendTurnWorkflowRunRef(sessionId: string, runId: string): void {
-    this.activeRuns.get(sessionId)?.accumulator?.appendWorkflowRunRef(runId);
-  }
+  appendTurnTaskRef(sid: string, taskId: string, action: TaskRefAction): void { this.activeRuns.get(sid)?.accumulator?.appendTaskRef(taskId, action); }
+  appendTurnWorkflowRunRef(sid: string, runId: string): void { this.activeRuns.get(sid)?.accumulator?.appendWorkflowRunRef(runId); }
+  appendTurnSessionRef(sid: string, targetSid: string): void { this.activeRuns.get(sid)?.accumulator?.appendSessionRef(targetSid); }
 
   private hasInFlightDispatch(sessionId: string): boolean {
     return (this.dispatchInFlightCounts.get(sessionId) ?? 0) > 0;

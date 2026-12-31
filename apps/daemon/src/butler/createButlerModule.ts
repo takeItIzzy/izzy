@@ -1,9 +1,11 @@
 import type { ProviderId } from '@izzy/shared';
 import type { DaemonConfig } from '../config';
 import type { DaemonDatabase } from '../db/database';
+import type { ArtifactRepo } from '../db/repos/artifactRepo';
 import type { DirectoryRepo } from '../db/repos/directoryRepo';
 import type { SessionRepo } from '../db/repos/sessionRepo';
 import type { TurnRepo } from '../db/repos/turnRepo';
+import type { WorkflowRunRepo } from '../db/repos/workflowRunRepo';
 import type { WorkspaceRepo } from '../db/repos/workspaceRepo';
 import type { EventBus } from '../http/wsHub';
 import type { McpBridgeServer } from '../mcp/mcpBridgeServer';
@@ -26,6 +28,7 @@ import { ButlerConfirmationRepo } from './repos/butlerConfirmationRepo';
 import { ButlerEntryRepo } from './repos/butlerEntryRepo';
 import { ButlerMemoryRepo } from './repos/butlerMemoryRepo';
 import { ButlerSegmentRepo } from './repos/butlerSegmentRepo';
+import { ButlerWatchRepo } from './repos/butlerWatchRepo';
 
 export interface CreateButlerModuleDeps {
   readonly config: DaemonConfig;
@@ -34,6 +37,8 @@ export interface CreateButlerModuleDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly sessionRepo: SessionRepo;
   readonly turnRepo: TurnRepo;
+  readonly artifactRepo: ArtifactRepo;
+  readonly workflowRunRepo: WorkflowRunRepo;
   readonly workspaceService: WorkspaceService;
   readonly worktreeService: WorktreeService;
   readonly orchestrator: SessionOrchestrator;
@@ -62,6 +67,7 @@ export function createButlerModule(deps: CreateButlerModuleDeps): ButlerModule {
   const butlerConfirmationRepo = new ButlerConfirmationRepo(deps.db);
   const butlerEntryRepo = new ButlerEntryRepo(deps.db, butlerConfirmationRepo);
   const butlerMemoryRepo = new ButlerMemoryRepo(deps.db);
+  const butlerWatchRepo = new ButlerWatchRepo(deps.db);
 
   const butlerMemoryService = new ButlerMemoryService(butlerMemoryRepo, deps.eventBus);
   let butlerWatchService: ButlerWatchService | null = null;
@@ -87,6 +93,11 @@ export function createButlerModule(deps: CreateButlerModuleDeps): ButlerModule {
     triggerCallbackTurn: (prompt, entityRefs) => {
       butlerOrchestrator.sendSystemCallbackTurn(prompt, entityRefs);
     },
+    watchRepo: butlerWatchRepo,
+    sessionRepo: deps.sessionRepo,
+    workflowRunRepo: deps.workflowRunRepo,
+    artifactRepo: deps.artifactRepo,
+    getPendingUserInput: (sessionId) => deps.orchestrator.listPendingUserInputs()[sessionId] ?? null,
   });
   butlerWatchService = watchService;
   butlerOrchestrator.setOnIdleListener(() => watchService.onButlerIdle());
@@ -107,6 +118,9 @@ export function createButlerModule(deps: CreateButlerModuleDeps): ButlerModule {
       workflowRunService: deps.workflowRunService,
       modelCatalogService: deps.modelCatalogService,
       mcpGuard: deps.mcpBridge.callGuard,
+      artifactRepo: deps.artifactRepo,
+      workflowRunRepo: deps.workflowRunRepo,
+      watchService,
       getDispatchModel: () => butlerConfigRepo.find()?.dispatchModel ?? null,
     }),
     isButlerRunning: () => butlerOrchestrator.isRunning,
@@ -123,6 +137,8 @@ export function createButlerModule(deps: CreateButlerModuleDeps): ButlerModule {
     workspaceRepo: deps.workspaceRepo,
     sessionRepo: deps.sessionRepo,
     turnRepo: deps.turnRepo,
+    artifactRepo: deps.artifactRepo,
+    workflowRunRepo: deps.workflowRunRepo,
     workspaceService: deps.workspaceService,
     worktreeService: deps.worktreeService,
     orchestrator: deps.orchestrator,

@@ -286,6 +286,7 @@ export interface WorkbenchState
   mainPaneCollapsed: boolean;
   activeArtifactIdByWorkspace: Record<string, string | null>;
   ephemeralPreviewByWorkspace: Record<string, LocalFilePreviewDescriptor | null>;
+  butlerPreviewArtifactId: string | null;
 
   activeAnnotationPopover: ActiveAnnotationPopover | null;
   jumpRequest: JumpAnchorRequest | null;
@@ -447,6 +448,8 @@ export interface WorkbenchState
   openArtifactInDrawer: (artifactId: string) => void;
   openEphemeralPreview: (workspaceId: string, preview: LocalFilePreviewDescriptor) => void;
   closeArtifactPreview: (workspaceId?: string) => void;
+  openButlerArtifactPreview: (artifactId: string) => void;
+  closeButlerArtifactPreview: () => void;
   updateArtifactsCanvasLayout: (
     workspaceId: string,
     updates: readonly ArtifactCanvasLayoutUpdateItem[],

@@ -1,15 +1,17 @@
+import { ButlerEntityKindSchema } from '@izzy/shared';
 import { z } from 'zod';
 import type { McpToolDefinition } from '../mcp/mcpTaskTools';
 
 export const BUTLER_MCP_INSTRUCTIONS = [
-  'You are the Izzy Butler coordinator operating exclusively via 4 minimal MCP tools.',
+  'You are the Izzy Butler coordinator operating exclusively via 5 minimal MCP tools.',
   'Use izzy_query(scope="overview") first for compact global context, and izzy_query(scope="help", topic=...) to fetch detailed action schemas on demand.',
-  'Use izzy_execute for direct write actions, butler_confirm for confirmation proposals or resolving pending cards, and butler_memory for durable user preferences.',
+  'Use izzy_execute for direct write actions, butler_present to surface 1-4 directly relevant entity/artifact cards, butler_confirm for confirmation proposals or resolving pending cards, and butler_memory for durable user preferences.',
 ].join(' ');
 
 export const BUTLER_MCP_TOOL_NAMES = [
   'izzy_query',
   'izzy_execute',
+  'butler_present',
   'butler_confirm',
   'butler_memory',
 ] as const;
@@ -37,10 +39,13 @@ export const IzzyQueryArgsSchema = z
         'sessions',
         'session_turns',
         'session_detail',
+        'artifacts',
+        'artifact',
         'tasks',
         'task',
         'workflows',
         'workflow_run',
+        'watches',
         'memories',
         'butler_history',
         'butler_history_detail',
@@ -51,7 +56,7 @@ export const IzzyQueryArgsSchema = z
     workspaceId: z.string().trim().min(1).optional(),
     filter: z.record(z.string(), z.unknown()).optional(),
     cursor: PositiveIntCursorSchema.optional(),
-    topic: z.enum(['workspace', 'session', 'task', 'workflow']).optional(),
+    topic: z.enum(['workspace', 'session', 'task', 'workflow', 'watch']).optional(),
   })
   .strict();
 
@@ -59,6 +64,20 @@ export const IzzyExecuteArgsSchema = z
   .object({
     action: z.string().trim().min(1),
     payload: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
+
+export const ButlerPresentArgsSchema = z
+  .object({
+    refs: z
+      .array(
+        z.object({
+          kind: ButlerEntityKindSchema,
+          id: z.string().trim().min(1),
+        }),
+      )
+      .min(1)
+      .max(8),
   })
   .strict();
 
@@ -116,10 +135,13 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
             'sessions',
             'session_turns',
             'session_detail',
+            'artifacts',
+            'artifact',
             'tasks',
             'task',
             'workflows',
             'workflow_run',
+            'watches',
             'memories',
             'butler_history',
             'butler_history_detail',
@@ -130,7 +152,7 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
         workspaceId: { type: 'string' },
         filter: { type: 'object' },
         cursor: { type: 'integer', minimum: 1 },
-        topic: { type: 'string', enum: ['workspace', 'session', 'task', 'workflow'] },
+        topic: { type: 'string', enum: ['workspace', 'session', 'task', 'workflow', 'watch'] },
       },
       required: ['scope'],
     },
@@ -146,6 +168,33 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
         payload: { type: 'object' },
       },
       required: ['action', 'payload'],
+    },
+  },
+  {
+    name: 'butler_present',
+    description:
+      'Explicitly attach 1-8 validated entity or artifact cards (typically 1-4 most relevant) to the current Butler reply. Only pass real IDs obtained from izzy_query/izzy_execute.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        refs: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: {
+            type: 'object',
+            properties: {
+              kind: {
+                type: 'string',
+                enum: ['workspace', 'session', 'task', 'workflow_template', 'workflow_run', 'artifact'],
+              },
+              id: { type: 'string' },
+            },
+            required: ['kind', 'id'],
+          },
+        },
+      },
+      required: ['refs'],
     },
   },
   {

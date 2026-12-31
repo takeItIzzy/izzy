@@ -3,8 +3,11 @@ import {
   ApiErrorCodeSchema,
   BootstrapResponseSchema,
   ButlerEntrySchema,
+  ButlerEntityRefSchema,
   ButlerMemorySchema,
   ButlerStateSnapshotSchema,
+  ButlerWatchModeSchema,
+  ButlerWatchTargetKindSchema,
   ClientWsMessageSchema,
   CreateButlerMemoryRequestSchema,
   ListButlerEntriesQuerySchema,
@@ -266,5 +269,46 @@ describe('Butler shared contracts', () => {
         upToTurnSeq: 0,
       }).success,
     ).toBe(false);
+  });
+
+  it('validates artifact entity refs with optional artifactKind for backward compatibility', () => {
+    const withKind = ButlerEntityRefSchema.parse({
+      kind: 'artifact',
+      id: 'art_1',
+      title: '原型预览',
+      subtitle: 'HTML · 示例工作区',
+      workspaceId: 'ws_1',
+      artifactKind: 'html',
+    });
+    expect(withKind.kind).toBe('artifact');
+    expect(withKind.artifactKind).toBe('html');
+
+    const legacyWithoutKind = ButlerEntityRefSchema.parse({
+      kind: 'artifact',
+      id: 'art_2',
+      title: '历史文档',
+      subtitle: 'Markdown · 示例工作区',
+    });
+    expect(legacyWithoutKind.artifactKind).toBeUndefined();
+
+    expect(
+      ButlerEntityRefSchema.safeParse({
+        kind: 'artifact',
+        id: 'art_3',
+        title: '无效类型',
+        subtitle: 'invalid',
+        artifactKind: 'pdf',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates butler watch mode and target kind enums', () => {
+    expect(ButlerWatchModeSchema.parse('notify')).toBe('notify');
+    expect(ButlerWatchModeSchema.parse('delegate')).toBe('delegate');
+    expect(ButlerWatchModeSchema.safeParse('auto').success).toBe(false);
+
+    expect(ButlerWatchTargetKindSchema.parse('session')).toBe('session');
+    expect(ButlerWatchTargetKindSchema.parse('workflow_run')).toBe('workflow_run');
+    expect(ButlerWatchTargetKindSchema.safeParse('task').success).toBe(false);
   });
 });

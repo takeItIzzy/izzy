@@ -7,6 +7,16 @@ import type {
   ButlerStateSnapshot,
   ServerWsEvent,
 } from '@izzy/shared';
+import {
+  countEntryPendingConfirmations,
+  countPendingConfirmations,
+  entryHasVisibleContent,
+  findFirstUnreadEntryId,
+  isRenderableButlerEntry,
+  mergeButlerEntryMonotonic,
+} from './butlerEntryMerge';
+
+export { isRenderableButlerEntry };
 
 export interface ButlerDataState {
   readonly entriesById: Record<string, ButlerEntry>;
@@ -81,23 +91,13 @@ function mergeSortedEntries(
 ): { readonly entriesById: Record<string, ButlerEntry>; readonly entryOrder: string[] } {
   const nextById = { ...existingById };
   for (const entry of incoming) {
-    nextById[entry.id] = entry;
+    const existing = nextById[entry.id];
+    nextById[entry.id] = existing ? mergeButlerEntryMonotonic(existing, entry) : entry;
   }
   const order = Object.values(nextById)
     .sort((a, b) => a.seq - b.seq)
     .map((e) => e.id);
   return { entriesById: nextById, entryOrder: order };
-}
-
-function countPendingConfirmations(entriesById: Record<string, ButlerEntry>): number {
-  let count = 0;
-  for (const entry of Object.values(entriesById)) {
-    if (entry.role !== 'assistant') continue;
-    for (const c of entry.confirmations) {
-      if (c.status === 'pending') count += 1;
-    }
-  }
-  return count;
 }
 
 export function reduceButlerSummary(
@@ -129,46 +129,12 @@ export function reduceButlerSummary(
   };
 }
 
-function findFirstUnreadEntryId(
-  entryOrder: readonly string[],
-  entriesById: Readonly<Record<string, ButlerEntry>>,
-  afterSeq: number,
-): string | null {
-  for (const id of entryOrder) {
-    const entry = entriesById[id];
-    if (!entry || entry.role !== 'assistant' || entry.seq <= afterSeq) continue;
-    if (entryHasVisibleContent(entry) || Boolean(entry.errorMessage)) {
-      return entry.id;
-    }
-  }
-  return null;
-}
-
 function markPendingUnread(state: ButlerDataState, entryId: string): Partial<ButlerDataState> {
   if (state.isViewing) return {};
   return {
     hasUnread: true,
     pendingUnreadEntryId: state.pendingUnreadEntryId ?? entryId,
   };
-}
-
-export function isRenderableButlerEntry(entry: ButlerEntry): boolean {
-  if (entry.role === 'user' || entry.status === 'running') return true;
-  return (
-    entry.bubbles.some((b) => b.text.trim().length > 0) ||
-    entry.steps.length > 0 ||
-    entry.confirmations.length > 0 ||
-    entry.entityRefs.length > 0 ||
-    Boolean(entry.errorMessage)
-  );
-}
-
-function entryHasVisibleContent(entry: ButlerEntry): boolean {
-  if (entry.role !== 'assistant') return false;
-  return (
-    entry.bubbles.some((b) => b.text.trim().length > 0) ||
-    entry.confirmations.some((c) => c.status === 'pending')
-  );
 }
 
 export function reduceButlerViewingChange(
@@ -276,19 +242,45 @@ export function reduceButlerEntryUpsert(
   state: ButlerDataState,
   entry: ButlerEntry,
 ): ButlerDataState {
-  const alreadyExists = Boolean(state.entriesById[entry.id]);
-  const nextById = { ...state.entriesById, [entry.id]: entry };
-  const nextOrder = alreadyExists
+  const existing = state.entriesById[entry.id];
+  const merged = existing ? mergeButlerEntryMonotonic(existing, entry) : entry;
+  const nextById = { ...state.entriesById, [merged.id]: merged };
+  const nextOrder = existing
     ? state.entryOrder
     : Object.values(nextById)
         .sort((a, b) => a.seq - b.seq)
         .map((e) => e.id);
-  const isRunningEntry = entry.role === 'assistant' && entry.status === 'running';
+  const timelineChanged = Boolean(
+    existing && isRenderableButlerEntry(existing) !== isRenderableButlerEntry(merged),
+  );
+  const pendingDelta =
+    countEntryPendingConfirmations(merged) - countEntryPendingConfirmations(existing);
+  const nextPendingCount = Math.max(0, state.pendingConfirmationCount + pendingDelta);
+  const activeSeq =
+    state.activeEntryId !== null ? (state.entriesById[state.activeEntryId]?.seq ?? 0) : 0;
+  let runningPatch: Pick<ButlerDataState, 'isRunning' | 'activeEntryId'> | undefined;
+  if (merged.role === 'assistant' && merged.status === 'running') {
+    if (
+      state.activeEntryId === null ||
+      state.activeEntryId === merged.id ||
+      activeSeq <= merged.seq
+    ) {
+      runningPatch = { isRunning: true, activeEntryId: merged.id };
+    }
+  } else if (
+    merged.role === 'assistant' &&
+    merged.status !== 'running' &&
+    state.activeEntryId === merged.id
+  ) {
+    runningPatch = { isRunning: false, activeEntryId: null };
+  }
   return {
     ...state,
     entriesById: nextById,
     entryOrder: nextOrder,
-    ...(isRunningEntry ? { isRunning: true, activeEntryId: entry.id } : {}),
+    ...(pendingDelta !== 0 ? { pendingConfirmationCount: nextPendingCount } : {}),
+    ...(timelineChanged ? { timelineVersion: state.timelineVersion + 1 } : {}),
+    ...runningPatch,
   };
 }
 
@@ -343,18 +335,19 @@ export function reduceButlerWsEvent(state: ButlerDataState, event: ButlerWsEvent
 
     case 'butler_entry_created': {
       const next = reduceButlerEntryUpsert(state, event.entry);
+      const mergedEntry = next.entriesById[event.entry.id] ?? event.entry;
       const isCompletedVisible =
-        event.entry.role === 'assistant' &&
-        event.entry.status === 'completed' &&
-        entryHasVisibleContent(event.entry);
+        mergedEntry.role === 'assistant' &&
+        mergedEntry.status === 'completed' &&
+        entryHasVisibleContent(mergedEntry);
       const latestNotifiableSeq = isCompletedVisible
-        ? Math.max(next.latestNotifiableSeq, event.entry.seq)
+        ? Math.max(next.latestNotifiableSeq, mergedEntry.seq)
         : next.latestNotifiableSeq;
-      if (entryHasVisibleContent(event.entry)) {
+      if (entryHasVisibleContent(mergedEntry)) {
         return {
           ...next,
           latestNotifiableSeq,
-          ...markPendingUnread(next, event.entry.id),
+          ...markPendingUnread(next, mergedEntry.id),
         };
       }
       return next;

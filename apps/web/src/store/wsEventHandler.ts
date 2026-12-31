@@ -97,6 +97,17 @@ export function dispatchServerWsEvent(
           .map((ses) => ses.id),
       ];
       const clearedAttachmentsPatch = clearComposerAttachmentsForKeys(s, deletedComposerKeys);
+      const clearButlerPreview =
+        s.butlerPreviewArtifactId !== null &&
+        s.artifactsById[s.butlerPreviewArtifactId]?.workspaceId === event.workspaceId;
+      const butlerPreviewPatch: Partial<WorkbenchState> = clearButlerPreview
+        ? {
+            butlerPreviewArtifactId: null,
+            ...(s.mainView === 'butler' && s.rightDrawerMode === 'artifacts'
+              ? { rightDrawerMode: 'closed' as const, mainPaneCollapsed: false }
+              : {}),
+          }
+        : {};
       const isCancelingCreation =
         s.workspaceCreationJob?.phase === 'canceling' &&
         s.workspaceCreationJob.workspaceId === event.workspaceId;
@@ -106,6 +117,7 @@ export function dispatchServerWsEvent(
             ...prunedTasks,
             ...prunedWorkflows,
             ...activeArtifactPatch,
+            ...butlerPreviewPatch,
             ...deletedDirPatch,
             ...clearedAttachmentsPatch,
             activeWorkspaceId: null,
@@ -119,6 +131,7 @@ export function dispatchServerWsEvent(
             ...prunedTasks,
             ...prunedWorkflows,
             ...activeArtifactPatch,
+            ...butlerPreviewPatch,
             ...deletedDirPatch,
             ...clearedAttachmentsPatch,
             rightDrawerPrefs: nextPrefs,

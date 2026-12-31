@@ -8,6 +8,7 @@ import { ButlerConfirmationRepo } from '../butler/repos/butlerConfirmationRepo';
 import { ButlerEntryRepo } from '../butler/repos/butlerEntryRepo';
 import { ButlerMemoryRepo } from '../butler/repos/butlerMemoryRepo';
 import { ButlerSegmentRepo } from '../butler/repos/butlerSegmentRepo';
+import { ButlerWatchRepo } from '../butler/repos/butlerWatchRepo';
 import { DaemonDatabase } from '../db/database';
 
 describe('Butler SQLite schema, repos, pagination, and crash recovery', () => {
@@ -189,6 +190,66 @@ describe('Butler SQLite schema, repos, pagination, and crash recovery', () => {
       expect(migratedRepo.updateDispatchModel(dispatch, fallback, 200).dispatchModel).toEqual(dispatch);
     } finally {
       migrated.close();
+    }
+  });
+
+  it('idempotently migrates butler_watches table and supports upsert/update/delete lifecycle', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-butler-watch-db-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'legacy-no-watches.db');
+    const raw = new DatabaseSync(dbPath);
+    raw.exec(`
+      CREATE TABLE butler_config (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        thinking_level TEXT NOT NULL,
+        rolling_summary TEXT NOT NULL DEFAULT '',
+        summarized_through_seq INTEGER NOT NULL DEFAULT 0,
+        latest_notifiable_seq INTEGER NOT NULL DEFAULT 0,
+        last_read_entry_seq INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    raw.close();
+
+    const db = new DaemonDatabase(dbPath);
+    try {
+      const repo = new ButlerWatchRepo(db);
+      const created = repo.upsert({
+        targetKind: 'session',
+        targetId: 'ses_w1',
+        workspaceId: 'ws_w1',
+        title: 'Watch A',
+        mode: 'notify',
+        guidance: null,
+        turnId: 'trn_1',
+        now: 100,
+      });
+      expect(created.mode).toBe('notify');
+      expect(created.createdAt).toBe(100);
+
+      const upgraded = repo.upsert({
+        targetKind: 'session',
+        targetId: 'ses_w1',
+        workspaceId: 'ws_w1',
+        title: 'Watch A',
+        mode: 'delegate',
+        guidance: '常规问题直接放行',
+        turnId: null,
+        now: 200,
+      });
+      expect(upgraded.mode).toBe('delegate');
+      expect(upgraded.guidance).toBe('常规问题直接放行');
+      expect(upgraded.createdAt).toBe(100);
+      expect(upgraded.updatedAt).toBe(200);
+
+      repo.updateLastNotifiedKey('session', 'ses_w1', 'ses_w1:uin:req_1', 210);
+      expect(repo.find('session', 'ses_w1')?.lastNotifiedKey).toBe('ses_w1:uin:req_1');
+      expect(repo.deleteByWorkspace('ws_w1')).toBe(1);
+      expect(repo.listAll()).toHaveLength(0);
+    } finally {
+      db.close();
     }
   });
 });

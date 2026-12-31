@@ -1,17 +1,11 @@
-import { memo, useEffect, useMemo, useState } from 'react';
-import {
-  type Annotation,
-  type ArtifactVersionMeta,
-  type MessageOrigin,
-  type Turn,
-} from '@izzy/shared';
+import { memo, useMemo, useState } from 'react';
+import { type Annotation, type MessageOrigin, type Turn } from '@izzy/shared';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { CopyIconButton } from '@/components/patterns/CopyIconButton';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
-import { InlineArtifactCard } from '@/features/artifacts/InlineArtifactCard';
 import { InlineTaskCard } from '@/features/tasks/InlineTaskCard';
 import { InlineWorkflowCard } from '@/features/workflows/InlineWorkflowCard';
 import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
@@ -22,9 +16,10 @@ import {
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { AnnotatedMarkdownBlock } from './annotations/AnnotatedMarkdownBlock';
+import { InlineSessionCard } from './InlineSessionCard';
+import { LiveWorkDuration, TurnArtifactRefCard } from './MessageTurnInlineHelpers';
 import {
   extractAgentCopyText,
-  formatRunningWorkDuration,
   formatWorkDuration,
   type JumpToAnchorTarget,
 } from './messageTurnUtils';
@@ -44,43 +39,6 @@ import { WorktreeDiffBadge } from './WorktreeDiffBadge';
 export type { JumpToAnchorTarget };
 
 const EMPTY_ANNOTATIONS: readonly Annotation[] = [];
-
-function TurnArtifactRefCard({
-  artifactId,
-  pinnedVersion,
-  onOpenArtifact,
-}: {
-  readonly artifactId: string;
-  readonly pinnedVersion?: ArtifactVersionMeta;
-  readonly onOpenArtifact?: (artifactId: string) => void;
-}) {
-  const art = useWorkbenchStore((s) => s.artifactsById[artifactId]);
-  if (!art) return null;
-  return (
-    <InlineArtifactCard
-      artifact={art}
-      pinnedVersion={pinnedVersion}
-      onOpenArtifact={onOpenArtifact}
-    />
-  );
-}
-
-/** Isolated leaf timer so 1s ticks never re-render MessageTurn markdown or annotations. */
-function LiveWorkDuration({ createdAt }: { readonly createdAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [createdAt]);
-
-  const label = formatRunningWorkDuration(createdAt, now);
-  if (!label) return null;
-
-  return <span className="tabular-nums select-none">{label}</span>;
-}
 
 export const MessageTurn = memo(function MessageTurn({
   turn,
@@ -396,6 +354,17 @@ export const MessageTurn = memo(function MessageTurn({
                     runId={item.runId}
                     compact={compact}
                     onOpenRun={onOpenWorkflowRun}
+                  />
+                );
+              }
+              if (item.type === 'session_ref') {
+                return (
+                  <InlineSessionCard
+                    key={seg.key}
+                    sessionId={item.sessionId}
+                    compact={compact}
+                    onOpenOriginSession={onOpenOriginSession}
+                    onOpenSession={onOpenSession}
                   />
                 );
               }

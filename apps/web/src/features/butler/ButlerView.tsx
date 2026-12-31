@@ -15,6 +15,7 @@ export function ButlerView() {
   const interrupt = useButlerStore((s) => s.interrupt);
   const resolveConfirmation = useButlerStore((s) => s.resolveConfirmation);
   const updateModel = useButlerStore((s) => s.updateModel);
+  const openButlerArtifactPreview = useWorkbenchStore((s) => s.openButlerArtifactPreview);
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const scrollToBottomRef = useRef<(b?: ScrollBehavior) => void>(() => {});
@@ -70,6 +71,14 @@ export function ButlerView() {
       }
       return;
     }
+    if (entity.kind === 'artifact') {
+      if (wb.artifactsById[entity.id]) {
+        wb.openButlerArtifactPreview(entity.id);
+      } else {
+        notifyToast('info', '该产物已不存在');
+      }
+      return;
+    }
     wb.openWorkflowTemplates();
   }, []);
 
@@ -82,6 +91,7 @@ export function ButlerView() {
             onQuickPrompt={(prompt) => void sendMessage(prompt)}
             onResolveConfirmation={(id, decision) => void resolveConfirmation(id, decision)}
             onOpenEntity={handleOpenEntity}
+            onOpenArtifact={openButlerArtifactPreview}
             onScrollStateChange={handleScrollStateChange}
           />
 

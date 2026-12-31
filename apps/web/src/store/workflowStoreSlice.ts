@@ -9,6 +9,7 @@ import {
 } from './entitiesSlice';
 import {
   resolveWorkflowsRightDrawerState,
+  resolveWorkspaceRightDrawerState,
   updateRightDrawerPrefsForMainCollapsed,
   updateWorkflowsRightDrawerPref,
 } from './rightDrawerPreferences';
@@ -61,6 +62,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             : s.rightDrawerPrefs;
         return {
           mainView: 'workflows',
+          butlerPreviewArtifactId: null,
           activeWorkflowTemplateId: nextTemplateId,
           workflowTemplateInspectorTarget: preservedTarget,
           workflowStackedArtifactId: null,
@@ -165,7 +167,12 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
       const ses = get().sessionsById[sessionId];
       if (!ses) return;
       set((s) => {
-        const nextMode = s.rightDrawerMode === 'workflow' ? 'closed' : s.rightDrawerMode;
+        const nextMode =
+          s.mainView === 'butler'
+            ? resolveWorkspaceRightDrawerState(s.rightDrawerPrefs, ses.workspaceId).rightDrawerMode
+            : s.rightDrawerMode === 'workflow'
+              ? 'closed'
+              : s.rightDrawerMode;
         const nextPrefs =
           nextMode !== 'closed' &&
           s.mainView === 'workspace' &&
@@ -174,6 +181,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             : s.rightDrawerPrefs;
         return {
           mainView: 'workspace',
+          butlerPreviewArtifactId: null,
           activeWorkspaceId: ses.workspaceId,
           activeWorkflowRunIdByWorkspace: {
             ...s.activeWorkflowRunIdByWorkspace,
@@ -290,6 +298,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             ...merged,
             ...runState,
             mainView: 'workspace',
+            butlerPreviewArtifactId: null,
             activeWorkspaceId: res.workspace.id,
             activeWorkflowRunIdByWorkspace: {
               ...runState.activeWorkflowRunIdByWorkspace,
@@ -347,7 +356,11 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             ...nextSes,
             ...runState,
             mainView: 'workspace',
+            butlerPreviewArtifactId: null,
             activeWorkspaceId: res.run.workspaceId,
+            ...(s.mainView === 'butler'
+              ? resolveWorkspaceRightDrawerState(s.rightDrawerPrefs, res.run.workspaceId)
+              : {}),
             activeWorkflowRunIdByWorkspace: {
               ...runState.activeWorkflowRunIdByWorkspace,
               [res.run.workspaceId]: landInSession ? null : res.run.id,

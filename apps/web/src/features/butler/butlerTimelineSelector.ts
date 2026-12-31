@@ -4,7 +4,33 @@ import { isRenderableButlerEntry } from '@/store/butlerWsReducer';
 export type ButlerVirtualItem =
   | { readonly kind: 'date_divider'; readonly key: string; readonly label: string }
   | { readonly kind: 'unread_divider'; readonly key: string }
-  | { readonly kind: 'entry'; readonly key: string; readonly entryId: string };
+  | {
+      readonly kind: 'entry';
+      readonly key: string;
+      readonly entryId: string;
+      readonly estimatedHeight: number;
+    };
+
+export function estimateButlerEntryHeight(entry: ButlerEntry): number {
+  let height = 112;
+  if (entry.role !== 'assistant') return height;
+  for (const ref of entry.entityRefs) {
+    if (ref.kind === 'artifact') {
+      if (ref.artifactKind === 'html') {
+        height += 360;
+      } else if (ref.artifactKind === 'image' || ref.artifactKind === 'video') {
+        height += 240;
+      } else {
+        height += 76;
+      }
+    } else if (ref.kind === 'workflow_run') {
+      height += 140;
+    } else {
+      height += 92;
+    }
+  }
+  return height;
+}
 
 function localDayKey(timestamp: number): string {
   const d = new Date(timestamp);
@@ -55,7 +81,12 @@ export function buildButlerVirtualItems(
     if (unreadDividerEntryId && entry.id === unreadDividerEntryId) {
       items.push({ kind: 'unread_divider', key: `unread:${entry.id}` });
     }
-    items.push({ kind: 'entry', key: entry.id, entryId: entry.id });
+    items.push({
+      kind: 'entry',
+      key: entry.id,
+      entryId: entry.id,
+      estimatedHeight: estimateButlerEntryHeight(entry),
+    });
   }
   return items;
 }

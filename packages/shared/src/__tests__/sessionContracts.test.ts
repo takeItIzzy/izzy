@@ -12,6 +12,7 @@ import {
   ReopenSessionResponseSchema,
   ServerWsEventSchema,
   SessionSchema,
+  TurnItemSchema,
   WorkspaceSchema,
 } from '../index';
 
@@ -166,5 +167,26 @@ describe('@izzy/shared multi-session contracts', () => {
       recentSessionActivity: activity,
     });
     expect(boot.recentSessionActivity?.days[1]?.sessionCount).toBe(3);
+  });
+
+  it('validates session_ref turn item variant inside TurnItemSchema', () => {
+    const parsed = TurnItemSchema.parse({
+      id: 'sref_1',
+      seq: 3,
+      type: 'session_ref',
+      sessionId: 'ses_target',
+    });
+    expect(parsed.type).toBe('session_ref');
+    if (parsed.type === 'session_ref') {
+      expect(parsed.sessionId).toBe('ses_target');
+    }
+    expect(
+      TurnItemSchema.safeParse({
+        id: 'sref_2',
+        seq: 4,
+        type: 'session_ref',
+        sessionId: '   ',
+      }).success,
+    ).toBe(false);
   });
 });

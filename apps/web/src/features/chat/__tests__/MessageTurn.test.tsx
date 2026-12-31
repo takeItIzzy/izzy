@@ -335,4 +335,49 @@ describe('MessageTurn', () => {
     );
     expect(mixedProcessHtml).toContain('执行过程 · 6 步');
   });
+
+  it('keeps live and deleted session_ref items visible in completed turns without collapsing', () => {
+    useWorkbenchStore.setState({
+      sessionsById: {
+        ses_live: {
+          id: 'ses_live',
+          workspaceId: 'ws_1',
+          kind: 'primary',
+          title: 'Target Session',
+          provider: 'codex',
+          providerLocked: true,
+          modelId: 'gpt-6.3-astra',
+          thinkingLevel: 'default',
+          status: 'running',
+          turnCount: 1,
+          openedAt: 1_000,
+          createdAt: 1_000,
+          updatedAt: 2_000,
+        },
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      <MessageTurn
+        turn={makeTurn({
+          items: [
+            {
+              id: 'tc1',
+              seq: 1,
+              type: 'tool_call',
+              tool: { id: 't1', name: 'send_to_session', summary: 'notify', status: 'done' },
+            },
+            { id: 'sr1', seq: 2, type: 'session_ref', sessionId: 'ses_live' },
+            { id: 'sr2', seq: 3, type: 'session_ref', sessionId: 'ses_gone' },
+            { id: 'a1', seq: 4, type: 'assistant_text', text: '已通知目标会话。' },
+          ],
+        })}
+      />,
+    );
+
+    expect(html).toContain('data-inline-session-card="ses_live"');
+    expect(html).toContain('Target Session');
+    expect(html).toContain('data-session-ref-deleted="ses_gone"');
+    expect(html).toContain('会话已不存在');
+  });
 });

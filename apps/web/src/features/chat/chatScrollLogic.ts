@@ -26,7 +26,8 @@ export function resolveSummaryAnchorItemId(turn: Turn | undefined): string | nul
     if (
       item.type === 'artifact_ref' ||
       item.type === 'task_ref' ||
-      item.type === 'workflow_run_ref'
+      item.type === 'workflow_run_ref' ||
+      item.type === 'session_ref'
     ) {
       continue;
     }

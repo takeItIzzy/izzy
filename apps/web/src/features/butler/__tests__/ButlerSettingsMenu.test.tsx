@@ -149,6 +149,7 @@ describe('Butler settings menu and dispatch model picker', () => {
         onOpenTasks={noop}
         onOpenWorkflows={noop}
         onOpenWorkflowRun={noop}
+        onOpenArtifactPreview={noop}
       />,
     );
     expect(html).toContain('aria-label="设置"');
@@ -169,6 +170,7 @@ describe('Butler settings menu and dispatch model picker', () => {
         onOpenTasks={noop}
         onOpenWorkflows={noop}
         onOpenWorkflowRun={noop}
+        onOpenArtifactPreview={noop}
       />,
     );
     expect(pinnedHtml).toContain('data-dispatch-model-dot');

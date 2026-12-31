@@ -1,15 +1,6 @@
 import { useState } from 'react';
 import type { ButlerActivityStep, ButlerConfirmation, ButlerEntityRef } from '@izzy/shared';
-import {
-  ArrowUpRight,
-  Check,
-  ChevronRight,
-  FolderGit2,
-  ListTodo,
-  MessageSquare,
-  PlayCircle,
-  Workflow,
-} from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, Workflow } from 'lucide-react';
 import {
   DiffusedAuraCard,
   type DiffusedAuraCardTone,
@@ -17,16 +8,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
+import { ButlerArtifactCard } from './ButlerArtifactCard';
 import { ButlerSessionCard } from './ButlerSessionCard';
 import { ButlerTaskCard } from './ButlerTaskCard';
-
-function EntityIcon({ kind }: { readonly kind: ButlerEntityRef['kind'] }) {
-  if (kind === 'workspace') return <FolderGit2 className="size-4 text-primary-text" />;
-  if (kind === 'session') return <MessageSquare className="size-4 text-primary-text" />;
-  if (kind === 'task') return <ListTodo className="size-4 text-warning-text" />;
-  if (kind === 'workflow_run') return <PlayCircle className="size-4 text-workflow-text" />;
-  return <Workflow className="size-4 text-workflow-text" />;
-}
+import { ButlerWorkflowCard } from './ButlerWorkflowCard';
 
 export function DispatchStepsPill({
   steps,
@@ -232,10 +217,12 @@ export function EntityJumpCard({
   entity,
   mobile,
   onOpenEntity,
+  onOpenArtifact,
 }: {
   readonly entity: ButlerEntityRef;
   readonly mobile: boolean;
   readonly onOpenEntity: (entity: ButlerEntityRef) => void;
+  readonly onOpenArtifact?: (artifactId: string) => void;
 }) {
   if (entity.kind === 'session' || entity.kind === 'workspace') {
     return (
@@ -245,6 +232,14 @@ export function EntityJumpCard({
 
   if (entity.kind === 'task') {
     return <ButlerTaskCard entity={entity} mobile={mobile} onOpenEntity={onOpenEntity} />;
+  }
+
+  if (entity.kind === 'artifact') {
+    return <ButlerArtifactCard entity={entity} mobile={mobile} onOpenArtifact={onOpenArtifact} />;
+  }
+
+  if (entity.kind === 'workflow_run') {
+    return <ButlerWorkflowCard entity={entity} mobile={mobile} onOpenEntity={onOpenEntity} />;
   }
 
   return (
@@ -261,7 +256,7 @@ export function EntityJumpCard({
     >
       <span className="flex min-w-0 flex-1 items-center gap-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary">
-          <EntityIcon kind={entity.kind} />
+          <Workflow className="size-4 text-workflow-text" />
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-[13px] font-medium text-foreground">{entity.title}</span>

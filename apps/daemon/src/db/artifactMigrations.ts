@@ -18,4 +18,12 @@ export function ensureArtifactBundleMigrations(sqlite: DatabaseSync): void {
   if (!colNames.has('bundle_deps_json')) {
     sqlite.exec('ALTER TABLE artifact_versions ADD COLUMN bundle_deps_json TEXT;');
   }
+  const hasArtifacts = sqlite
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifacts'")
+    .get();
+  if (hasArtifacts) {
+    sqlite.exec(
+      'CREATE INDEX IF NOT EXISTS idx_artifacts_session_updated ON artifacts(session_id, updated_at DESC);',
+    );
+  }
 }

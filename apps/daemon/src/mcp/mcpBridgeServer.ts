@@ -354,6 +354,9 @@ export class McpBridgeServer {
             sourceSessionId: ctx.productSessionId,
           },
           parentHintId: ctx.parentSessionId,
+          onDispatched: (targetSessionId) => {
+            this.orchestrator.appendTurnSessionRef(ctx.productSessionId, targetSessionId);
+          },
         },
       );
     }

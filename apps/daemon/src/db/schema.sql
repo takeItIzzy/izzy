@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS turn_items (
   id                TEXT PRIMARY KEY,
   turn_id           TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
   seq               INTEGER NOT NULL,
-  type              TEXT NOT NULL CHECK (type IN ('reasoning', 'tool_call', 'assistant_text', 'artifact_ref', 'error', 'user_steer', 'user_input', 'task_ref', 'workflow_run_ref')),
+  type              TEXT NOT NULL CHECK (type IN ('reasoning', 'tool_call', 'assistant_text', 'artifact_ref', 'error', 'user_steer', 'user_input', 'task_ref', 'workflow_run_ref', 'session_ref')),
   payload_json      TEXT NOT NULL,
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL,
@@ -248,6 +248,7 @@ CREATE INDEX IF NOT EXISTS idx_turns_session_seq             ON turns(session_id
 CREATE INDEX IF NOT EXISTS idx_turns_created_at              ON turns(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_items_turn_seq           ON turn_items(turn_id, seq ASC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_workspace_updated   ON artifacts(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artifacts_session_updated     ON artifacts(session_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_workspace_source    ON artifacts(workspace_id, source_path) WHERE source_path IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact      ON artifact_versions(artifact_id, version_num DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_artifact_versions_workspace ON turn_artifact_versions(workspace_id, turn_id);
@@ -361,6 +362,21 @@ CREATE TABLE IF NOT EXISTS butler_memories (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS butler_watches (
+  target_kind        TEXT NOT NULL CHECK (target_kind IN ('session', 'workflow_run')),
+  target_id          TEXT NOT NULL,
+  workspace_id       TEXT NOT NULL,
+  title              TEXT NOT NULL,
+  mode               TEXT NOT NULL DEFAULT 'notify' CHECK (mode IN ('notify', 'delegate')),
+  guidance           TEXT,
+  turn_id            TEXT,
+  skip_turn_id       TEXT,
+  last_notified_key  TEXT,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  PRIMARY KEY (target_kind, target_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_butler_segments_active
   ON butler_segments(updated_at DESC) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_butler_entries_seq_desc
@@ -373,6 +389,8 @@ CREATE INDEX IF NOT EXISTS idx_butler_confirmations_pending
   ON butler_confirmations(created_at DESC) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_butler_memories_created
   ON butler_memories(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_butler_watches_updated
+  ON butler_watches(updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS shares (
   id                  TEXT PRIMARY KEY,

@@ -115,6 +115,7 @@ export function createWorkspaceStoreActions(
           ...readResult.nextState,
           activeWorkspaceId: workspaceId,
           mainView: 'workspace',
+          butlerPreviewArtifactId: null,
           ...nextDrawer,
         };
       });
@@ -201,6 +202,7 @@ export function createWorkspaceStoreActions(
         mainView: 'workspace',
         rightDrawerMode: 'closed',
         mainPaneCollapsed: false,
+        butlerPreviewArtifactId: null,
         activeAnnotationPopover: null,
         pendingDirtyLru: null,
         draftComposer: {

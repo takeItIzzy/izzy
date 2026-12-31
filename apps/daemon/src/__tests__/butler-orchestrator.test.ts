@@ -173,6 +173,7 @@ describe('ButlerOrchestrator core lifecycle', () => {
     expect(agy.openInputs[0]?.mcpAllowedTools).toEqual([
       'izzy_query',
       'izzy_execute',
+      'butler_present',
       'butler_confirm',
       'butler_memory',
     ]);

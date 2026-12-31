@@ -168,6 +168,7 @@ export async function executeSendToProductSession(
     readonly originSessionId?: string;
     readonly origin?: MessageOrigin;
     readonly parentHintId?: string;
+    readonly onDispatched?: (targetSessionId: string) => void;
   },
 ) {
   const args = SendToSessionArgsSchema.parse(rawArgs);
@@ -192,6 +193,7 @@ export async function executeSendToProductSession(
         { text: args.message, attachmentIds: [], annotationIds: [] },
         originOpt,
       );
+      opts?.onDispatched?.(targetSession.id);
       const allMessages = queueRes.batches.flatMap((b) => b.messages);
       const lastMessage = allMessages[allMessages.length - 1];
       return {
@@ -213,6 +215,7 @@ export async function executeSendToProductSession(
       { text: args.message, attachmentIds: [], annotationIds: [], quotes: [] },
       originOpt,
     );
+    opts?.onDispatched?.(targetSession.id);
     const runPromise = deps.orchestrator.waitForTurnResult(targetSession.id);
 
     if (args.mode === 'async') {

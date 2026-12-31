@@ -1,6 +1,10 @@
 import type { ButlerEntry } from '@izzy/shared';
 import { describe, expect, it } from 'vitest';
-import { buildButlerVirtualItems, formatButlerDateLabel } from '../butlerTimelineSelector';
+import {
+  buildButlerVirtualItems,
+  estimateButlerEntryHeight,
+  formatButlerDateLabel,
+} from '../butlerTimelineSelector';
 
 describe('butlerTimelineSelector', () => {
   it('groups entries into local day dividers with stable keys', () => {
@@ -86,6 +90,47 @@ describe('butlerTimelineSelector', () => {
       'u2',
       'runningEmpty',
       'withBubble',
+    ]);
+  });
+
+  it('computes estimatedHeight for user entries and assistant entity refs by kind', () => {
+    const now = new Date(2026, 11, 22, 15, 0, 0).getTime();
+    const userEntry: ButlerEntry = { id: 'u1', seq: 1, role: 'user', text: 'hi', createdAt: now };
+    const assistantEntry: ButlerEntry = {
+      id: 'a1',
+      seq: 2,
+      role: 'assistant',
+      segmentId: 'bseg_1',
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+      bubbles: [{ id: 'b1', text: '巡检结果' }],
+      steps: [],
+      entityRefs: [
+        { kind: 'artifact', id: 'a_html', title: 'r.html', subtitle: '', artifactKind: 'html' },
+        { kind: 'artifact', id: 'a_img', title: 'i.png', subtitle: '', artifactKind: 'image' },
+        { kind: 'artifact', id: 'a_vid', title: 'v.mp4', subtitle: '', artifactKind: 'video' },
+        { kind: 'artifact', id: 'a_md', title: 'm.md', subtitle: '', artifactKind: 'markdown' },
+        { kind: 'artifact', id: 'a_unknown', title: 'u.md', subtitle: '' },
+        { kind: 'workflow_run', id: 'wfr_1', title: 'WF', subtitle: '' },
+        { kind: 'session', id: 'ses_1', title: 'S', subtitle: '' },
+        { kind: 'task', id: 'tsk_1', title: 'T', subtitle: '' },
+      ],
+      confirmations: [],
+      status: 'completed',
+      createdAt: now,
+    };
+
+    expect(estimateButlerEntryHeight(userEntry)).toBe(112);
+    expect(estimateButlerEntryHeight(assistantEntry)).toBe(
+      112 + 360 + 240 + 240 + 76 + 76 + 140 + 92 + 92,
+    );
+
+    const items = buildButlerVirtualItems(['u1', 'a1'], { u1: userEntry, a1: assistantEntry }, now);
+    const entryItems = items.filter((it) => it.kind === 'entry');
+    expect(entryItems.map((it) => it.estimatedHeight)).toEqual([
+      112,
+      112 + 360 + 240 + 240 + 76 + 76 + 140 + 92 + 92,
     ]);
   });
 });
