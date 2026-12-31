@@ -91,11 +91,11 @@ describe('VideoArtifactView', () => {
     expect(videoHtml).toContain(
       'flex min-h-0 flex-1 items-center justify-center overflow-clip bg-background p-4',
     );
+    expect(videoHtml).toContain('data-video-stage="true"');
     expect(videoHtml).toContain('max-h-full');
     expect(videoHtml).toContain('max-w-full');
     expect(videoHtml).toContain('object-contain');
-    expect(videoHtml).not.toContain('rounded-xl border border-border');
-    expect(videoHtml).not.toContain('shadow-card');
+    expect(videoHtml).toContain('rounded-xl border border-border shadow-card');
     expect(videoHtml).not.toContain('max-h-[520px]');
   });
 

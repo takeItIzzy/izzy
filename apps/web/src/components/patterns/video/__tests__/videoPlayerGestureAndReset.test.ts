@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   hasActiveVideoSource,
   resetVideoElementSource,
+  resolveVideoAspectRatio,
   runGestureVideoPlay,
   startVideoPlaybackFromGesture,
   togglePlayerFullscreen,
@@ -270,6 +271,17 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
     ).toBe(false);
     expect(throwBlocked).toHaveBeenCalledTimes(1);
     expect(throwFallback).not.toHaveBeenCalled();
+  });
+
+  it('resolves video aspect ratio by candidate priority and falls back to 16/9', () => {
+    expect(resolveVideoAspectRatio(null, undefined)).toBeCloseTo(16 / 9);
+    expect(resolveVideoAspectRatio({ width: 0, height: 1080 }, { width: 720, height: 1280 })).toBe(
+      720 / 1280,
+    );
+    expect(
+      resolveVideoAspectRatio({ width: 1280, height: 720 }, { width: 720, height: 1280 }),
+    ).toBeCloseTo(16 / 9);
+    expect(resolveVideoAspectRatio({ width: Number.NaN, height: 100 })).toBeCloseTo(16 / 9);
   });
 
   it('catches synchronous InvalidStateError from webkitEnterFullscreen and exit errors', () => {

@@ -75,6 +75,9 @@ export function useVideoPlayerController({
   const [bufferedEnd, setBufferedEnd] = useState(0);
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRateState] = useState<VideoPlaybackRate>(1);
+  const [videoDims, setVideoDims] = useState<{ src: string; width: number; height: number } | null>(
+    null,
+  );
 
   const [prevActive, setPrevActive] = useState(active);
   if (active !== prevActive) {
@@ -102,6 +105,7 @@ export function useVideoPlayerController({
 
   const notifyStatus = useCallback(
     (next: VideoPlayerStatus) => {
+      if (controlledStatus === undefined) statusRef.current = next;
       setStatus(next);
       if (controlledStatus !== undefined && controlledStatus !== next) {
         lastStatusRef.current = next;
@@ -310,6 +314,7 @@ export function useVideoPlayerController({
 
   const applySeek = useCallback(
     (nextTime: number) => {
+      if (effectiveStatus === 'preparing') return;
       const video = videoRef.current;
       pendingSeekTargetRef.current =
         video && Math.abs(nextTime - video.currentTime) < 0.01 ? null : nextTime;
@@ -323,7 +328,7 @@ export function useVideoPlayerController({
       }
       revealControls();
     },
-    [revealControls],
+    [effectiveStatus, revealControls],
   );
 
   const seekTo = useCallback(
@@ -384,6 +389,9 @@ export function useVideoPlayerController({
     onLoadedMetadata: (e: SyntheticEvent<HTMLVideoElement>) => {
       if (!isCurrentEventActive(e)) return;
       const video = e.currentTarget;
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setVideoDims({ src, width: video.videoWidth, height: video.videoHeight });
+      }
       video.playbackRate = effectivePlaybackRate;
       video.muted = effectiveMuted;
       const intent = pendingIntentRef.current;
@@ -395,52 +403,44 @@ export function useVideoPlayerController({
       }
       syncMetrics(video, pendingSeekTargetRef.current === null);
     },
-    onDurationChange: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null);
-    },
-    onTimeUpdate: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null);
-    },
+    onDurationChange: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) &&
+      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null),
+    onTimeUpdate: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) &&
+      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null),
     onSeeked: (e: SyntheticEvent<HTMLVideoElement>) => {
       if (!isCurrentEventActive(e)) return;
       pendingSeekTargetRef.current = null;
       syncMetrics(e.currentTarget, true);
     },
-    onProgress: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      setBufferedEnd(getVideoBufferedEnd(e.currentTarget));
-    },
-    onPlay: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      notifyStatus('playing');
-    },
+    onProgress: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) && setBufferedEnd(getVideoBufferedEnd(e.currentTarget)),
+    onPlay: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) && notifyStatus('playing'),
     onPause: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
       if (
+        isCurrentEventActive(e) &&
         !pendingIntentRef.current &&
-        effectiveStatus !== 'idle' &&
-        effectiveStatus !== 'preparing' &&
-        effectiveStatus !== 'error'
+        statusRef.current !== 'idle' &&
+        statusRef.current !== 'preparing' &&
+        statusRef.current !== 'error'
       ) {
         notifyStatus('paused');
       }
     },
-    onWaiting: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      if (effectiveStatus !== 'idle' && effectiveStatus !== 'preparing') notifyStatus('loading');
-    },
+    onWaiting: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) &&
+      effectiveStatus !== 'idle' &&
+      effectiveStatus !== 'preparing' &&
+      notifyStatus('loading'),
     onCanPlay: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      if (effectiveStatus === 'loading' && !pendingIntentRef.current) {
+      if (isCurrentEventActive(e) && effectiveStatus === 'loading' && !pendingIntentRef.current) {
         notifyStatus(videoRef.current?.paused ? 'paused' : 'playing');
       }
     },
-    onPlaying: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      notifyStatus('playing');
-    },
+    onPlaying: (e: SyntheticEvent<HTMLVideoElement>) =>
+      isCurrentEventActive(e) && notifyStatus('playing'),
     onEnded: (e: SyntheticEvent<HTMLVideoElement>) => {
       if (!isCurrentEventActive(e)) return;
       pendingSeekTargetRef.current = null;
@@ -453,6 +453,9 @@ export function useVideoPlayerController({
       notifyStatus('error');
     },
   };
+
+  const intrinsicDimensions =
+    qualityCtl.metaDimensions ?? (videoDims?.src === src ? videoDims : null);
 
   return {
     containerRef,
@@ -475,6 +478,7 @@ export function useVideoPlayerController({
     isFullscreen: gestures.isFullscreen,
     controlsVisible: gestures.controlsVisible,
     seekFeedback: gestures.seekFeedback,
+    intrinsicDimensions,
     play,
     pause,
     togglePlay,
@@ -483,7 +487,6 @@ export function useVideoPlayerController({
     toggleMute,
     setPlaybackRate,
     setQuality: qualityCtl.setQuality,
-    playOriginalNow: qualityCtl.playOriginalNow,
     toggleFullscreen: gestures.toggleFullscreen,
     revealControls,
     setControlsPinned: gestures.setControlsPinned,

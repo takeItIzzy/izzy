@@ -86,6 +86,7 @@ export function VideoControlBar({
   const [rateOpen, setRateOpen] = useState(initialRateOpen);
   const [qualityOpen, setQualityOpen] = useState(initialQualityOpen);
 
+  const isScrubbing = scrubTime !== null;
   const displayTime = scrubTime ?? currentTime;
   const playedPct = clampPct(displayTime, duration);
   const bufferedPct = clampPct(bufferedEnd, duration);
@@ -179,10 +180,11 @@ export function VideoControlBar({
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       onPointerMove={onInteract}
       onFocusCapture={onInteract}
       className={cn(
-        'absolute inset-x-2 bottom-2 z-20 flex flex-col gap-1 rounded-2xl border border-border/80 bg-popover/90 px-1.5 py-1.5 text-popover-foreground shadow-popover backdrop-blur-md motion-safe:transition-[opacity,transform] motion-safe:duration-[var(--ds-duration-base)] motion-safe:ease-[var(--ds-ease-standard)] @[400px]:px-2.5',
+        'absolute inset-x-0 bottom-0 z-20 flex flex-col gap-0.5 px-1 pt-7 pb-1 text-[var(--ds-player-fg)] [background-image:var(--ds-player-scrim)] motion-safe:transition-[opacity,transform] motion-safe:duration-[var(--ds-duration-base)] motion-safe:ease-[var(--ds-ease-standard)] @[400px]:px-2.5 @[400px]:pb-2.5',
         visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0',
       )}
     >
@@ -196,6 +198,7 @@ export function VideoControlBar({
         aria-valuenow={Math.round(displayTime)}
         aria-valuetext={`${currentTimeLabel} / ${durationLabel}`}
         data-video-scrubber="true"
+        data-scrubbing={isScrubbing ? 'true' : 'false'}
         onPointerDown={handleScrubberPointerDown}
         onPointerMove={handleScrubberPointerMove}
         onPointerUp={(e) => finishScrub(e, true)}
@@ -205,27 +208,27 @@ export function VideoControlBar({
         onKeyDown={handleScrubberKeyDown}
         className="group/scrubber relative flex h-5 w-full cursor-pointer touch-none items-center rounded-sm select-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
       >
-        <div className="relative h-1 w-full overflow-hidden rounded-full bg-border-strong/60 motion-safe:transition-[height] motion-safe:duration-[var(--ds-duration-fast)] group-hover/scrubber:h-1.5">
+        <div className="relative h-[3px] w-full overflow-hidden rounded-full bg-[var(--ds-player-track-bg)] motion-safe:transition-[height] motion-safe:duration-[var(--ds-duration-fast)] group-hover/scrubber:h-[5px] group-focus-visible/scrubber:h-[5px] group-data-[scrubbing=true]/scrubber:h-[5px]">
           <div
             data-video-buffered="true"
-            className="absolute inset-y-0 left-0 rounded-full bg-muted-foreground/40"
+            className="absolute inset-y-0 left-0 rounded-full bg-[var(--ds-player-buffer-bg)]"
             style={{ width: `${bufferedPct}%` }}
           />
           <div
             data-video-played="true"
-            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+            className="absolute inset-y-0 left-0 rounded-full bg-[var(--ds-player-accent)]"
             style={{ width: `${playedPct}%` }}
           />
         </div>
         <span
           aria-hidden="true"
           data-video-thumb="true"
-          className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-popover bg-primary shadow-popover motion-safe:transition-transform motion-safe:duration-[var(--ds-duration-fast)] group-hover/scrubber:scale-110"
+          className="pointer-events-none absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 scale-50 rounded-full bg-[var(--ds-player-fg)] opacity-0 ring-2 ring-[var(--ds-player-accent)] motion-safe:transition-[opacity,transform] motion-safe:duration-[var(--ds-duration-fast)] group-hover/scrubber:scale-100 group-hover/scrubber:opacity-100 group-focus-visible/scrubber:scale-100 group-focus-visible/scrubber:opacity-100 group-data-[scrubbing=true]/scrubber:scale-110 group-data-[scrubbing=true]/scrubber:opacity-100"
           style={{ left: `${playedPct}%` }}
         />
       </div>
 
-      <div className="flex min-w-0 items-center justify-between gap-1">
+      <div className="flex min-w-0 items-center justify-between gap-1 rounded-xl border border-[var(--ds-player-glass-border)] bg-[var(--ds-player-bar-bg)] px-0.5 py-0.5 shadow-[var(--ds-player-glass-shadow)] backdrop-blur-md @[400px]:px-1.5">
         <div className="flex min-w-0 items-center gap-0 @[400px]:gap-0.5">
           <Button
             type="button"
@@ -234,7 +237,7 @@ export function VideoControlBar({
             aria-label={isPlaying ? '暂停' : '播放'}
             data-video-control="play-toggle"
             onClick={onTogglePlay}
-            className="size-6.5 shrink-0 touch-manipulation rounded-lg text-popover-foreground hover:bg-accent @[400px]:size-7"
+            className="size-6 shrink-0 touch-manipulation rounded-lg text-[var(--ds-player-fg)] hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:size-7"
           >
             {isPlaying ? (
               <Pause className="size-3.5 fill-current" />
@@ -249,7 +252,7 @@ export function VideoControlBar({
             aria-label="快退 5 秒"
             data-video-control="seek-backward"
             onClick={() => onSeekBy(-5)}
-            className="h-6.5 shrink-0 touch-manipulation rounded-lg px-1 font-mono text-[10.5px] font-medium text-popover-foreground tabular-nums hover:bg-accent @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11px]"
+            className="h-6 shrink-0 touch-manipulation rounded-lg px-0.5 font-mono text-[9.5px] font-medium text-[var(--ds-player-fg-soft)] tabular-nums hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11px]"
           >
             -5s
           </Button>
@@ -260,20 +263,20 @@ export function VideoControlBar({
             aria-label="快进 5 秒"
             data-video-control="seek-forward"
             onClick={() => onSeekBy(5)}
-            className="h-6.5 shrink-0 touch-manipulation rounded-lg px-1 font-mono text-[10.5px] font-medium text-popover-foreground tabular-nums hover:bg-accent @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11px]"
+            className="h-6 shrink-0 touch-manipulation rounded-lg px-0.5 font-mono text-[9.5px] font-medium text-[var(--ds-player-fg-soft)] tabular-nums hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11px]"
           >
             +5s
           </Button>
           <span
             data-video-time="true"
-            className="ml-0.5 shrink-0 font-mono text-[10.5px] leading-none tabular-nums whitespace-nowrap @[400px]:text-[11px]"
+            className="ml-0.5 shrink-0 border-l border-[var(--ds-player-glass-border)] pl-1 font-mono text-[9.5px] leading-none tabular-nums whitespace-nowrap @[400px]:ml-1 @[400px]:pl-2 @[400px]:text-[11px]"
           >
-            <span className="text-popover-foreground">{currentTimeLabel}</span>
-            <span className="text-muted-foreground"> / {durationLabel}</span>
+            <span className="font-medium text-[var(--ds-player-fg)]">{currentTimeLabel}</span>
+            <span className="text-[var(--ds-player-fg-muted)]"> / {durationLabel}</span>
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0 @[400px]:gap-0.5">
+        <div className="flex shrink-0 items-center gap-0 @[400px]:gap-1">
           <Button
             type="button"
             variant="ghost"
@@ -282,7 +285,7 @@ export function VideoControlBar({
             aria-pressed={muted}
             data-video-control="mute"
             onClick={onToggleMute}
-            className="size-6.5 shrink-0 touch-manipulation rounded-lg text-popover-foreground hover:bg-accent @[400px]:size-7"
+            className="size-5.5 shrink-0 touch-manipulation rounded-lg text-[var(--ds-player-fg-soft)] hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:size-7"
           >
             {muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
           </Button>
@@ -295,7 +298,7 @@ export function VideoControlBar({
                 size="xs"
                 aria-label="倍速"
                 data-video-control="rate"
-                className="h-6.5 shrink-0 touch-manipulation rounded-lg px-1 font-mono text-[10.5px] font-medium text-popover-foreground tabular-nums hover:bg-accent @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11px]"
+                className="h-5.5 shrink-0 touch-manipulation rounded-full bg-[var(--ds-player-pill-bg)] px-1 font-mono text-[9.5px] font-medium text-[var(--ds-player-fg-soft)] tabular-nums hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:h-6 @[400px]:px-2 @[400px]:text-[11px]"
               >
                 {playbackRate}x
               </Button>
@@ -346,7 +349,7 @@ export function VideoControlBar({
                   size="xs"
                   aria-label="画质"
                   data-video-control="quality"
-                  className="h-6.5 shrink-0 touch-manipulation rounded-lg px-1 text-[11px] font-medium text-popover-foreground hover:bg-accent @[400px]:h-7 @[400px]:px-1.5 @[400px]:text-[11.5px]"
+                  className="ml-0.5 h-5.5 shrink-0 touch-manipulation rounded-full bg-[var(--ds-player-pill-bg)] px-1.5 text-[10px] font-medium text-[var(--ds-player-fg-soft)] hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:ml-0 @[400px]:h-6 @[400px]:px-2 @[400px]:text-[11px]"
                 >
                   {quality === 'preview' ? '流畅' : '原画'}
                 </Button>
@@ -398,7 +401,7 @@ export function VideoControlBar({
             aria-pressed={isFullscreen}
             data-video-control="fullscreen"
             onClick={onToggleFullscreen}
-            className="size-6.5 shrink-0 touch-manipulation rounded-lg text-popover-foreground hover:bg-accent @[400px]:size-7"
+            className="size-5.5 shrink-0 touch-manipulation rounded-lg text-[var(--ds-player-fg-soft)] hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)] @[400px]:size-7"
           >
             {isFullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
           </Button>

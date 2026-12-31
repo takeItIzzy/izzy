@@ -146,7 +146,12 @@ describe('MobileArtifactSlide image delivery UI', () => {
         onCreateAnnotation={vi.fn()}
       />,
     );
-    expect(preparingHtml).toContain('正在优化流畅版…');
-    expect(preparingHtml).toContain('播原画');
+    expect(preparingHtml).toContain('bg-card');
+    expect(preparingHtml).toContain('data-video-loading-overlay="true"');
+    expect(preparingHtml).toContain('data-loading-phase="preparing"');
+    expect(preparingHtml).toContain('data-video-control-bar="true"');
+    expect(preparingHtml).toContain('data-visible="true"');
+    expect(preparingHtml).not.toContain('正在优化流畅版…');
+    expect(preparingHtml).not.toContain('播原画');
   });
 });

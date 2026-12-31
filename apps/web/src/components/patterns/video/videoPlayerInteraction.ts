@@ -129,8 +129,24 @@ export function getVideoBufferedEnd(video: HTMLVideoElement): number {
   }
 }
 
+export interface VideoDimensions {
+  readonly width: number;
+  readonly height: number;
+}
+
 export function normalizePositiveNumber(value: number | undefined | null): number {
   return value !== undefined && value !== null && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function resolveVideoAspectRatio(
+  ...candidates: ReadonlyArray<VideoDimensions | null | undefined>
+): number {
+  for (const c of candidates) {
+    if (c && Number.isFinite(c.width) && Number.isFinite(c.height) && c.width > 0 && c.height > 0) {
+      return c.width / c.height;
+    }
+  }
+  return 16 / 9;
 }
 
 export function startVideoPlaybackFromGesture(

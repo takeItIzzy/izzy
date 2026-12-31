@@ -117,7 +117,7 @@ describe('Mobile artifact screens immutable versioned URLs', () => {
     expect(listNoPosterHtml).not.toContain('<video');
     expect(listNoPosterHtml).not.toContain('/poster?w=480');
     expect(listNoPosterHtml).toContain('data-poster-state="placeholder"');
-    expect(listNoPosterHtml).toContain('bg-media-scrim');
+    expect(listNoPosterHtml).toContain('bg-[var(--ds-player-thumb-bg)]');
 
     useWorkbenchStore.setState({
       mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },

@@ -58,9 +58,10 @@ export function useVideoSurfaceGestures(opts: {
   const singleTapTimerRef = useRef<number | null>(null);
 
   const computedControlsVisible =
-    status === 'idle' || status === 'preparing'
+    status === 'idle'
       ? false
-      : status === 'paused' ||
+      : status === 'preparing' ||
+        status === 'paused' ||
         status === 'loading' ||
         status === 'error' ||
         controlsPinned ||

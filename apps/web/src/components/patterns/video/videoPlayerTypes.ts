@@ -7,6 +7,7 @@ import type {
 } from 'react';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
 import { formatFileSize } from '@/lib/attachments';
+import type { VideoDimensions } from './videoPlayerInteraction';
 
 export type VideoPlayerStatus = 'idle' | 'preparing' | 'loading' | 'playing' | 'paused' | 'error';
 
@@ -105,6 +106,7 @@ export interface VideoPlayerController {
   readonly isFullscreen: boolean;
   readonly controlsVisible: boolean;
   readonly seekFeedback: VideoSeekFeedback | null;
+  readonly intrinsicDimensions: VideoDimensions | null;
   readonly play: () => void;
   readonly pause: () => void;
   readonly togglePlay: () => void;
@@ -113,7 +115,6 @@ export interface VideoPlayerController {
   readonly toggleMute: () => void;
   readonly setPlaybackRate: (rate: VideoPlaybackRate) => void;
   readonly setQuality: (quality: VideoQuality) => void;
-  readonly playOriginalNow: () => void;
   readonly toggleFullscreen: () => void;
   readonly revealControls: () => void;
   readonly setControlsPinned: (pinned: boolean) => void;

@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Loader2, Play, RotateCcw, RotateCw, VideoOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useVideoPlayerController } from './useVideoPlayerController';
 import { VideoControlBar } from './VideoControlBar';
+import { resolveVideoAspectRatio } from './videoPlayerInteraction';
 import { formatIdleMetaBadge, type MediaVideoPlayerProps } from './videoPlayerTypes';
 
+const GLASS_SURFACE =
+  'border border-[var(--ds-player-glass-border)] bg-[var(--ds-player-glass-bg)] text-[var(--ds-player-fg)] shadow-[var(--ds-player-glass-shadow)] backdrop-blur-md';
+
 /**
- * Custom L2 video player with zero native `controls`, poster idle state,
- * remote transcode waiting escape hatch (`播原画`), double-tap feedback overlay,
- * and frosted floating `VideoControlBar`.
+ * Custom L2 video player with zero native `controls`, theme-aligned aspect-fitted stage,
+ * unified dark frosted glass HUD, lightweight spinner for `preparing`/`loading`,
+ * and quality switching unified in `VideoControlBar`.
  */
 export function MediaVideoPlayer({
   src,
@@ -48,32 +52,55 @@ export function MediaVideoPlayer({
   });
 
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
+  const [posterDims, setPosterDims] = useState<{
+    url: string;
+    width: number;
+    height: number;
+  } | null>(null);
   const posterFailed =
     uiStateOverride?.posterFailed ?? Boolean(posterUrl && failedPosterUrl === posterUrl);
   const showPosterImg = Boolean(posterUrl && !posterFailed);
+  const showPosterLayer =
+    controller.status === 'idle' || (controller.status === 'preparing' && showPosterImg);
+  const aspectRatio = resolveVideoAspectRatio(
+    controller.intrinsicDimensions,
+    posterDims?.url === posterUrl ? posterDims : null,
+  );
   const metaBadge = formatIdleMetaBadge(
     controller.duration > 0 ? controller.duration : durationSec,
     controller.originalSizeBytes,
   );
-  const showControlBar = controller.status !== 'idle' && controller.status !== 'preparing';
+  const showControlBar = controller.status !== 'idle';
+  const showSpinner = controller.status === 'preparing' || controller.status === 'loading';
 
-  return (
+  const containerStyle: CSSProperties | undefined = controller.isFullscreen
+    ? undefined
+    : fillHeight
+      ? ({
+          '--video-aspect': String(aspectRatio),
+          width: 'min(100cqw, max(min(100cqw, 320px), calc(100cqh * var(--video-aspect))))',
+          height: 'min(100cqh, calc(100cqw / var(--video-aspect)))',
+        } as CSSProperties)
+      : { aspectRatio: String(aspectRatio) };
+
+  const playerNode = (
     <div
       ref={controller.setContainerNode}
       tabIndex={0}
       data-media-video-player="true"
       data-player-status={controller.status}
       data-player-quality={controller.quality}
+      style={containerStyle}
       onPointerMove={controller.revealControls}
       onPointerDown={controller.handleSurfacePointerDown}
       onFocusCapture={controller.revealControls}
       onKeyDown={controller.handleKeyDown}
       onClick={controller.handleSurfaceClick}
       className={cn(
-        '@container group/player relative flex touch-manipulation items-center justify-center overflow-hidden bg-media-scrim outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
+        '@container group/player relative flex touch-manipulation items-center justify-center overflow-hidden bg-[var(--ds-player-stage-bg)] outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring fullscreen:!h-full fullscreen:!w-full fullscreen:!max-h-none fullscreen:!max-w-none fullscreen:rounded-none fullscreen:border-0 fullscreen:bg-[var(--ds-player-fullscreen-bg)] fullscreen:shadow-none',
         fillHeight
-          ? 'h-full max-h-full w-full max-w-full min-h-0 min-w-0 rounded-lg'
-          : cn('aspect-video w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
+          ? 'min-h-0 min-w-0 max-h-full max-w-full rounded-xl border border-border shadow-card'
+          : cn('w-full max-w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
         className,
       )}
     >
@@ -105,10 +132,10 @@ export function MediaVideoPlayer({
         )}
       />
 
-      {controller.status === 'idle' ? (
+      {showPosterLayer ? (
         <div
-          data-video-idle-overlay="true"
-          className="absolute inset-0 z-10 flex items-center justify-center bg-media-scrim"
+          data-video-idle-overlay={controller.status === 'idle' ? 'true' : undefined}
+          className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--ds-player-stage-bg)]"
         >
           {showPosterImg && posterUrl ? (
             <img
@@ -117,70 +144,65 @@ export function MediaVideoPlayer({
               loading="lazy"
               decoding="async"
               draggable={false}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                  setPosterDims({
+                    url: posterUrl,
+                    width: img.naturalWidth,
+                    height: img.naturalHeight,
+                  });
+                }
+              }}
               onError={() => setFailedPosterUrl(posterUrl)}
               className="pointer-events-none block h-full w-full object-contain select-none"
             />
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-circle"
-            aria-label="播放"
-            data-video-idle-play="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              controller.play();
-            }}
-            className="absolute size-12 touch-manipulation rounded-full border border-border-strong/60 bg-popover/90 text-popover-foreground shadow-popover backdrop-blur-md hover:bg-popover"
-          >
-            <Play className="ml-0.5 size-5 fill-current" />
-          </Button>
-          {metaBadge ? (
-            <span
-              data-video-meta-badge="true"
-              className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-full border border-border/80 bg-popover/90 px-2 py-0.5 font-mono text-[11px] font-medium text-popover-foreground shadow-popover backdrop-blur-md tabular-nums"
-            >
-              {metaBadge}
-            </span>
+          {controller.status === 'idle' ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-circle"
+                aria-label="播放"
+                data-video-idle-play="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  controller.play();
+                }}
+                className={cn(
+                  'absolute size-12 touch-manipulation rounded-full transition-transform hover:scale-105 hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)]',
+                  GLASS_SURFACE,
+                )}
+              >
+                <Play className="ml-0.5 size-5 fill-current" />
+              </Button>
+              {metaBadge ? (
+                <span
+                  data-video-meta-badge="true"
+                  className={cn(
+                    'pointer-events-none absolute right-2.5 bottom-2.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums',
+                    GLASS_SURFACE,
+                  )}
+                >
+                  {metaBadge}
+                </span>
+              ) : null}
+            </>
           ) : null}
         </div>
       ) : null}
 
-      {controller.status === 'preparing' ? (
-        <div
-          data-video-preparing-overlay="true"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute inset-0 z-20 flex items-center justify-center bg-media-scrim/75 p-3 backdrop-blur-xs"
-        >
-          <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-border bg-popover/95 px-3.5 py-2.5 text-popover-foreground shadow-popover backdrop-blur-md">
-            <div className="flex items-center gap-2 text-[12.5px] font-medium">
-              <Loader2 className="size-4 shrink-0 text-primary motion-safe:animate-spin" />
-              <span>正在优化流畅版…</span>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-video-play-original="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                controller.playOriginalNow();
-              }}
-              className="h-7 shrink-0 touch-manipulation rounded-full px-2.5 text-[11.5px] font-medium text-foreground"
-            >
-              播原画
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {controller.status === 'loading' ? (
+      {showSpinner ? (
         <div
           data-video-loading-overlay="true"
-          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+          data-loading-phase={controller.status}
+          className="pointer-events-none absolute inset-0 z-15 flex items-center justify-center"
         >
-          <span className="flex size-10 items-center justify-center rounded-full border border-border/80 bg-popover/90 text-popover-foreground shadow-popover backdrop-blur-md">
-            <Loader2 className="size-4 text-primary motion-safe:animate-spin" />
+          <span
+            className={cn('flex size-10 items-center justify-center rounded-full', GLASS_SURFACE)}
+          >
+            <Loader2 className="size-4 text-[var(--ds-player-accent)] motion-safe:animate-spin" />
           </span>
         </div>
       ) : null}
@@ -189,16 +211,21 @@ export function MediaVideoPlayer({
         <div
           data-video-error-overlay="true"
           onClick={(e) => e.stopPropagation()}
-          className="absolute inset-0 z-15 flex items-center justify-center bg-media-scrim/75 p-3 backdrop-blur-xs"
+          className="absolute inset-0 z-15 flex items-center justify-center bg-[var(--ds-player-stage-bg)]/60 p-3 backdrop-blur-xs"
         >
-          <div className="flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-popover/95 px-3.5 py-2.5 text-popover-foreground shadow-popover backdrop-blur-md">
+          <div
+            className={cn(
+              'flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl px-3.5 py-2',
+              GLASS_SURFACE,
+            )}
+          >
             <VideoOff className="size-4 shrink-0 text-destructive" />
             {title ? (
               <span className="max-w-[14rem] truncate text-[12px] font-medium">{title}</span>
             ) : null}
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon-xs"
               aria-label="重试"
               data-video-retry="true"
@@ -206,25 +233,10 @@ export function MediaVideoPlayer({
                 e.stopPropagation();
                 controller.play();
               }}
-              className="size-7 shrink-0 touch-manipulation rounded-full"
+              className="size-7 shrink-0 touch-manipulation rounded-full border border-[var(--ds-player-glass-border)] bg-[var(--ds-player-pill-bg)] text-[var(--ds-player-fg)] hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)]"
             >
               <RotateCw className="size-3.5" />
             </Button>
-            {controller.quality === 'preview' && controller.canSwitchQuality ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                data-video-play-original="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  controller.playOriginalNow();
-                }}
-                className="h-7 shrink-0 touch-manipulation rounded-full px-2.5 text-[11.5px] font-medium"
-              >
-                播原画
-              </Button>
-            ) : null}
           </div>
         </div>
       ) : null}
@@ -234,14 +246,15 @@ export function MediaVideoPlayer({
           key={controller.seekFeedback.nonce}
           data-video-seek-feedback={controller.seekFeedback.direction}
           className={cn(
-            'pointer-events-none absolute top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 rounded-full border border-border/80 bg-popover/90 px-3 py-1.5 font-mono text-[12px] font-semibold text-popover-foreground shadow-popover backdrop-blur-md tabular-nums',
+            'pointer-events-none absolute top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 rounded-full px-3 py-1.5 font-mono text-[12px] font-semibold tabular-nums',
+            GLASS_SURFACE,
             controller.seekFeedback.direction === 'backward' ? 'left-[14%]' : 'right-[14%]',
           )}
         >
           {controller.seekFeedback.direction === 'backward' ? (
-            <RotateCcw className="size-3.5 text-primary" />
+            <RotateCcw className="size-3.5 text-[var(--ds-player-accent)]" />
           ) : (
-            <RotateCw className="size-3.5 text-primary" />
+            <RotateCw className="size-3.5 text-[var(--ds-player-accent)]" />
           )}
           <span>{controller.seekFeedback.label}</span>
         </div>
@@ -275,6 +288,19 @@ export function MediaVideoPlayer({
           onMenuOpenChange={controller.setControlsPinned}
         />
       ) : null}
+    </div>
+  );
+
+  if (!fillHeight) {
+    return playerNode;
+  }
+
+  return (
+    <div
+      data-video-stage="true"
+      className="flex h-full w-full min-h-0 min-w-0 items-center justify-center [container-type:size]"
+    >
+      {playerNode}
     </div>
   );
 }

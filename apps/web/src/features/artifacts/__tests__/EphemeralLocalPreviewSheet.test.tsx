@@ -116,11 +116,11 @@ describe('EphemeralLocalPreviewSheet', () => {
       </TooltipProvider>,
     );
     expect(videoHtml).toContain('flex min-h-0 flex-1 items-center justify-center overflow-clip');
+    expect(videoHtml).toContain('data-video-stage="true"');
     expect(videoHtml).toContain('max-h-full');
     expect(videoHtml).toContain('max-w-full');
     expect(videoHtml).not.toContain('max-h-[520px]');
-    expect(videoHtml).not.toContain('rounded-xl border border-border');
-    expect(videoHtml).not.toContain('shadow-card');
+    expect(videoHtml).toContain('rounded-xl border border-border shadow-card');
     expect(videoHtml).toContain('data-player-quality="preview"');
     expect(videoHtml).toContain('preload="none"');
     expect(videoHtml).not.toContain('autoPlay');

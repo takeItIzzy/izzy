@@ -213,7 +213,7 @@ export function MobileArtifactSlide({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-media-scrim shadow-card">
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-card">
       <MediaVideoPlayer
         src={rawUrl}
         title={artifact.title}
@@ -228,7 +228,6 @@ export function MobileArtifactSlide({
         fillHeight
         fetchMediaMeta={fetchMediaMeta}
         uiStateOverride={videoUiStateOverride}
-        className="rounded-none"
       />
     </div>
   );

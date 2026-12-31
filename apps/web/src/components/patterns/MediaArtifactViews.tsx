@@ -195,7 +195,7 @@ export function VideoArtifactView({
       className={cn(
         fillHeight
           ? 'flex min-h-0 flex-1 items-center justify-center overflow-clip bg-background p-4'
-          : 'overflow-hidden bg-media-scrim',
+          : 'overflow-hidden bg-[var(--ds-player-stage-bg)]',
         framed && 'rounded-xl border border-border',
       )}
     >
@@ -214,7 +214,6 @@ export function VideoArtifactView({
         fillHeight={fillHeight}
         fetchMediaMeta={fetchMediaMeta}
         uiStateOverride={uiStateOverride}
-        className={fillHeight ? 'rounded-lg' : undefined}
       />
     </div>
   );

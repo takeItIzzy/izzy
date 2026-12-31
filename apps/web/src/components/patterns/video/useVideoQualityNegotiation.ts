@@ -6,6 +6,7 @@ import {
   runGestureVideoPlay,
   unlockVideoElementForGesture,
   type PendingPlaybackIntent,
+  type VideoDimensions,
 } from './videoPlayerInteraction';
 import type {
   VideoPlaybackRate,
@@ -129,6 +130,10 @@ export function useVideoQualityNegotiation({
   const effectiveOriginalSizeBytes =
     uiStateOverride?.originalSizeBytes ?? currentMeta?.sizeBytes ?? sizeBytes ?? null;
   const metaDurationSec = normalizePositiveNumber(currentMeta?.durationSec);
+  const metaDimensions: VideoDimensions | null =
+    currentMeta?.width && currentMeta.width > 0 && currentMeta.height && currentMeta.height > 0
+      ? { width: currentMeta.width, height: currentMeta.height }
+      : null;
   const targetStreamUrl = quality === 'preview' && previewStreamUrl ? previewStreamUrl : src;
 
   const abortNegotiation = useCallback(() => {
@@ -200,8 +205,60 @@ export function useVideoQualityNegotiation({
     [commitQualityIntent, currentMeta, notifyStatus, previewStreamUrl, src, wakeControls],
   );
 
+  const switchToOriginalFromGesture = useCallback(() => {
+    negotiateAbortRef.current?.abort();
+    negotiateAbortRef.current = null;
+    const saved = preparingResumeRef.current;
+    preparingResumeRef.current = null;
+    const fallbackResumeTime =
+      statusRef.current === 'error' &&
+      videoRef.current &&
+      Number.isFinite(videoRef.current.currentTime) &&
+      videoRef.current.currentTime > 0.5
+        ? videoRef.current.currentTime
+        : null;
+    const resumeTime = saved?.resumeTime ?? fallbackResumeTime;
+    const shouldPlay = saved?.shouldPlay ?? true;
+    if (resumeTime === null && shouldPlay) {
+      runGestureVideoPlay({
+        getVideo: () => videoRef.current,
+        targetSrc: src,
+        playbackRate: playbackRateRef.current,
+        muted: mutedRef.current,
+        isErrorStatus: statusRef.current === 'error',
+        commitSync: (alreadyStarted) =>
+          flushSync(() => commitQualityIntent('original', src, null, true, { alreadyStarted })),
+        onPlayBlocked: () => notifyStatus('paused'),
+        onFallbackIntent: (intent) => {
+          pendingIntentRef.current = intent;
+        },
+      });
+      return;
+    }
+    const hadSameSrc = videoRef.current?.getAttribute('src') === src;
+    flushSync(() => {
+      commitQualityIntent('original', src, resumeTime, shouldPlay);
+    });
+    if (hadSameSrc) {
+      unlockVideoElementForGesture(videoRef.current);
+    }
+  }, [
+    commitQualityIntent,
+    mutedRef,
+    notifyStatus,
+    pendingIntentRef,
+    playbackRateRef,
+    src,
+    statusRef,
+    videoRef,
+  ]);
+
   const setQuality = useCallback(
     (nextQuality: VideoQuality) => {
+      if (nextQuality === 'original' && (status === 'preparing' || status === 'error')) {
+        switchToOriginalFromGesture();
+        return;
+      }
       if (nextQuality === quality && status !== 'error') {
         revealControls();
         return;
@@ -248,50 +305,10 @@ export function useVideoQualityNegotiation({
       src,
       startPreviewNegotiation,
       status,
+      switchToOriginalFromGesture,
       videoRef,
     ],
   );
-
-  const playOriginalNow = useCallback(() => {
-    negotiateAbortRef.current?.abort();
-    negotiateAbortRef.current = null;
-    const saved = preparingResumeRef.current;
-    preparingResumeRef.current = null;
-    const resumeTime = saved?.resumeTime ?? null;
-    const shouldPlay = saved?.shouldPlay ?? true;
-    if (resumeTime === null && shouldPlay) {
-      runGestureVideoPlay({
-        getVideo: () => videoRef.current,
-        targetSrc: src,
-        playbackRate: playbackRateRef.current,
-        muted: mutedRef.current,
-        isErrorStatus: statusRef.current === 'error',
-        commitSync: (alreadyStarted) =>
-          flushSync(() => commitQualityIntent('original', src, null, true, { alreadyStarted })),
-        onPlayBlocked: () => notifyStatus('paused'),
-        onFallbackIntent: (intent) => {
-          pendingIntentRef.current = intent;
-        },
-      });
-      return;
-    }
-    const hadSameSrc = videoRef.current?.getAttribute('src') === src;
-    flushSync(() => {
-      commitQualityIntent('original', src, resumeTime, shouldPlay);
-    });
-    if (hadSameSrc) {
-      unlockVideoElementForGesture(videoRef.current);
-    }
-  }, [
-    commitQualityIntent,
-    mutedRef,
-    notifyStatus,
-    pendingIntentRef,
-    playbackRateRef,
-    src,
-    statusRef,
-    videoRef,
-  ]);
 
   return {
     currentMeta,
@@ -300,11 +317,11 @@ export function useVideoQualityNegotiation({
     previewSizeBytes: effectivePreviewSizeBytes,
     originalSizeBytes: effectiveOriginalSizeBytes,
     metaDurationSec,
+    metaDimensions,
     targetStreamUrl,
     abortNegotiation,
     commitQualityIntent,
     startPreviewNegotiation,
     setQuality,
-    playOriginalNow,
   };
 }

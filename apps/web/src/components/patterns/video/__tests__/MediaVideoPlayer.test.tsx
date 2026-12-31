@@ -58,14 +58,14 @@ describe('MediaVideoPlayer states', () => {
     expect(html).toContain('data-video-idle-play="true"');
     expect(html).toContain('01:24 · 12.4 MB');
     expect(html).not.toContain('data-video-control-bar="true"');
-    expect(html).not.toContain('shadow-card');
+    expect(html).toContain('shadow-card');
   });
 
-  it('falls back to bg-media-scrim without poster img when poster is missing or failed', () => {
+  it('falls back to theme player stage background without poster img when poster is missing or failed', () => {
     const missingHtml = renderToStaticMarkup(
       <MediaVideoPlayer src="/api/artifacts/v1/raw" isRemote />,
     );
-    expect(missingHtml).toContain('bg-media-scrim');
+    expect(missingHtml).toContain('bg-[var(--ds-player-stage-bg)]');
     expect(missingHtml).not.toContain('<img ');
 
     const failedHtml = renderToStaticMarkup(
@@ -80,22 +80,42 @@ describe('MediaVideoPlayer states', () => {
     expect(failedHtml).toContain('data-video-idle-play="true"');
   });
 
-  it('renders preparing state with locked copy and omits video src remotely', () => {
+  it('renders preparing state with lightweight spinner, poster, visible control bar, and no modal card', () => {
     const html = renderToStaticMarkup(
       <MediaVideoPlayer
         src="/api/artifacts/v1/raw"
+        posterUrl="/api/artifacts/v1/poster?w=480&fmt=webp"
         previewStreamUrl="/api/artifacts/v1/raw?quality=preview"
         isRemote
         uiStateOverride={{ status: 'preparing' }}
       />,
     );
 
-    expect(html).toContain('data-video-preparing-overlay="true"');
-    expect(html).toContain('正在优化流畅版…');
-    expect(html).toContain('播原画');
-    expect(html).toContain('data-video-play-original="true"');
+    expect(html).toContain('data-video-loading-overlay="true"');
+    expect(html).toContain('data-loading-phase="preparing"');
+    expect(html).toContain('src="/api/artifacts/v1/poster?w=480&amp;fmt=webp"');
+    expect(html).toContain('data-video-control-bar="true"');
+    expect(html).toContain('data-visible="true"');
+    expect(html).toContain('data-video-control="quality"');
+    expect(html).not.toContain('data-video-preparing-overlay');
+    expect(html).not.toContain('正在优化流畅版…');
+    expect(html).not.toContain('播原画');
+    expect(html).not.toContain('data-video-play-original');
     expect(html).toMatch(/<video\b(?![^>]*\bsrc=)/);
     expect(html).not.toContain('shadow-card');
+  });
+
+  it('renders fillHeight aspect-fitted stage container with card frame classes', () => {
+    const html = renderToStaticMarkup(
+      <MediaVideoPlayer
+        src="/api/artifacts/v1/raw"
+        fillHeight
+        uiStateOverride={{ status: 'idle' }}
+      />,
+    );
+    expect(html).toContain('data-video-stage="true"');
+    expect(html).toContain('bg-[var(--ds-player-stage-bg)]');
+    expect(html).toContain('rounded-xl border border-border shadow-card');
   });
 
   it('renders loading state with spinner, poster attribute, and control bar', () => {
@@ -152,7 +172,7 @@ describe('MediaVideoPlayer states', () => {
     expect(withQualityHtml).toContain('aria-label="全屏"');
     expect(withQualityHtml).not.toContain('<input');
     expect(withQualityHtml).not.toContain('controls=""');
-    expect(withQualityHtml).not.toContain('shadow-card');
+    expect(withQualityHtml).toContain('shadow-card');
 
     const withoutQualityHtml = renderToStaticMarkup(
       <MediaVideoPlayer
@@ -194,7 +214,8 @@ describe('MediaVideoPlayer states', () => {
     expect(errorHtml).toContain('data-video-error-overlay="true"');
     expect(errorHtml).toContain('broken.mp4');
     expect(errorHtml).toContain('data-video-retry="true"');
-    expect(errorHtml).toContain('data-video-play-original="true"');
-    expect(errorHtml).toContain('播原画');
+    expect(errorHtml).toContain('data-video-control-bar="true"');
+    expect(errorHtml).not.toContain('data-video-play-original');
+    expect(errorHtml).not.toContain('播原画');
   });
 });

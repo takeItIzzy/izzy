@@ -12,7 +12,7 @@ export interface VideoPosterThumbnailProps {
 
 /**
  * Static video poster surface for lists and canvas cards with zero `<video>` network traffic.
- * Smoothly falls back to a dark media scrim with a centered play icon when poster is absent or fails.
+ * Smoothly falls back to a theme-adaptive placeholder with a frosted play icon when poster is absent or fails.
  */
 export function VideoPosterThumbnail({
   posterUrl,
@@ -44,7 +44,7 @@ export function VideoPosterThumbnail({
       data-video-poster-thumbnail="true"
       data-poster-state={shouldRenderImg ? (isLoaded ? 'loaded' : 'loading') : 'placeholder'}
       className={cn(
-        'relative flex h-full w-full items-center justify-center overflow-hidden bg-media-scrim',
+        'relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--ds-player-thumb-bg)]',
         className,
       )}
     >
@@ -70,7 +70,7 @@ export function VideoPosterThumbnail({
       >
         <span
           className={cn(
-            'flex items-center justify-center rounded-full border border-border-strong/50 bg-popover/90 text-popover-foreground shadow-card backdrop-blur-sm',
+            'flex items-center justify-center rounded-full border border-[var(--ds-player-glass-border)] bg-[var(--ds-player-glass-bg)] text-[var(--ds-player-fg)] shadow-[var(--ds-player-glass-shadow)] backdrop-blur-md',
             playButtonSize === 'sm' ? 'size-8' : 'size-10',
           )}
         >
