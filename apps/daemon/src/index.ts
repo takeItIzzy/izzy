@@ -11,6 +11,10 @@ import {
   createShareUpgradeGuard,
 } from './shares/shareHostDispatcher';
 
+// Disable Electron's virtual .asar fs interception when running under ELECTRON_RUN_AS_NODE
+// so worktree trash cleanup and workspace fs operations treat .asar files as regular files.
+(process as NodeJS.Process & { noAsar?: boolean }).noAsar = true;
+
 function detectDefaultWebDistDir(): string | undefined {
   const candidates = [
     path.resolve(import.meta.dirname, '../web'),

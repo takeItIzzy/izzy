@@ -302,6 +302,29 @@ describe('Worktree lifecycle, 15-cap LRU, dirty checks, and archive/restore', ()
     await expect(fs.stat(orphanDir)).rejects.toThrow();
   });
 
+  it('sweeps orphaned .trash directories containing nested .asar files', async () => {
+    const { container } = await setupEnv();
+    const orphanDir = path.join(container.config.worktreesDir, '.trash', 'ws_orphan-asar-123');
+    const asarDir = path.join(
+      orphanDir,
+      'node_modules',
+      '.pnpm',
+      'electron@45.8.3',
+      'node_modules',
+      'electron',
+      'dist',
+      'Electron.app',
+      'Contents',
+      'Resources',
+    );
+    await fs.mkdir(asarDir, { recursive: true });
+    await fs.writeFile(path.join(asarDir, 'default_app.asar'), 'asar-placeholder', 'utf8');
+
+    await container.worktreeService.sweepTrash();
+
+    await expect(fs.stat(orphanDir)).rejects.toThrow();
+  });
+
   it('counts unreferenced commits accurately via direct-ref fast path and rev-list fallback', async () => {
     const { container, repoDir } = await setupEnv();
     const dir = await container.directoryService.addDirectory(repoDir);

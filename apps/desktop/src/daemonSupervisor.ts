@@ -8,6 +8,22 @@ export interface DaemonStartOptions {
   readonly extraEnv?: Readonly<Record<string, string>>;
 }
 
+export function buildDaemonSpawnEnv(opts: {
+  readonly baseEnv: NodeJS.ProcessEnv;
+  readonly extraEnv?: Readonly<Record<string, string>>;
+  readonly nodeExec: string;
+  readonly execPath?: string;
+  readonly token: string;
+}): NodeJS.ProcessEnv {
+  const useElectronRuntime = opts.nodeExec === (opts.execPath ?? process.execPath);
+  return {
+    ...opts.baseEnv,
+    ...(opts.extraEnv ?? {}),
+    ...(useElectronRuntime ? { ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ASAR: '1' } : {}),
+    IZZY_DAEMON_TOKEN: opts.token,
+  };
+}
+
 export class DaemonSupervisor {
   private readonly token = crypto.randomBytes(32).toString('hex');
   private child: ChildProcess | null = null;
@@ -29,12 +45,12 @@ export class DaemonSupervisor {
 
     const child = spawn(nodeExec, [opts.daemonEntryPath], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...baseEnv,
-        ...(opts.extraEnv ?? {}),
-        ...(nodeExec === process.execPath ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-        IZZY_DAEMON_TOKEN: this.token,
-      },
+      env: buildDaemonSpawnEnv({
+        baseEnv,
+        extraEnv: opts.extraEnv,
+        nodeExec,
+        token: this.token,
+      }),
     });
     this.child = child;
 
