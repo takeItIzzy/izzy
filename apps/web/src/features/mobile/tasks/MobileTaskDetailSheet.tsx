@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   TASK_STATUS_ORDER,
   type ArtifactMeta,
@@ -6,6 +6,7 @@ import {
   type TaskStatus,
 } from '@izzy/shared';
 import { Archive, ArchiveRestore, ChevronRight, Pencil, Trash2 } from 'lucide-react';
+import { openExternalUrl } from '@/api/desktopBridge';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { DatePickerButton } from '@/components/patterns/DatePickerButton';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
@@ -24,6 +25,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
+import { isLoopbackHttpUrl } from '@/features/browser/remotePreviewResolver';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import {
   getTaskPriorityLabel,
   getTaskStatusLabel,
@@ -50,6 +53,7 @@ export function MobileTaskDetailSheet({
   onOpenSession,
   onOpenArtifact,
 }: MobileTaskDetailSheetProps) {
+  const nav = useWorkbenchNavigation();
   const theme = useWorkbenchStore((s) => s.theme);
   const task = useWorkbenchStore((s) => (taskId ? s.tasksById[taskId] : undefined));
   const artifactsById = useWorkbenchStore((s) => s.artifactsById);
@@ -119,6 +123,15 @@ export function MobileTaskDetailSheet({
     }
     setEditingDesc(false);
   };
+
+  const primaryWorkspaceId = task?.workspaceIds[0];
+  const handleOpenUrl = useCallback(
+    (url: string) => {
+      if (isLoopbackHttpUrl(url)) onClose();
+      nav.openUrl(url, primaryWorkspaceId ? { workspaceId: primaryWorkspaceId } : undefined);
+    },
+    [nav, onClose, primaryWorkspaceId],
+  );
 
   return (
     <>
@@ -281,7 +294,12 @@ export function MobileTaskDetailSheet({
                 />
               ) : task.description.trim() ? (
                 <div className="rounded-2xl border border-border/80 bg-card p-3.5 shadow-card">
-                  <MarkdownProse content={task.description} theme={theme} />
+                  <MarkdownProse
+                    content={task.description}
+                    theme={theme}
+                    onOpenUrl={handleOpenUrl}
+                    onOpenExternalUrl={openExternalUrl}
+                  />
                 </div>
               ) : (
                 <Button

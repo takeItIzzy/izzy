@@ -28,6 +28,7 @@ import { useMobileRouter } from './navigation/useMobileRouter';
 import { MobilePairingGate } from './pairing/MobilePairingGate';
 import { MobileHeroOrbStage, type HeroOrbMode } from '@/components/patterns/HeroAuraOrb';
 import { MobileBottomTabBar } from './shared/MobileBottomTabBar';
+import { MobileTaskDetailSheet } from './tasks/MobileTaskDetailSheet';
 import { MobileTasksScreen } from './tasks/MobileTasksScreen';
 import { MobileWorkflowRunScreen } from './workflows/MobileWorkflowRunScreen';
 import { MobileWorkflowsScreen } from './workflows/MobileWorkflowsScreen';
@@ -60,7 +61,8 @@ export function MobileApp() {
 
   const router = useMobileRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [externalTaskId, setExternalTaskId] = useState<string | null>(null);
+  const [inspectedTaskId, setInspectedTaskId] = useState<string | null>(null);
+  const [syncTaskId, setSyncTaskId] = useState<string | null>(null);
   const [prevDaemonStatus, setPrevDaemonStatus] = useState(daemonStatus);
   const [pairingOrbMode, setPairingOrbMode] = useState<HeroOrbMode>('loading');
   const [justPaired, setJustPaired] = useState(false);
@@ -94,8 +96,13 @@ export function MobileApp() {
     }
   }, [theme]);
 
-  const handleOpenTaskFromDeepLink = useCallback((taskId: string) => setExternalTaskId(taskId), []);
-  const handleExternalTaskConsumed = useCallback(() => setExternalTaskId(null), []);
+  const handleOpenTask = useCallback((taskId: string) => setInspectedTaskId(taskId), []);
+  const handleCloseTaskDetail = useCallback(() => setInspectedTaskId(null), []);
+  const handleOpenTaskFromDeepLink = useCallback((taskId: string) => {
+    setSyncTaskId(taskId);
+    if (useWorkbenchStore.getState().tasksById[taskId]) setInspectedTaskId(taskId);
+  }, []);
+  const handleSyncTaskConsumed = useCallback(() => setSyncTaskId(null), []);
 
   useMobileDeepLink({
     daemonStatus,
@@ -352,11 +359,8 @@ export function MobileApp() {
         >
           <RenderActiveProvider active={router.route.tab === 'tasks'}>
             <MobileTasksScreen
-              onOpenWorkspace={(wsId) => handleOpenWorkspace(wsId)}
-              onOpenSession={(wsId, sesId) => handleOpenWorkspace(wsId, sesId)}
-              onOpenArtifact={handleOpenArtifactPreview}
-              externalTaskId={externalTaskId}
-              onExternalTaskConsumed={handleExternalTaskConsumed}
+              syncTaskId={syncTaskId}
+              onSyncTaskConsumed={handleSyncTaskConsumed}
             />
           </RenderActiveProvider>
         </div>
@@ -387,6 +391,7 @@ export function MobileApp() {
       onOpenWorkflowRun={handleOpenWorkflowRun}
       onOpenButler={handleOpenButler}
       onOpenBrowser={handleOpenBrowser}
+      onOpenTask={handleOpenTask}
     >
       <MobileShell
         desktopFrame={false}
@@ -412,6 +417,13 @@ export function MobileApp() {
               <DirtyArchiveDialog />
               <DirtyLruDialog />
               <MobileSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+              <MobileTaskDetailSheet
+                taskId={inspectedTaskId}
+                onClose={handleCloseTaskDetail}
+                onOpenWorkspace={handleOpenWorkspace}
+                onOpenSession={handleOpenWorkspace}
+                onOpenArtifact={handleOpenArtifactPreview}
+              />
               <MediaLightbox item={lightboxArtifact} onClose={() => setLightboxArtifact(null)} />
             </>
           ) : undefined

@@ -1,6 +1,14 @@
+import type { ComponentProps } from 'react';
 import type { ArtifactMeta, BootstrapResponse, Task, Workspace } from '@izzy/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const captured = vi.hoisted(() => ({
+  markdownProps: undefined as
+    | { onOpenUrl?: (url: string) => void; onOpenExternalUrl?: (url: string) => void }
+    | undefined,
+  externalUrls: [] as string[],
+}));
 
 vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
@@ -14,6 +22,29 @@ vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   return { ...actual, useWorkbenchStore: mockUseWorkbenchStore };
 });
 
+vi.mock('@/api/desktopBridge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/desktopBridge')>();
+  return {
+    ...actual,
+    openExternalUrl: (url: string) => captured.externalUrls.push(url),
+  };
+});
+
+vi.mock('@/components/patterns/MarkdownProse', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/patterns/MarkdownProse')>();
+  return {
+    ...actual,
+    MarkdownProse: (props: ComponentProps<typeof actual.MarkdownProse>) => {
+      captured.markdownProps = {
+        onOpenUrl: props.onOpenUrl,
+        onOpenExternalUrl: props.onOpenExternalUrl,
+      };
+      return <actual.MarkdownProse {...props} />;
+    },
+  };
+});
+
+import { MobileNavigationProvider } from '@/features/mobile/navigation/MobileNavigationProvider';
 import { INITIAL_ENTITIES_STATE, reduceBootstrap } from '@/store/entitiesSlice';
 import { hydrateTasksState } from '@/store/taskStoreSlice';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -22,11 +53,13 @@ import { MobileTaskDetailSheet } from '../MobileTaskDetailSheet';
 const initialState = useWorkbenchStore.getState();
 
 afterEach(() => {
+  captured.markdownProps = undefined;
+  captured.externalUrls.length = 0;
   useWorkbenchStore.setState(initialState, true);
 });
 
 describe('MobileTaskDetailSheet', () => {
-  it('renders linked artifacts synchronously on initial open when hydrated from bootstrap', () => {
+  it('renders linked artifacts synchronously and wires Markdown description links to mobile navigation', () => {
     const ws: Workspace = {
       id: 'ws_1',
       directoryId: null,
@@ -58,7 +91,7 @@ describe('MobileTaskDetailSheet', () => {
     const task: Task = {
       id: 'tsk_1',
       title: 'Verify zero pop-in',
-      description: '',
+      description: 'Preview http://localhost:5173/app and https://example.com',
       status: 'in_progress',
       priority: 'high',
       dueDate: null,
@@ -86,17 +119,38 @@ describe('MobileTaskDetailSheet', () => {
     const tasks = hydrateTasksState(boot.tasks);
     useWorkbenchStore.setState({ ...entities, ...tasks });
 
+    const onClose = vi.fn();
+    const onOpenBrowser = vi.fn();
+
     const html = renderToStaticMarkup(
-      <MobileTaskDetailSheet
-        taskId="tsk_1"
-        onClose={vi.fn()}
+      <MobileNavigationProvider
+        getTopWorkspaceId={() => null}
+        onOpenArtifactPreview={vi.fn()}
         onOpenWorkspace={vi.fn()}
-        onOpenSession={vi.fn()}
-        onOpenArtifact={vi.fn()}
-      />,
+        onOpenWorkflowRun={vi.fn()}
+        onOpenButler={vi.fn()}
+        onOpenBrowser={onOpenBrowser}
+      >
+        <MobileTaskDetailSheet
+          taskId="tsk_1"
+          onClose={onClose}
+          onOpenWorkspace={vi.fn()}
+          onOpenSession={vi.fn()}
+          onOpenArtifact={vi.fn()}
+        />
+      </MobileNavigationProvider>,
     );
 
     expect(html).toContain('关联产物 (1)');
     expect(html).toContain('Architecture Spec');
+    expect(captured.markdownProps?.onOpenExternalUrl).toBeTypeOf('function');
+
+    captured.markdownProps?.onOpenUrl?.('https://example.com');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(captured.externalUrls).toEqual(['https://example.com']);
+
+    captured.markdownProps?.onOpenUrl?.('http://localhost:5173/app');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenBrowser).toHaveBeenCalledWith('ws_1', 'http://localhost:5173/app');
   });
 });
