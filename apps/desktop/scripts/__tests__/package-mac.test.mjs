@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   buildCleanLaunchEnv,
+  copySharpRuntimeDeps,
   resolvePackageArch,
   runInstallWithReopen,
   waitForInstalledAppExit,
@@ -182,30 +187,56 @@ describe('buildCleanLaunchEnv', () => {
 });
 
 describe('resolvePackageArch', () => {
-  it('falls back to host architecture when --arch is omitted', () => {
+  it('defaults to arm64 when --arch is omitted', () => {
     assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'arm64'), 'arm64');
-    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'x64'), 'x64');
-    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'ia32'), 'arm64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs'], 'x64'), 'arm64');
   });
 
-  it('parses --arch=<val> and --arch <val> forms', () => {
-    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch=x64'], 'arm64'), 'x64');
-    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch=arm64'], 'x64'), 'arm64');
-    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch', 'x64'], 'arm64'), 'x64');
+  it('parses --arch=arm64 and --arch arm64 forms', () => {
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch=arm64'], 'arm64'), 'arm64');
+    assert.equal(resolvePackageArch(['node', 'package-mac.mjs', '--arch', 'arm64'], 'x64'), 'arm64');
   });
 
-  it('throws on invalid or missing --arch value', () => {
-    assert.throws(
-      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch=universal'], 'arm64'),
-      /Unsupported --arch value/,
-    );
-    assert.throws(
-      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch'], 'arm64'),
-      /Unsupported --arch value/,
-    );
-    assert.throws(
-      () => resolvePackageArch(['node', 'package-mac.mjs', '--arch='], 'arm64'),
-      /Unsupported --arch value/,
-    );
+  it('throws on x64, invalid, or missing --arch value', () => {
+    for (const args of [
+      ['node', 'package-mac.mjs', '--arch=x64'],
+      ['node', 'package-mac.mjs', '--arch', 'x64'],
+      ['node', 'package-mac.mjs', '--arch=universal'],
+      ['node', 'package-mac.mjs', '--arch'],
+      ['node', 'package-mac.mjs', '--arch='],
+    ]) {
+      assert.throws(() => resolvePackageArch(args, 'arm64'), /only supports arm64/);
+    }
+  });
+});
+
+describe('copySharpRuntimeDeps', () => {
+  it('copies sharp and darwin-arm64 runtime deps from apps/daemon while skipping other platforms', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-sharp-bundle-'));
+    try {
+      const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+      const daemonDir = path.resolve(scriptDir, '../../../daemon');
+      const destNodeModulesDir = path.join(tmp, 'node_modules');
+
+      const copied = await copySharpRuntimeDeps({
+        daemonDir,
+        destNodeModulesDir,
+        arch: 'arm64',
+        platform: 'darwin',
+      });
+
+      assert.ok(copied.includes('sharp'));
+      assert.ok(copied.includes('@img/sharp-darwin-arm64'));
+      assert.ok(copied.includes('@img/sharp-libvips-darwin-arm64'));
+      assert.ok(!copied.some((name) => name.includes('linux') || name.includes('win32') || name.includes('x64')));
+
+      await fs.access(path.join(destNodeModulesDir, 'sharp/package.json'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/package.json'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/package.json'));
+      const stat = await fs.lstat(path.join(destNodeModulesDir, 'sharp'));
+      assert.equal(stat.isSymbolicLink(), false);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
   });
 });

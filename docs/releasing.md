@@ -42,7 +42,7 @@ git push origin main --follow-tags
 推送 `v*` tag 后，[Release Workflow](https://github.com/takeItIzzy/izzy/actions/workflows/release.yml) 会自动完成：
 
 1. **校验（`ubuntu-latest`）**：检查 5 个 `package.json` 版本号均与 tag 一致（`node scripts/bump-version.mjs --check "$GITHUB_REF_NAME"`），并运行 `pnpm check` 与全量串行测试。
-2. **双架构打包（macOS runner）**：分别构建并 ad-hoc 签名 `arm64` 与 `x64` 应用，生成 `Izzy-<tag>-mac-arm64.dmg` 与 `Izzy-<tag>-mac-x64.dmg`。
+2. **Apple Silicon 打包（`macos-15` runner）**：构建并随包分发 `sharp` 的 `darwin-arm64` 原生依赖，ad-hoc 签名 `arm64` 应用，生成 `Izzy-<tag>-mac-arm64.dmg`（官方 Release 仅面向 Apple Silicon `arm64`）。
 3. **发布 GitHub Release（`ubuntu-latest`）**：生成 `SHA256SUMS.txt`，创建 Release（或向已有 Release 覆写上传资产），并附上自动生成的变更说明与 ad-hoc 签名首次打开提示。若 tag 含 `-` 后缀（例如 `v0.2.0-rc.1`），会自动标记为 **Pre-release**。
 
 如需在不发布 Release 的前提下演练打包流程，可在 GitHub Actions 页面手动触发 `Release` workflow（`workflow_dispatch`，默认 `dry_run=true`）。

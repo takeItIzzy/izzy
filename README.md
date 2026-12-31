@@ -140,7 +140,7 @@ Izzy 里的五个核心概念不是彼此割裂的功能页，而是共用同一
 
 为了让预期保持透明，以下三点是目前仓库的真实边界：
 
-1. **平台支持**：当前首发支持 **macOS**（部分缩略图与桌面打包脚本依赖 `/usr/bin/sips`、`iconutil`、`codesign`；欢迎提交跨平台 PR）。
+1. **平台支持**：官方预编译 Release DMG 仅支持 **macOS Apple Silicon（`arm64`）**。源码开发仍支持跨平台（macOS / Linux / Windows）：内置 `sharp` 会按宿主机架构提供 WebP 压缩，缺失原生依赖或外部工具时自动降级到 macOS `/usr/bin/sips`、`avconvert` / `qlmanage` 或原图 / 原视频 Range `206` 流式透传（桌面打包脚本仍依赖 macOS 工具）。
 2. **离线语音听写暂无法开箱启用**：内置的实时语音听写目前对接的是作者本机的另一个私有本地语音项目（启动时会自动探测 `LOCAL_AI_HOME/manifest.json` 与 `ai` CLI），**直接克隆与安装 Izzy 无法直接启用语音功能**。未检测到本地 worker 时语音入口会自动隐藏，不影响其他所有核心功能。
 3. **远程访问与外部分享需自配域名**：局域网内支持开箱扫码直连；**跨公网远程访问与外部分享功能目前需要你自己配置域名（或使用本机 Tailscale HTTPS）**，暂未提供内置公共中继域名。**未来可能会考虑开放公共域名**，降低大家直接体验远程协作与分享的门槛。
 
@@ -196,14 +196,15 @@ flowchart TB
 
 | 依赖项 | 要求 | 说明 |
 | :--- | :--- | :--- |
-| **操作系统** | macOS（首发支持） | 部分缩略图与打包脚本依赖 `/usr/bin/sips`、`iconutil`、`codesign`；欢迎跨平台 PR |
-| **Node.js** | `>= 22.16.0` | 使用内置 `node:sqlite`，无需额外原生编译工具链 |
+| **操作系统** | macOS Apple Silicon（官方 DMG） | 官方预编译 Release 仅提供 `arm64` DMG；源码运行支持 macOS / Linux / Windows（媒体处理按宿主机能力自动降级） |
+| **Node.js** | `>= 22.16.0` | 使用内置 `node:sqlite` |
 | **包管理器** | `pnpm 12+` | Monorepo workspace 管理 |
 | **官方 AI CLI** | 至少安装并登录其一 | OpenAI Codex CLI（`codex`）或 Antigravity CLI（`agy`） |
+| **FFmpeg（推荐可选）** | `ffmpeg` / `ffprobe` | 用于远程视频 Poster 抽帧与按需 720p `faststart` 流畅版代理；未安装时 macOS 自动降级至 `qlmanage` / `avconvert`，其他平台回退原视频 HTTP Range `206` 流式播放 |
 
 ### 下载稳定版安装包（推荐）
 
-前往 [GitHub Releases](https://github.com/takeItIzzy/izzy/releases) 下载对应架构的 macOS `.dmg` 安装包（`arm64` 适用 Apple Silicon，`x64` 适用 Intel Mac；注：`v0.1.0` 仅含源码，自下一个 Release tag 起自动附带双架构 `.dmg` 与 `SHA256SUMS.txt`）：
+前往 [GitHub Releases](https://github.com/takeItIzzy/izzy/releases) 下载 Apple Silicon（`arm64`）macOS `.dmg` 安装包（`Izzy-<tag>-mac-arm64.dmg` 与 `SHA256SUMS.txt`；当前官方预编译 Release **仅支持 Apple Silicon `arm64`**，Intel Mac 或其他平台请从源码启动）：
 
 1. 打开 `.dmg`，将 `Izzy.app` 拖入 `Applications`。
 2. 当前安装包采用 **ad-hoc 签名**（未做 Apple Developer 公证），首次打开前若系统拦截，请执行：
@@ -269,6 +270,8 @@ pnpm dev:desktop
 | `IZZY_DISABLE_TAILSCALE_AUTO_SERVE` | 是否禁用启动自动开启 Tailscale Serve（设 `0` 开启） | `1`（默认禁用） |
 | `IZZY_CODEX_BIN` | 自定义 `codex` 可执行文件路径 | `codex` |
 | `IZZY_AGY_BIN` | 自定义 `agy` 可执行文件路径 | `agy` |
+| `IZZY_FFMPEG_BIN` | 自定义 `ffmpeg` 可执行文件路径（用于视频 Poster 抽帧与按需 720p 流畅版代理） | `ffmpeg` |
+| `IZZY_FFPROBE_BIN` | 自定义 `ffprobe` 可执行文件路径（用于视频时长、分辨率与码率探测） | `ffprobe` |
 | `IZZY_VAPID_SUBJECT` | Web Push VAPID `subject`（`mailto:...` 或 `https://...`） | `https://github.com/takeItIzzy/izzy` |
 | `IZZY_LOCAL_AI_BIN` | 可选离线语音听写 worker（`ai` CLI）路径，未安装时自动隐藏 | 自动探测 `~/.local/bin/ai` |
 
