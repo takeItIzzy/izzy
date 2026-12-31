@@ -50,7 +50,7 @@ export interface ButlerActionResult {
 export interface ButlerActionDefinition<TArgs = unknown> {
   readonly name: string;
   readonly topic: ButlerActionTopic;
-  readonly schema: z.ZodType<TArgs, z.ZodTypeDef, unknown>;
+  readonly schema: z.ZodType<TArgs>;
   readonly helpSpec: string;
   readonly formatStep: (args: TArgs) => string;
   readonly execute: (deps: ButlerActionDeps, args: TArgs) => Promise<ButlerActionResult>;

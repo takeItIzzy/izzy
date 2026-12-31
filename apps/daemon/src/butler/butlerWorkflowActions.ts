@@ -18,7 +18,7 @@ export interface ButlerWorkflowActionDeps {
 export interface ButlerWorkflowActionEntry {
   readonly name: string;
   readonly topic: 'workflow';
-  readonly schema: z.ZodType<unknown, z.ZodTypeDef, unknown>;
+  readonly schema: z.ZodType<unknown>;
   readonly helpSpec: string;
   readonly formatStep: (args: unknown) => string;
   readonly execute: (
@@ -72,7 +72,7 @@ const SaveAsTemplateSchema = SaveWorkflowRunAsTemplateRequestSchema.extend({
 
 function wfEntry<TArgs>(def: {
   readonly name: string;
-  readonly schema: z.ZodType<TArgs, z.ZodTypeDef, unknown>;
+  readonly schema: z.ZodType<TArgs>;
   readonly helpSpec: string;
   readonly formatStep: (args: TArgs) => string;
   readonly execute: (

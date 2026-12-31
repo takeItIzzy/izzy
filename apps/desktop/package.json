@@ -19,7 +19,7 @@
   "devDependencies": {
     "@electron/packager": "^20.3.1",
     "@types/node": "^22.15.0",
-    "electron": "^35.2.0",
+    "electron": "^45.8.3",
     "esbuild": "^0.28.0",
     "typescript": "^5.8.0"
   }

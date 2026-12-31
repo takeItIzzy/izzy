@@ -13,7 +13,7 @@ function assertJsonContentType(c: Context): void {
 
 export async function parseJsonBody<T>(
   c: Context,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
 ): Promise<T> {
   assertJsonContentType(c);
   let raw: unknown;
@@ -31,7 +31,7 @@ export async function parseJsonBody<T>(
 
 export async function parseOptionalJsonBody<T>(
   c: Context,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
 ): Promise<T> {
   const rawText = (await c.req.text()).trim();
   let raw: unknown = {};
@@ -52,7 +52,7 @@ export async function parseOptionalJsonBody<T>(
 
 export function parseQueryParams<T>(
   c: Context,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
 ): T {
   const parsed = schema.safeParse(c.req.query());
   if (!parsed.success) {

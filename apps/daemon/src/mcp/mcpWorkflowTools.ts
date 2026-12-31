@@ -212,7 +212,7 @@ export interface WorkflowMcpDeps {
   readonly orchestrator: SessionOrchestrator;
 }
 
-function parseWithSchemaHint<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, raw: unknown, label: string): T {
+function parseWithSchemaHint<T>(schema: z.ZodType<T>, raw: unknown, label: string): T {
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues

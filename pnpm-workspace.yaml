@@ -5,3 +5,9 @@ packages:
 allowBuilds:
   esbuild: true
   electron: true
+
+minimumReleaseAgeExclude:
+  - katex@0.19.6
+
+overrides:
+  katex: ^0.19.6

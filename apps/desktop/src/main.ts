@@ -36,12 +36,6 @@ const profile = resolveDesktopRuntimeProfile({
   desktopDistDir: __dirname,
 });
 
-if (process.platform === 'darwin' && !app.commandLine.hasSwitch('enable-skia-graphite')) {
-  // Electron 35 (Chromium 134) Skia Graphite on macOS drops PictureLayer raster tiles during rapid
-  // split-pane resizing with hardware video overlays and backdrop-filter layers; fall back to Ganesh/Metal.
-  app.commandLine.appendSwitch('disable-skia-graphite');
-}
-
 // Set identity and userData before acquiring the single-instance lock so prod and dev never collide.
 app.setName(profile.appName);
 app.setPath('userData', profile.userDataDir);
