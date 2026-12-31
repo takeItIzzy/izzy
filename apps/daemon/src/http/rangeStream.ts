@@ -32,13 +32,16 @@ function parseRangeHeader(header: string, size: number): ByteRange | 'invalid' {
   return { start, end: Math.min(end, size - 1) };
 }
 
-export async function serveFileWithRange(
-  c: Context,
-  opts: {
-    readonly filePath: string;
-    readonly mimeType: string;
-    readonly cacheControl?: string;
-  },
+export interface ServeFileRangeOptions {
+  readonly filePath: string;
+  readonly mimeType: string;
+  readonly cacheControl?: string;
+  readonly extraHeaders?: Readonly<Record<string, string>>;
+}
+
+export async function serveFileWithRangeRequest(
+  req: Request,
+  opts: ServeFileRangeOptions,
 ): Promise<Response> {
   let stat;
   try {
@@ -51,13 +54,15 @@ export async function serveFileWithRange(
   }
 
   const size = stat.size;
+  const isHead = req.method.toUpperCase() === 'HEAD';
   const baseHeaders: Record<string, string> = {
     'Content-Type': opts.mimeType,
     'Accept-Ranges': 'bytes',
     ...(opts.cacheControl ? { 'Cache-Control': opts.cacheControl } : {}),
+    ...(opts.extraHeaders ?? {}),
   };
 
-  const rangeHeader = c.req.header('range');
+  const rangeHeader = req.headers.get('range');
   if (rangeHeader) {
     const parsed = parseRangeHeader(rangeHeader, size);
     if (parsed === 'invalid') {
@@ -71,16 +76,28 @@ export async function serveFileWithRange(
     }
 
     const length = parsed.end - parsed.start + 1;
+    const headers: Record<string, string> = {
+      ...baseHeaders,
+      'Content-Range': `bytes ${parsed.start}-${parsed.end}/${size}`,
+      'Content-Length': String(length),
+    };
+    if (isHead) {
+      return new Response(null, { status: 206, headers });
+    }
+
     const stream = Readable.toWeb(
       fs.createReadStream(opts.filePath, { start: parsed.start, end: parsed.end }),
     ) as unknown as ConstructorParameters<typeof Response>[0];
 
-    return new Response(stream, {
-      status: 206,
+    return new Response(stream, { status: 206, headers });
+  }
+
+  if (isHead) {
+    return new Response(null, {
+      status: 200,
       headers: {
         ...baseHeaders,
-        'Content-Range': `bytes ${parsed.start}-${parsed.end}/${size}`,
-        'Content-Length': String(length),
+        'Content-Length': String(size),
       },
     });
   }
@@ -105,4 +122,11 @@ export async function serveFileWithRange(
       'Content-Length': String(size),
     },
   });
+}
+
+export async function serveFileWithRange(
+  c: Context,
+  opts: ServeFileRangeOptions,
+): Promise<Response> {
+  return serveFileWithRangeRequest(c.req.raw, opts);
 }

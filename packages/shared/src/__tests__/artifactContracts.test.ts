@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   ArtifactCanvasLayoutSchema,
   ArtifactContentResponseSchema,
+  ArtifactMediaMetaResponseSchema,
+  ArtifactMediaPreviewStatusSchema,
   ArtifactMetaSchema,
   ArtifactVersionMetaSchema,
+  BootstrapResponseSchema,
   ListArtifactsResponseSchema,
+  MediaCapabilitiesSchema,
   PatchArtifactsCanvasLayoutRequestSchema,
   ResolveWorkspaceMediaRequestSchema,
   ResolveWorkspaceMediaResponseSchema,
@@ -131,5 +135,58 @@ describe('@izzy/shared artifact versioning contracts', () => {
     if (layoutEvt.type === 'artifacts_layout_updated') {
       expect(layoutEvt.artifacts[0]?.canvasLayout).toEqual(layout);
     }
+  });
+
+  it('validates MediaCapabilities, ArtifactMediaMetaResponse, and BootstrapResponse.mediaCapabilities', () => {
+    const caps = { imageWebp: true, videoPoster: true, videoPreview: false };
+    expect(MediaCapabilitiesSchema.parse(caps)).toEqual(caps);
+    expect(MediaCapabilitiesSchema.safeParse({ imageWebp: 'yes', videoPoster: true, videoPreview: false }).success).toBe(false);
+
+    for (const status of ['ready', 'available', 'processing', 'passthrough', 'unavailable'] as const) {
+      expect(ArtifactMediaPreviewStatusSchema.parse(status)).toBe(status);
+    }
+    expect(ArtifactMediaPreviewStatusSchema.safeParse('pending').success).toBe(false);
+
+    const meta = {
+      durationSec: 12.5,
+      width: 1280,
+      height: 720,
+      sizeBytes: 4_096_000,
+      previewStatus: 'ready' as const,
+      previewSizeBytes: 1_024_000,
+    };
+    expect(ArtifactMediaMetaResponseSchema.parse(meta)).toEqual(meta);
+    expect(
+      ArtifactMediaMetaResponseSchema.parse({
+        durationSec: null,
+        width: null,
+        height: null,
+        sizeBytes: 0,
+        previewStatus: 'unavailable',
+        previewSizeBytes: null,
+      }).previewStatus,
+    ).toBe('unavailable');
+    expect(ArtifactMediaMetaResponseSchema.safeParse({ ...meta, durationSec: -1 }).success).toBe(false);
+    expect(ArtifactMediaMetaResponseSchema.safeParse({ ...meta, durationSec: Number.POSITIVE_INFINITY }).success).toBe(false);
+    expect(ArtifactMediaMetaResponseSchema.safeParse({ ...meta, width: 0 }).success).toBe(false);
+    expect(ArtifactMediaMetaResponseSchema.safeParse({ ...meta, sizeBytes: -10 }).success).toBe(false);
+    expect(ArtifactMediaMetaResponseSchema.safeParse({ ...meta, previewSizeBytes: 1.5 }).success).toBe(false);
+
+    const baseBootstrap = {
+      directories: [],
+      workspaces: [],
+      sessions: [],
+      providers: [],
+      models: [],
+      activeWorktreeCount: 0,
+      maxWorktrees: 15,
+      tasks: [],
+      workflowTemplates: [],
+      workflowRuns: [],
+    };
+    expect(BootstrapResponseSchema.parse(baseBootstrap).mediaCapabilities).toBeUndefined();
+    expect(
+      BootstrapResponseSchema.parse({ ...baseBootstrap, mediaCapabilities: caps }).mediaCapabilities,
+    ).toEqual(caps);
   });
 });

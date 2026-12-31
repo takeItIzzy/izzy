@@ -1,12 +1,12 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import fs from 'node:fs';
 import { injectScriptIntoHtml } from '@izzy/shared';
 import { defaultHtmlEntryName } from '../artifacts/artifactPreviewSigner';
 import type { ArtifactService } from '../artifacts/artifactService';
 import { isStrictlyInside } from '../artifacts/localPathPolicy';
 import type { StoredShareRow } from '../db/repos/shareRepo';
+import { AppError } from '../http/errors';
+import { serveFileWithRangeRequest } from '../http/rangeStream';
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -152,18 +152,21 @@ export function createArtifactShareHandler(
       });
     }
 
-    const stat = await fsp.stat(filePath);
-    const headers = new Headers({
-      'Content-Type': mimeType,
-      'Content-Length': String(stat.size),
-      'Cache-Control': 'private, max-age=3600',
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    if (req.method === 'HEAD') {
-      return new Response(null, { status: 200, headers });
+    try {
+      return await serveFileWithRangeRequest(req, {
+        filePath,
+        mimeType,
+        cacheControl: 'private, max-age=3600',
+        extraHeaders: {
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.status === 404) {
+        return new Response('Not Found', { status: 404 });
+      }
+      throw err;
     }
-    const stream = Readable.toWeb(fs.createReadStream(filePath)) as ReadableStream<Uint8Array>;
-    return new Response(stream, { status: 200, headers });
   };
 }

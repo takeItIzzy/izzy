@@ -338,4 +338,98 @@ describe('ShareGateway + ArtifactShareHandler', () => {
       await container.close();
     }
   });
+
+  it('supports HTTP Range 206, 416, and HEAD short-circuit for bundled video assets with security headers', async () => {
+    const izzyHome = await makeTempHome();
+    const container = createDaemonContainer(
+      loadDaemonConfig({ izzyHome, token: 'daemon-tok', autoServeTailscale: false }),
+    );
+    try {
+      await container.app.request('/api/mobile/remote/share-domain', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer daemon-tok', 'content-type': 'application/json' },
+        body: JSON.stringify({ config: { baseDomain: 'example.com', hostPrefix: 's-' } }),
+      });
+
+      const { workspace, session } = container.workspaceService.createDraftWorkspace({});
+      await fs.mkdir(workspace.sourcePath, { recursive: true });
+      const htmlPath = path.join(workspace.sourcePath, 'index.html');
+      const videoPath = path.join(workspace.sourcePath, 'demo.mp4');
+      await fs.writeFile(videoPath, '0123456789abcdef', 'utf8');
+      await fs.writeFile(
+        htmlPath,
+        '<!doctype html><html><body><video src="./demo.mp4"></video></body></html>',
+      );
+      const artifact = await container.artifactService.registerFromFile({
+        workspaceId: workspace.id,
+        sessionId: session.id,
+        filePath: htmlPath,
+        title: 'Video Demo Site',
+        kind: 'html',
+      });
+
+      const { share } = await container.shareService.createShare(workspace.id, {
+        target: { kind: 'artifact_html', artifactId: artifact.id, versionMode: 'follow_latest' },
+        allowComments: false,
+      });
+
+      const gw = container.shareModule.shareGateway;
+      const base = `https://s-${share.token}.example.com`;
+
+      const fullRes = await gw.handleHttp(
+        share.token,
+        new Request(`${base}/demo.mp4`),
+        new URL(`${base}/demo.mp4`),
+      );
+      expect(fullRes.status).toBe(200);
+      expect(fullRes.headers.get('accept-ranges')).toBe('bytes');
+      expect(fullRes.headers.get('cache-control')).toBe('private, max-age=3600');
+      expect(fullRes.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(fullRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(await fullRes.text()).toBe('0123456789abcdef');
+
+      const rangeRes = await gw.handleHttp(
+        share.token,
+        new Request(`${base}/demo.mp4`, { headers: { range: 'bytes=0-3' } }),
+        new URL(`${base}/demo.mp4`),
+      );
+      expect(rangeRes.status).toBe(206);
+      expect(rangeRes.headers.get('accept-ranges')).toBe('bytes');
+      expect(rangeRes.headers.get('content-range')).toBe('bytes 0-3/16');
+      expect(rangeRes.headers.get('content-length')).toBe('4');
+      expect(rangeRes.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(rangeRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(await rangeRes.text()).toBe('0123');
+
+      const headFull = await gw.handleHttp(
+        share.token,
+        new Request(`${base}/demo.mp4`, { method: 'HEAD' }),
+        new URL(`${base}/demo.mp4`),
+      );
+      expect(headFull.status).toBe(200);
+      expect(headFull.body).toBeNull();
+      expect(headFull.headers.get('accept-ranges')).toBe('bytes');
+      expect(headFull.headers.get('content-length')).toBe('16');
+
+      const headRange = await gw.handleHttp(
+        share.token,
+        new Request(`${base}/demo.mp4`, { method: 'HEAD', headers: { range: 'bytes=8-11' } }),
+        new URL(`${base}/demo.mp4`),
+      );
+      expect(headRange.status).toBe(206);
+      expect(headRange.body).toBeNull();
+      expect(headRange.headers.get('content-range')).toBe('bytes 8-11/16');
+      expect(headRange.headers.get('content-length')).toBe('4');
+
+      const invalidRange = await gw.handleHttp(
+        share.token,
+        new Request(`${base}/demo.mp4`, { headers: { range: 'bytes=100-200' } }),
+        new URL(`${base}/demo.mp4`),
+      );
+      expect(invalidRange.status).toBe(416);
+      expect(invalidRange.headers.get('content-range')).toBe('bytes */16');
+    } finally {
+      await container.close();
+    }
+  });
 });

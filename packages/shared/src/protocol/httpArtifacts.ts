@@ -56,3 +56,29 @@ export const ResolveLocalPathResponseSchema = z.discriminatedUnion('status', [
   }),
 ]);
 export type ResolveLocalPathResponse = z.infer<typeof ResolveLocalPathResponseSchema>;
+
+export const MediaCapabilitiesSchema = z.object({
+  imageWebp: z.boolean(),
+  videoPoster: z.boolean(),
+  videoPreview: z.boolean(),
+});
+export type MediaCapabilities = z.infer<typeof MediaCapabilitiesSchema>;
+
+export const ArtifactMediaPreviewStatusSchema = z.enum([
+  'ready',
+  'available',
+  'processing',
+  'passthrough',
+  'unavailable',
+]);
+export type ArtifactMediaPreviewStatus = z.infer<typeof ArtifactMediaPreviewStatusSchema>;
+
+export const ArtifactMediaMetaResponseSchema = z.object({
+  durationSec: z.number().finite().nonnegative().nullable(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  sizeBytes: z.number().int().nonnegative(),
+  previewStatus: ArtifactMediaPreviewStatusSchema,
+  previewSizeBytes: z.number().int().nonnegative().nullable(),
+});
+export type ArtifactMediaMetaResponse = z.infer<typeof ArtifactMediaMetaResponseSchema>;

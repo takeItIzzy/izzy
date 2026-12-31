@@ -2,6 +2,7 @@ import type {
   AuthMeResponse,
   BootstrapResponse,
   ButlerStateSnapshot,
+  MediaCapabilities,
   PairedDevice,
   PendingUserInputRequest,
   ShareDomainConfig,
@@ -41,6 +42,7 @@ export function createBootstrapRoutes(deps: {
   turnRepo?: TurnRepo;
   listPairedDevices?: () => PairedDevice[];
   getSpeechCapabilities?: () => SpeechCapabilities;
+  getMediaCapabilities?: () => Promise<MediaCapabilities> | MediaCapabilities;
   listShares?: () => ShareMeta[];
   getShareDomainConfig?: () => ShareDomainConfig | null;
 }): Hono<{ Variables: AuthVariables }> {
@@ -52,6 +54,9 @@ export function createBootstrapRoutes(deps: {
     const catalogDurMs = performance.now() - catalogStart;
     const dbStart = performance.now();
     const authCtx = c.get('authContext');
+    const mediaCapabilities = deps.getMediaCapabilities
+      ? await deps.getMediaCapabilities()
+      : undefined;
     const body: BootstrapResponse = {
       directories: deps.directoryRepo.listAll(),
       workspaces: deps.workspaceRepo.listAll(),
@@ -75,6 +80,7 @@ export function createBootstrapRoutes(deps: {
         ? { pairedDevices: deps.listPairedDevices() }
         : {}),
       ...(deps.getSpeechCapabilities ? { speechToText: deps.getSpeechCapabilities() } : {}),
+      ...(mediaCapabilities ? { mediaCapabilities } : {}),
       ...(deps.listShares ? { shares: deps.listShares() } : {}),
       ...(deps.getShareDomainConfig ? { shareDomainConfig: deps.getShareDomainConfig() } : {}),
     };
