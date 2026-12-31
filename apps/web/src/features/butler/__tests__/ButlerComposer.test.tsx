@@ -1,6 +1,34 @@
+import type { ChangeEvent, ComponentProps, MouseEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ModelDescriptor } from '@izzy/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const captured = vi.hoisted(() => ({
+  buttons: [] as Array<{ ariaLabel?: string; onClick?: ComponentProps<'button'>['onClick'] }>,
+  textareas: [] as Array<{ ariaLabel?: string; onChange?: ComponentProps<'textarea'>['onChange'] }>,
+}));
+
+vi.mock('@/components/ui/button', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/ui/button')>();
+  return {
+    ...actual,
+    Button: (props: ComponentProps<typeof actual.Button>) => {
+      captured.buttons.push({ ariaLabel: props['aria-label'], onClick: props.onClick });
+      return <actual.Button {...props} />;
+    },
+  };
+});
+
+vi.mock('@/components/ui/textarea', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/ui/textarea')>();
+  return {
+    ...actual,
+    Textarea: (props: ComponentProps<typeof actual.Textarea>) => {
+      captured.textareas.push({ ariaLabel: props['aria-label'], onChange: props.onChange });
+      return <actual.Textarea {...props} />;
+    },
+  };
+});
 
 vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
@@ -80,6 +108,40 @@ describe('ButlerComposer and MobileComposerDock alignment', () => {
 
   afterEach(() => {
     useWorkbenchStore.setState({ models: initialModels });
+    captured.buttons.length = 0;
+    captured.textareas.length = 0;
+  });
+
+  it('sends draft text when mobile send button is clicked with a MouseEvent', () => {
+    useWorkbenchStore.setState({ models: [...TEST_MODELS] });
+    const onSend = vi.fn();
+    renderToStaticMarkup(
+      <ButlerComposer
+        variant="mobile"
+        isRunning={false}
+        modelConfig={{
+          provider: 'antigravity',
+          modelId: 'gemini-2.5-pro',
+          thinkingLevel: 'high',
+        }}
+        onOpenModelSheet={noop}
+        onSend={onSend}
+        onStop={noop}
+      />,
+    );
+
+    const textarea = captured.textareas.find((t) => t.ariaLabel === '给管家发消息');
+    const sendBtn = captured.buttons.find((b) => b.ariaLabel === '发送消息');
+    expect(textarea?.onChange).toBeDefined();
+    expect(sendBtn?.onClick).toBeDefined();
+
+    textarea?.onChange?.({
+      target: { value: 'hi' },
+    } as unknown as ChangeEvent<HTMLTextAreaElement>);
+    const fakeClick = { type: 'click' } as unknown as MouseEvent<HTMLButtonElement>;
+    expect(() => sendBtn?.onClick?.(fakeClick)).not.toThrow();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith('hi');
   });
 
   it('renders desktop ButlerComposer with rounded-lg shell and desktop placeholder', () => {

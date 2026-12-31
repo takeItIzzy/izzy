@@ -1,10 +1,90 @@
+import type { ComponentProps, MouseEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const capturedButtons = vi.hoisted(
+  () => [] as Array<{ ariaLabel?: string; onClick?: ComponentProps<'button'>['onClick'] }>,
+);
+
+vi.mock('@/components/ui/button', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/ui/button')>();
+  return {
+    ...actual,
+    Button: (props: ComponentProps<typeof actual.Button>) => {
+      capturedButtons.push({ ariaLabel: props['aria-label'], onClick: props.onClick });
+      return <actual.Button {...props} />;
+    },
+  };
+});
+
 import { ComposerActionButton } from '../ComposerActionButton';
 
 const noop = () => {};
 
 describe('ComposerActionButton', () => {
+  afterEach(() => {
+    capturedButtons.length = 0;
+  });
+
+  it('invokes onSend, onStop, and onResume without forwarding the click event', () => {
+    const fakeEvent = { type: 'click' } as unknown as MouseEvent<HTMLButtonElement>;
+
+    const onSend = vi.fn();
+    renderToStaticMarkup(
+      <ComposerActionButton
+        hasContent
+        isRunning={false}
+        hasPendingUserInput={false}
+        canInterrupt
+        onSend={onSend}
+        onStop={noop}
+      />,
+    );
+    const sendBtn = capturedButtons.find((b) => b.ariaLabel === '发送消息');
+    expect(sendBtn?.onClick).toBeDefined();
+    sendBtn?.onClick?.(fakeEvent);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith();
+
+    capturedButtons.length = 0;
+    const onStop = vi.fn();
+    renderToStaticMarkup(
+      <ComposerActionButton
+        hasContent={false}
+        isRunning
+        hasPendingUserInput={false}
+        canInterrupt
+        onSend={noop}
+        onStop={onStop}
+      />,
+    );
+    const stopBtn = capturedButtons.find((b) => b.ariaLabel === '停止生成');
+    expect(stopBtn?.onClick).toBeDefined();
+    stopBtn?.onClick?.(fakeEvent);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onStop).toHaveBeenCalledWith();
+
+    capturedButtons.length = 0;
+    const onResume = vi.fn();
+    renderToStaticMarkup(
+      <ComposerActionButton
+        hasContent={false}
+        isRunning={false}
+        hasPendingUserInput={false}
+        canInterrupt
+        canResume
+        onSend={noop}
+        onStop={noop}
+        onResume={onResume}
+      />,
+    );
+    const resumeBtn = capturedButtons.find((b) => b.ariaLabel === '继续执行');
+    expect(resumeBtn?.onClick).toBeDefined();
+    resumeBtn?.onClick?.(fakeEvent);
+    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(onResume).toHaveBeenCalledWith();
+  });
+
   it('renders stop button when running with empty input', () => {
     const html = renderToStaticMarkup(
       <ComposerActionButton

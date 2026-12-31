@@ -44,7 +44,7 @@ export function ButlerComposer(props: ButlerComposerProps) {
   const hasContent = text.trim().length > 0;
 
   const submit = (overrideText?: string) => {
-    const draft = overrideText ?? textRef.current;
+    const draft = typeof overrideText === 'string' ? overrideText : textRef.current;
     if (!draft.trim()) return;
     setText('');
     textRef.current = '';
@@ -76,7 +76,7 @@ export function ButlerComposer(props: ButlerComposerProps) {
       isRunning={isRunning}
       hasPendingUserInput={false}
       canInterrupt={isRunning}
-      onSend={submit}
+      onSend={() => submit()}
       onStop={onStop}
     />
   );

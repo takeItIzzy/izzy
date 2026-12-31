@@ -81,7 +81,7 @@ export function ComposerActionButton({
         title="停止"
         aria-label="停止生成"
         disabled={submitting}
-        onClick={onStop}
+        onClick={() => onStop()}
         className={
           compact
             ? `${compactSizeClass} border border-destructive/40`
@@ -103,7 +103,7 @@ export function ComposerActionButton({
         aria-label="继续执行"
         data-composer-resume
         disabled={submitting}
-        onClick={onResume}
+        onClick={() => onResume?.()}
         className={compactSizeClass}
       >
         <Play
@@ -165,7 +165,7 @@ export function ComposerActionButton({
       aria-busy={submitting || undefined}
       data-composer-submitting={showSubmitSpinner ? 'true' : undefined}
       disabled={submitting || !hasContent}
-      onClick={onSend}
+      onClick={() => onSend()}
       className={cn(compactSizeClass, submitting && 'disabled:opacity-85')}
     >
       {showSubmitSpinner ? (
