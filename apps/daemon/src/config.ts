@@ -66,7 +66,7 @@ export function loadDaemonConfig(overrides: Partial<DaemonConfig> = {}): DaemonC
     butlerSandboxDir: overrides.butlerSandboxDir ?? path.join(izzyHome, 'butler-sandbox'),
     host,
     port: overrides.port ?? (Number.isFinite(parsedPort) ? parsedPort : 41931),
-    token: overrides.token ?? (process.env.IZZY_DAEMON_TOKEN?.trim() || crypto.randomBytes(24).toString('hex')),
+    token: overrides.token ?? (process.env.IZZY_DAEMON_TOKEN?.trim() || crypto.randomBytes(32).toString('hex')),
     maxWorktrees: overrides.maxWorktrees ?? 15,
     browseRoot,
     autoServeTailscale: overrides.autoServeTailscale ?? envEnableTailscaleAutoServe,

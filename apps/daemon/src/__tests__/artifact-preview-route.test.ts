@@ -55,7 +55,11 @@ describe('Stateless HMAC HTML preview route', () => {
 
     const htmlFile = path.join(workspace.sourcePath, 'docs', 'report.html');
     await fs.mkdir(path.dirname(htmlFile), { recursive: true });
-    await fs.writeFile(htmlFile, '<!doctype html><html><body><h1>Report</h1></body></html>');
+    await fs.writeFile(
+      htmlFile,
+      '<!doctype html><html><head><link rel="stylesheet" href="./styles.css"></head><body><h1>Report</h1></body></html>',
+    );
+    await fs.writeFile(path.join(workspace.sourcePath, 'docs', 'styles.css'), 'body { color: teal; }');
 
     const wsEvents: ServerWsEvent[] = [];
     const unsubscribe = container.eventBus.subscribe((evt) => wsEvents.push(evt));
@@ -111,7 +115,18 @@ describe('Stateless HMAC HTML preview route', () => {
     expect(res.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts;');
     expect(await res.text()).toContain('<h1>Report</h1>');
+
+    const annotatedRes = await container.app.request(`${art.previewUrl!}?izzy_annotate=1`);
+    expect(annotatedRes.status).toBe(200);
+    expect(annotatedRes.headers.get('content-security-policy')).toBe('sandbox allow-scripts;');
+
+    const cssUrl = art.previewUrl!.replace(/\/report\.html$/, '/styles.css');
+    const cssRes = await container.app.request(cssUrl);
+    expect(cssRes.status).toBe(200);
+    expect(cssRes.headers.get('content-type')).toContain('text/css');
+    expect(cssRes.headers.get('content-security-policy')).toBeNull();
 
     // Missing preview path must NOT fall back to SPA index.html
     const missing = await container.app.request('/preview/artifacts/bad/id/ver/missing.html', {

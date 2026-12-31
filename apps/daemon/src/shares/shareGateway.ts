@@ -11,6 +11,7 @@ import {
   UnlockShareRequestSchema,
 } from '@izzy/shared';
 import type { StoredShareRow } from '../db/repos/shareRepo';
+import { resolveTrustedClientIp } from '../http/clientIp';
 import { AppError } from '../http/errors';
 import { parseCookieValue } from '../mobile/mobileAuthService';
 import { verifyPasscode } from './shareCrypto';
@@ -43,17 +44,10 @@ export type LocalServerShareProxy = {
   handleUpgrade(share: StoredShareRow, req: IncomingMessage, socket: Duplex, head: Buffer): void;
 };
 
-function resolveClientIp(req: Request | IncomingMessage): string {
-  const get = (name: string) =>
-    req instanceof Request
-      ? req.headers.get(name)
-      : (() => {
-          const val = req.headers[name];
-          return Array.isArray(val) ? val[0] : val;
-        })();
-  const fwd = get('x-forwarded-for')?.split(',')[0]?.trim();
-  if (fwd) return fwd;
-  return get('x-real-ip')?.trim() || 'unknown';
+const PASSCODE_GLOBAL_MAX_FAILURES = 20;
+
+function resolveClientIp(req: Request, remoteAddress?: string): string {
+  return resolveTrustedClientIp((name) => req.headers.get(name), remoteAddress, 'unknown');
 }
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -106,7 +100,12 @@ export class ShareGateway {
     this.localServerProxy = proxy;
   }
 
-  async handleHttp(token: string, req: Request, url: URL): Promise<Response> {
+  async handleHttp(
+    token: string,
+    req: Request,
+    url: URL,
+    meta?: { readonly remoteAddress?: string },
+  ): Promise<Response> {
     const resolved = this.shareService.getActiveShareByToken(token);
     if (resolved.status === 'not_found' || !resolved.share) {
       return renderStatusHtml('分享不存在', '该链接无效或已被删除。', 404, 'error');
@@ -123,7 +122,7 @@ export class ShareGateway {
 
     const share = resolved.share;
     if (url.pathname === '/__izzy_share__/unlock' && req.method === 'POST') {
-      return this.handleUnlock(share, req);
+      return this.handleUnlock(share, req, meta?.remoteAddress);
     }
 
     if (share.passcodeHash) {
@@ -179,7 +178,7 @@ export class ShareGateway {
         return jsonResponse(payload, 200, { ETag: etag, 'Cache-Control': 'no-cache' });
       }
       if (req.method === 'POST') {
-        return this.handleCreateComment(share, req);
+        return this.handleCreateComment(share, req, meta?.remoteAddress);
       }
       return new Response('Method Not Allowed', { status: 405 });
     }
@@ -256,16 +255,23 @@ export class ShareGateway {
     this.localServerProxy.handleUpgrade(share, req, socket, head);
   }
 
-  private async handleUnlock(share: StoredShareRow, req: Request): Promise<Response> {
+  private async handleUnlock(
+    share: StoredShareRow,
+    req: Request,
+    remoteAddress?: string,
+  ): Promise<Response> {
     const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
     const isJson = contentType.includes('application/json');
     const defaultNext = sanitizeShareRedirectPath(share.localInitialPath, '/');
 
-    const clientIp = resolveClientIp(req);
+    const clientIp = resolveClientIp(req, remoteAddress);
     const lockKey = `pass:${share.id}:${clientIp}`;
+    const globalLockKey = `pass_global:${share.id}`;
     const lockState = this.shareService.rateLimiter.isLocked(lockKey);
-    if (lockState.locked) {
-      const message = `尝试次数过多，请 ${lockState.retryAfterSec} 秒后再试`;
+    const globalLockState = this.shareService.rateLimiter.isLocked(globalLockKey);
+    const activeLock = lockState.locked ? lockState : globalLockState;
+    if (activeLock.locked) {
+      const message = `尝试次数过多，请 ${activeLock.retryAfterSec} 秒后再试`;
       return isJson
         ? jsonResponse({ error: message }, 429)
         : renderPasscodeHtml(share.title, message, defaultNext);
@@ -294,12 +300,19 @@ export class ShareGateway {
         PASSCODE_WINDOW_MS,
         PASSCODE_LOCKOUT_MS,
       );
+      this.shareService.rateLimiter.recordFailure(
+        globalLockKey,
+        PASSCODE_GLOBAL_MAX_FAILURES,
+        PASSCODE_WINDOW_MS,
+        PASSCODE_LOCKOUT_MS,
+      );
       return isJson
         ? jsonResponse({ error: '口令错误' }, 401)
         : renderPasscodeHtml(share.title, '口令错误', nextPath);
     }
 
     this.shareService.rateLimiter.reset(lockKey);
+    this.shareService.rateLimiter.reset(globalLockKey);
     const cookieVal = this.shareService.buildPasscodeCookieValue(share);
     const parts = [
       `${SHARE_PASSCODE_COOKIE_NAME}=${encodeURIComponent(cookieVal)}`,
@@ -326,7 +339,11 @@ export class ShareGateway {
     });
   }
 
-  private async handleCreateComment(share: StoredShareRow, req: Request): Promise<Response> {
+  private async handleCreateComment(
+    share: StoredShareRow,
+    req: Request,
+    remoteAddress?: string,
+  ): Promise<Response> {
     const form = await req.formData().catch(() => null);
     if (!form) return jsonResponse({ error: 'Expected multipart form-data' }, 400);
     const rawPayload = form.get('payload');
@@ -358,7 +375,7 @@ export class ShareGateway {
     try {
       const comment = await this.shareService.createPublicComment({
         share,
-        clientKey: resolveClientIp(req),
+        clientKey: resolveClientIp(req, remoteAddress),
         authorKeyRaw: req.headers.get('x-share-author-key') ?? '',
         authorName: parsed.data.authorName,
         authorColor: parsed.data.authorColor,

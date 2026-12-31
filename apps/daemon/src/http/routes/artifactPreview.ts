@@ -68,10 +68,18 @@ const PREVIEW_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-function withPreviewHeaders(response: Response): Response {
+const HTML_SANDBOX_CSP = 'sandbox allow-scripts;';
+
+function withPreviewHeaders(
+  response: Response,
+  opts?: { readonly sandboxHtml?: boolean },
+): Response {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(PREVIEW_SECURITY_HEADERS)) {
     headers.set(key, value);
+  }
+  if (opts?.sandboxHtml) {
+    headers.set('Content-Security-Policy', HTML_SANDBOX_CSP);
   }
   return new Response(response.body, {
     status: response.status,
@@ -200,13 +208,15 @@ export function createArtifactPreviewRoutes(
 
     const mimeType =
       PREVIEW_MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
-    if (c.req.query('izzy_annotate') === '1' && mimeType.startsWith('text/html')) {
+    const isHtml = mimeType.startsWith('text/html');
+    if (c.req.query('izzy_annotate') === '1' && isHtml) {
       const html = await fsp.readFile(filePath, 'utf8');
       return withPreviewHeaders(
         c.html(injectAnnotatorScriptTag(html), 200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
         }),
+        { sandboxHtml: true },
       );
     }
     const res = await serveFileWithRange(c, {
@@ -214,7 +224,7 @@ export function createArtifactPreviewRoutes(
       mimeType,
       cacheControl: IMMUTABLE_CACHE_CONTROL,
     });
-    return withPreviewHeaders(res);
+    return withPreviewHeaders(res, { sandboxHtml: isHtml });
   });
 
   if (localPreviewRegistry) {
@@ -258,13 +268,15 @@ export function createArtifactPreviewRoutes(
 
       const mimeType =
         PREVIEW_MIME_TYPES[path.extname(realTarget).toLowerCase()] ?? 'application/octet-stream';
-      if (c.req.query('izzy_annotate') === '1' && mimeType.startsWith('text/html')) {
+      const isHtml = mimeType.startsWith('text/html');
+      if (c.req.query('izzy_annotate') === '1' && isHtml) {
         const html = await fsp.readFile(realTarget, 'utf8');
         return withPreviewHeaders(
           c.html(injectAnnotatorScriptTag(html), 200, {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
           }),
+          { sandboxHtml: true },
         );
       }
       const res = await serveFileWithRange(c, {
@@ -272,7 +284,7 @@ export function createArtifactPreviewRoutes(
         mimeType,
         cacheControl: 'no-store',
       });
-      return withPreviewHeaders(res);
+      return withPreviewHeaders(res, { sandboxHtml: isHtml });
     });
   }
 

@@ -142,6 +142,52 @@ export function cleanLocalPathInput(rawPath: string, homeDir: string = os.homedi
   return cleaned;
 }
 
+const SENSITIVE_PROVIDER_DIRS = new Set([
+  'sessions',
+  'archived_sessions',
+  'log',
+  'logs',
+  'sqlite',
+  'shell_snapshots',
+  'projects',
+  'todos',
+  'statsig',
+  'debug',
+]);
+
+const SENSITIVE_PROVIDER_BASENAMES = new Set([
+  'auth.json',
+  'credentials.json',
+  'settings.json',
+  'settings.local.json',
+  'config.toml',
+  'config.json',
+  'history.jsonl',
+  'version.json',
+  'models_cache.json',
+  'claude.json',
+]);
+
+const SENSITIVE_PROVIDER_NAME_RE = /^(auth|credentials?|tokens?|secrets?)([._-].*)?$/i;
+const SENSITIVE_PROVIDER_EXT_RE = /\.(key|pem|p12|pfx|jks|sqlite|sqlite3|db|db-wal|db-shm|env)$/i;
+
+export function isSensitiveProviderDataPath(realPath: string, providerRootReal: string): boolean {
+  const rootName = path.basename(providerRootReal);
+  if (rootName !== '.codex' && rootName !== '.claude') return false;
+  const rel = path.relative(providerRootReal, realPath);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  const segments = rel.split(path.sep);
+  if (segments.some((seg) => seg.startsWith('.'))) return true;
+  const top = segments[0]?.toLowerCase() ?? '';
+  if (SENSITIVE_PROVIDER_DIRS.has(top)) return true;
+  const base = path.basename(realPath).toLowerCase();
+  return (
+    SENSITIVE_PROVIDER_BASENAMES.has(base) ||
+    SENSITIVE_PROVIDER_NAME_RE.test(base) ||
+    SENSITIVE_PROVIDER_EXT_RE.test(base)
+  );
+}
+
 export function isSensitiveUserSpacePath(realPath: string, homeReal: string): boolean {
   if (!isStrictlyInside(realPath, homeReal)) return false;
   const rel = path.relative(homeReal, realPath);
@@ -166,8 +212,11 @@ export function isRealPathAllowedInContainment(
   if (config.izzyHomeReal && isInsideOrEqual(realTarget, config.izzyHomeReal)) {
     return false;
   }
-  if (config.providerDataRoots.some((root) => isStrictlyInside(realTarget, root))) {
-    return true;
+  const matchedProviderRoot = config.providerDataRoots.find((root) =>
+    isStrictlyInside(realTarget, root),
+  );
+  if (matchedProviderRoot) {
+    return !isSensitiveProviderDataPath(realTarget, matchedProviderRoot);
   }
   if (config.homeReal && isSensitiveUserSpacePath(realTarget, config.homeReal)) {
     return false;
@@ -293,6 +342,9 @@ export async function resolveLocalPath(
     isStrictlyInside(realPath, root),
   );
   if (matchedProviderRoot) {
+    if (isSensitiveProviderDataPath(realPath, matchedProviderRoot)) {
+      return { ok: false, reason: 'blocked' };
+    }
     return {
       ok: true,
       resolved: {

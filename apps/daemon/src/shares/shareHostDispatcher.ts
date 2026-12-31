@@ -143,7 +143,9 @@ export function createShareNodeRequestListener(opts: {
         ? opts.remotePreviewGateway
           ? opts.remotePreviewGateway.handleHttp(match.token, webReq, url)
           : Promise.resolve(new Response('Not Found', { status: 404 }))
-        : opts.shareGateway.handleHttp(match.token, webReq, url);
+        : opts.shareGateway.handleHttp(match.token, webReq, url, {
+            remoteAddress: req.socket?.remoteAddress,
+          });
     void handler
       .then((webRes) => writeWebResponseToNode(webRes, res))
       .catch((err) => {

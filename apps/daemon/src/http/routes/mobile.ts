@@ -19,6 +19,7 @@ import {
 } from '@izzy/shared';
 import { Hono } from 'hono';
 import { requireDaemonBearer, type AuthVariables } from '../authMiddleware';
+import { resolveTrustedClientIp } from '../clientIp';
 import { AppError } from '../errors';
 import { parseJsonBody, parseOptionalJsonBody, parseQueryParams } from '../validation';
 import type { DirectoryBrowserService } from '../../mobile/directoryBrowserService';
@@ -46,12 +47,14 @@ function readCookieRequestInfo(c: {
   };
 }
 
-function resolveClientKey(c: { req: { header: (name: string) => string | undefined } }): string {
-  const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-  if (forwarded) return forwarded;
-  const realIp = c.req.header('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  return 'local-client';
+function resolveClientKey(c: {
+  env?: unknown;
+  req: { header: (name: string) => string | undefined };
+}): string {
+  const remoteAddress = (
+    c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined
+  )?.incoming?.socket?.remoteAddress;
+  return resolveTrustedClientIp((name) => c.req.header(name), remoteAddress, 'local-client');
 }
 
 export interface MobileRouteDeps {

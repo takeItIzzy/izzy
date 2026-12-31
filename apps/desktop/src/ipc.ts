@@ -17,6 +17,9 @@ import {
 } from './browser/browserAnnotator';
 import type { BrowserRegistry } from './browser/browserRegistry';
 import type { DaemonSupervisor } from './daemonSupervisor';
+import { isAuthorizedMainFrameSender } from './ipcSenderGuard';
+
+export { isAuthorizedMainFrameSender };
 
 export function registerDesktopIpc(opts: {
   readonly getWindow: () => BrowserWindow | null;
@@ -26,10 +29,19 @@ export function registerDesktopIpc(opts: {
   readonly browserAnnotator: BrowserAnnotatorController;
   readonly consumePendingNavigation: () => string | null;
 }): void {
-  ipcMain.handle('izzy:get-daemon-connection', async () => opts.daemon.getConnection());
-  ipcMain.handle('izzy:consume-pending-navigation', () => opts.consumePendingNavigation());
+  const isAuthorized = (ev: { readonly sender: unknown; readonly senderFrame?: unknown }) =>
+    isAuthorizedMainFrameSender(ev, opts.getWindow());
 
-  ipcMain.handle('izzy:pick-directory', async (): Promise<PickedDesktopDirectory | null> => {
+  ipcMain.handle('izzy:get-daemon-connection', async (ev) => {
+    if (!isAuthorized(ev)) throw new Error('Unauthorized IPC sender');
+    return opts.daemon.getConnection();
+  });
+  ipcMain.handle('izzy:consume-pending-navigation', (ev) =>
+    isAuthorized(ev) ? opts.consumePendingNavigation() : null,
+  );
+
+  ipcMain.handle('izzy:pick-directory', async (ev): Promise<PickedDesktopDirectory | null> => {
+    if (!isAuthorized(ev)) return null;
     const dialogOpts = {
       properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
     };
@@ -46,7 +58,8 @@ export function registerDesktopIpc(opts: {
     };
   });
 
-  ipcMain.handle('izzy:browser:toggle-devtools', (_ev, webContentsId: unknown): boolean => {
+  ipcMain.handle('izzy:browser:toggle-devtools', (ev, webContentsId: unknown): boolean => {
+    if (!isAuthorized(ev)) return false;
     if (
       typeof webContentsId !== 'number' ||
       !Number.isInteger(webContentsId) ||
@@ -68,7 +81,8 @@ export function registerDesktopIpc(opts: {
 
   ipcMain.handle(
     'izzy:browser:register-webview',
-    (_ev, workspaceKey: unknown, webContentsId: unknown): boolean => {
+    (ev, workspaceKey: unknown, webContentsId: unknown): boolean => {
+      if (!isAuthorized(ev)) return false;
       if (
         typeof workspaceKey !== 'string' ||
         !workspaceKey.trim() ||
@@ -83,7 +97,8 @@ export function registerDesktopIpc(opts: {
 
   ipcMain.handle(
     'izzy:browser:unregister-webview',
-    (_ev, workspaceKey: unknown, webContentsId: unknown): void => {
+    (ev, workspaceKey: unknown, webContentsId: unknown): void => {
+      if (!isAuthorized(ev)) return;
       if (
         typeof workspaceKey !== 'string' ||
         !workspaceKey.trim() ||
@@ -98,7 +113,8 @@ export function registerDesktopIpc(opts: {
 
   ipcMain.handle(
     'izzy:browser:annotator-command',
-    async (_ev, webContentsId: unknown, command: unknown): Promise<boolean> => {
+    async (ev, webContentsId: unknown, command: unknown): Promise<boolean> => {
+      if (!isAuthorized(ev)) return false;
       if (
         typeof webContentsId !== 'number' ||
         !Number.isInteger(webContentsId) ||
@@ -123,10 +139,11 @@ export function registerDesktopIpc(opts: {
   ipcMain.handle(
     'izzy:capture-window-region',
     async (
-      _ev,
+      ev,
       rawRect: unknown,
       rawOpts?: unknown,
     ): Promise<CapturedRegionImage | null> => {
+      if (!isAuthorized(ev)) return null;
       const win = opts.getWindow();
       if (!win || win.isDestroyed() || !rawRect || typeof rawRect !== 'object') return null;
       const [contentW, contentH] = win.getContentSize();
@@ -149,11 +166,12 @@ export function registerDesktopIpc(opts: {
   ipcMain.handle(
     'izzy:browser:capture-guest-region',
     async (
-      _ev,
+      ev,
       webContentsId: unknown,
       rawRect: unknown,
       rawOpts?: unknown,
     ): Promise<CapturedRegionImage | null> => {
+      if (!isAuthorized(ev)) return null;
       if (
         typeof webContentsId !== 'number' ||
         !Number.isInteger(webContentsId) ||
@@ -188,7 +206,8 @@ export function registerDesktopIpc(opts: {
     },
   );
 
-  ipcMain.handle('izzy:open-external-url', async (_ev, rawUrl: unknown): Promise<boolean> => {
+  ipcMain.handle('izzy:open-external-url', async (ev, rawUrl: unknown): Promise<boolean> => {
+    if (!isAuthorized(ev)) return false;
     if (typeof rawUrl !== 'string') return false;
     const trimmed = rawUrl.trim();
     if (!/^https?:\/\//i.test(trimmed)) return false;
@@ -200,7 +219,8 @@ export function registerDesktopIpc(opts: {
     }
   });
 
-  ipcMain.handle('izzy:write-clipboard-text', (_ev, rawText: unknown): boolean => {
+  ipcMain.handle('izzy:write-clipboard-text', (ev, rawText: unknown): boolean => {
+    if (!isAuthorized(ev)) return false;
     if (typeof rawText !== 'string') return false;
     try {
       clipboard.writeText(rawText);
@@ -212,7 +232,15 @@ export function registerDesktopIpc(opts: {
 
   ipcMain.handle(
     'izzy:ingest-local-attachment',
-    async (_ev, workspaceId: unknown, rawEntry: unknown): Promise<DesktopLocalAttachmentResult> => {
+    async (ev, workspaceId: unknown, rawEntry: unknown): Promise<DesktopLocalAttachmentResult> => {
+      if (!isAuthorized(ev)) {
+        return {
+          status: 'error',
+          httpStatus: 403,
+          code: 'FORBIDDEN',
+          message: 'Unauthorized IPC sender',
+        };
+      }
       if (typeof workspaceId !== 'string' || !workspaceId.trim()) {
         return {
           status: 'error',
@@ -292,7 +320,8 @@ export function registerDesktopIpc(opts: {
     },
   );
 
-  ipcMain.handle('izzy:reveal-in-finder', (_ev, rawPath: unknown): boolean => {
+  ipcMain.handle('izzy:reveal-in-finder', (ev, rawPath: unknown): boolean => {
+    if (!isAuthorized(ev)) return false;
     if (typeof rawPath !== 'string') return false;
     const trimmed = rawPath.trim();
     if (!trimmed || trimmed.includes('\0') || !path.isAbsolute(trimmed)) return false;
@@ -305,7 +334,8 @@ export function registerDesktopIpc(opts: {
     }
   });
 
-  ipcMain.handle('izzy:open-local-path', async (_ev, rawPath: unknown): Promise<boolean> => {
+  ipcMain.handle('izzy:open-local-path', async (ev, rawPath: unknown): Promise<boolean> => {
+    if (!isAuthorized(ev)) return false;
     if (typeof rawPath !== 'string') return false;
     const trimmed = rawPath.trim();
     if (!trimmed || trimmed.includes('\0') || !path.isAbsolute(trimmed)) return false;

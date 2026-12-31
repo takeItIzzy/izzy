@@ -276,4 +276,66 @@ describe('ShareGateway + ArtifactShareHandler', () => {
       await container.close();
     }
   });
+
+  it('ignores spoofed X-Forwarded-For from non-loopback sockets and enforces global per-share passcode cap', async () => {
+    const izzyHome = await makeTempHome();
+    const container = createDaemonContainer(
+      loadDaemonConfig({ izzyHome, token: 'daemon-tok', autoServeTailscale: false }),
+    );
+    try {
+      await container.app.request('/api/mobile/remote/share-domain', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer daemon-tok', 'content-type': 'application/json' },
+        body: JSON.stringify({ config: { baseDomain: 'example.com', hostPrefix: 's-' } }),
+      });
+      const { workspace, session } = container.workspaceService.createDraftWorkspace({});
+      await fs.mkdir(workspace.sourcePath, { recursive: true });
+      const htmlPath = path.join(workspace.sourcePath, 'index.html');
+      await fs.writeFile(htmlPath, '<h1>Locked</h1>');
+      const artifact = await container.artifactService.registerFromFile({
+        workspaceId: workspace.id,
+        sessionId: session.id,
+        filePath: htmlPath,
+        title: 'Locked Site',
+        kind: 'html',
+      });
+      const { share } = await container.shareService.createShare(workspace.id, {
+        target: { kind: 'artifact_html', artifactId: artifact.id, versionMode: 'follow_latest' },
+        allowComments: false,
+        passcode: 'correct-pass',
+      });
+
+      const gw = container.shareModule.shareGateway;
+      const base = `https://s-${share.token}.example.com`;
+      const unlock = (xff: string, remoteAddress: string, passcode = 'wrong') =>
+        gw.handleHttp(
+          share.token,
+          new Request(`${base}/__izzy_share__/unlock`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-forwarded-for': xff },
+            body: JSON.stringify({ passcode }),
+          }),
+          new URL(`${base}/__izzy_share__/unlock`),
+          { remoteAddress },
+        );
+
+      // Direct non-loopback client rotating X-Forwarded-For still locks after 5 attempts
+      for (let i = 0; i < 5; i += 1) {
+        const res = await unlock(`203.0.113.${i + 1}`, '192.168.1.50');
+        expect(res.status).toBe(401);
+      }
+      const directLocked = await unlock('203.0.113.99', '192.168.1.50', 'correct-pass');
+      expect(directLocked.status).toBe(429);
+
+      // Rotating IPs behind loopback still hit the global per-share cap (20 failures total; 5 already recorded)
+      for (let i = 0; i < 15; i += 1) {
+        const res = await unlock(`198.51.100.${i + 1}`, '127.0.0.1');
+        expect(res.status).toBe(401);
+      }
+      const globalLocked = await unlock('198.51.100.250', '127.0.0.1', 'correct-pass');
+      expect(globalLocked.status).toBe(429);
+    } finally {
+      await container.close();
+    }
+  });
 });

@@ -210,5 +210,33 @@ describe('localPathPolicy', () => {
     expect(isRealPathAllowedInContainment(izzyDb, f.homeDir, f.config)).toBe(false);
     expect(isRealPathAllowedInContainment(otherWsFile, f.homeDir, f.config)).toBe(false);
     expect(isRealPathAllowedInContainment(desktopFile, f.desktopDir, f.config)).toBe(true);
+
+    // Sensitive provider credentials/configs/sessions inside ~/.codex and ~/.claude are blocked
+    const codexAuth = path.join(f.codexDir, 'auth.json');
+    const codexConfig = path.join(f.codexDir, 'config.toml');
+    const codexSession = path.join(f.codexDir, 'sessions', 's1.jsonl');
+    const claudeCreds = path.join(f.claudeDir, '.credentials.json');
+    const claudeSettings = path.join(f.claudeDir, 'settings.json');
+    await fs.mkdir(path.dirname(codexSession), { recursive: true });
+    await Promise.all([
+      fs.writeFile(codexAuth, '{}'),
+      fs.writeFile(codexConfig, ''),
+      fs.writeFile(codexSession, ''),
+      fs.writeFile(claudeCreds, '{}'),
+      fs.writeFile(claudeSettings, '{}'),
+    ]);
+    for (const [blocked, root] of [
+      [codexAuth, f.codexDir],
+      [codexConfig, f.codexDir],
+      [codexSession, f.codexDir],
+      [claudeCreds, f.claudeDir],
+      [claudeSettings, f.claudeDir],
+    ] as const) {
+      expect(await resolveLocalPath(blocked, f.config), blocked).toEqual({
+        ok: false,
+        reason: 'blocked',
+      });
+      expect(isRealPathAllowedInContainment(blocked, root, f.config), blocked).toBe(false);
+    }
   });
 });

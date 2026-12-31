@@ -419,4 +419,36 @@ describe('Mobile Pairing & Dual-Track Auth HTTP', () => {
     expect(fallbackTs.originSource).toBe('tailscale');
     expect(fallbackTs.detectedOrigin).toBe('https://mac.tail123.ts.net');
   });
+
+  it('ignores spoofed X-Forwarded-For from direct non-loopback sockets during pairing exchange', async () => {
+    const c = await setup('host-secret');
+    const startRes = await c.app.request(bearerReq('host-secret', '/api/mobile/pair/start', { method: 'POST' }));
+    const { pairing } = CreatePairingSessionResponseSchema.parse(await startRes.json());
+    const wrongCode = pairing.code === '000000' ? '999999' : '000000';
+    const nonLoopbackEnv = { incoming: { socket: { remoteAddress: '::ffff:192.168.1.42' } } };
+
+    for (let i = 0; i < 5; i += 1) {
+      const res = await c.app.request(
+        new Request('http://127.0.0.1:41931/api/mobile/pair/exchange', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-forwarded-for': `203.0.113.${i + 1}` },
+          body: JSON.stringify({ code: wrongCode }),
+        }),
+        undefined,
+        nonLoopbackEnv,
+      );
+      expect(res.status).toBe(401);
+    }
+
+    const lockedRes = await c.app.request(
+      new Request('http://127.0.0.1:41931/api/mobile/pair/exchange', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.200' },
+        body: JSON.stringify({ code: wrongCode }),
+      }),
+      undefined,
+      nonLoopbackEnv,
+    );
+    expect(lockedRes.status).toBe(429);
+  });
 });
