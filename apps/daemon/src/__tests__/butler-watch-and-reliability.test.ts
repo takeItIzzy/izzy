@@ -1153,4 +1153,497 @@ describe('Butler MCP reliability and delegated completion callbacks', () => {
     svc2.dispose();
     svc3.dispose();
   });
+
+  it('avoids spurious waiting_input callback when resolving async user input on a watched workflow node', async () => {
+    let releaseContinuation!: () => void;
+    const continuationGate = new Promise<void>((resolve) => {
+      releaseContinuation = resolve;
+    });
+    let continuationStarted!: () => void;
+    const waitContinuationStarted = new Promise<void>((resolve) => {
+      continuationStarted = resolve;
+    });
+    const callbackPrompts: string[] = [];
+    const workflowUpserts: Array<{ status: string; pendingQuestionPrompt: string | null }> = [];
+    let nodeTurnSeq = 0;
+
+    const { container, handler, events } = await setup({
+      agyOnTurn: async (handle, input, _s, push) => {
+        if (handle.accessMode === 'mcp-only') {
+          if (input.text.includes('<delegated_task_completed>')) {
+            callbackPrompts.push(input.text);
+          }
+          push({ type: 'assistant_delta', itemId: `b_${callbackPrompts.length}`, delta: 'ok' });
+          push({ type: 'turn_completed' });
+          return;
+        }
+        nodeTurnSeq += 1;
+        if (nodeTurnSeq === 1) {
+          push({ type: 'assistant_delta', itemId: 'wf_a1', delta: '请确认下一步。' });
+          push({
+            type: 'async_user_input_suggested',
+            requestId: 'async_wf_1',
+            questions: [
+              {
+                id: 'next',
+                question: '选择执行路径？',
+                kind: 'single_select',
+                required: true,
+                allowCustomInput: false,
+                options: [{ id: 'opt_a', label: '继续执行' }],
+              },
+            ],
+          });
+          push({ type: 'turn_completed' });
+          return;
+        }
+        continuationStarted();
+        await continuationGate;
+        push({ type: 'assistant_delta', itemId: 'wf_a2', delta: `续跑完成:${input.text}` });
+        push({ type: 'turn_completed' });
+      },
+    });
+
+    container.eventBus.subscribe((e) => {
+      if (e.type === 'workflow_run_upserted') {
+        workflowUpserts.push({
+          status: e.run.status,
+          pendingQuestionPrompt: e.run.pendingQuestionPrompt,
+        });
+      }
+    });
+
+    const ws = container.workspaceService.createDraftWorkspace({
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+    });
+    const tpl = container.workflowTemplateService.createTemplate({
+      name: '异步提问工作流',
+      description: '',
+      graph: {
+        nodes: [
+          {
+            id: 'n1',
+            kind: 'agent',
+            title: '确认节点',
+            mode: 'auto',
+            reentry: 'reuse',
+            provider: 'antigravity',
+            modelId: 'gemini-2.5-pro',
+            thinkingLevel: 'high',
+            sop: '等待用户选择。',
+          },
+        ],
+        edges: [],
+      },
+    });
+    const run = (await handler.executeTool('izzy_execute', {
+      action: 'create_workflow_run',
+      payload: { workspaceId: ws.workspace.id, templateId: tpl.id, name: '异步流 #1', mode: 'draft' },
+    })) as { id: string };
+    await handler.executeTool('izzy_execute', {
+      action: 'watch_target',
+      payload: {
+        kind: 'workflow_run',
+        id: run.id,
+        mode: 'delegate',
+        guidance: '常规选项直接放行',
+      },
+    });
+    await handler.executeTool('izzy_execute', {
+      action: 'start_workflow_run',
+      payload: { runId: run.id },
+    });
+
+    await waitFor(() => callbackPrompts.length === 1);
+    await container.butlerOrchestrator.waitForIdle();
+    expect(callbackPrompts[0]).toContain('async_wf_1');
+    expect(callbackPrompts[0]).toContain('选择执行路径？');
+
+    const storedRun = container.workflowRunRepo.findById(run.id)!;
+    const nodeSessionId = storedRun.nodeStates.n1!.sessionIds.at(-1)!;
+    expect(container.orchestrator.listPendingUserInputs()[nodeSessionId]?.requestId).toBe('async_wf_1');
+
+    workflowUpserts.length = 0;
+    await handler.executeTool('izzy_execute', {
+      action: 'respond_user_input',
+      payload: {
+        sessionId: nodeSessionId,
+        requestId: 'async_wf_1',
+        action: 'submit',
+        answers: { next: { selectedOptionIds: ['opt_a'], customText: '' } },
+      },
+    });
+    await waitContinuationStarted;
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(
+      workflowUpserts.some((u) => u.status === 'waiting_input' && u.pendingQuestionPrompt === null),
+    ).toBe(false);
+    expect(callbackPrompts).toHaveLength(1);
+    expect(events.some((e) => e.type === 'user_input_updated' && e.pending === null)).toBe(true);
+
+    releaseContinuation();
+    await waitFor(() => callbackPrompts.length === 2);
+    await container.butlerOrchestrator.waitForIdle();
+    expect(callbackPrompts[1]).toContain('未交接已停止');
+    const nodeTurns = container.turnRepo.listBySessionCursor(nodeSessionId, undefined, 10).turns;
+    expect(
+      nodeTurns
+        .at(-1)
+        ?.items.some((i) => i.type === 'assistant_text' && i.text.includes('续跑完成')),
+    ).toBe(true);
+  });
+
+  it('evicts stale pendingNotices on running, user_input cleared, unwatch, deletion, and workspace deletion', async () => {
+    const { container } = await setup();
+    const ws = container.workspaceService.createDraftWorkspace({
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+    });
+    const run = container.workflowRunRepo.insert({
+      workspaceId: ws.workspace.id,
+      templateId: null,
+      seedSessionId: null,
+      name: '清理测试流',
+      goal: 'evict',
+      status: 'running',
+      currentNodeId: 'n1',
+      graph: {
+        nodes: [
+          {
+            id: 'n1',
+            kind: 'agent',
+            title: '节点',
+            mode: 'manual',
+            reentry: 'reuse',
+            provider: 'antigravity',
+            modelId: 'gemini-2.5-pro',
+            thinkingLevel: 'high',
+            sop: 'test',
+          },
+        ],
+        edges: [],
+      },
+      edgeTraversals: {},
+      lastTraversedEdgeId: null,
+      nodeStates: {
+        n1: { status: 'running', round: 1, summary: '', artifactIds: [], sessionIds: [] },
+      },
+      limitEdgeId: null,
+      errorMessage: null,
+      pendingQuestionPrompt: null,
+      tabOpen: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      completedAt: null,
+    });
+
+    let butlerRunning = true;
+    const callbacks: string[] = [];
+    const svc = new ButlerWatchService({
+      eventBus: container.eventBus,
+      isButlerRunning: () => butlerRunning,
+      triggerCallbackTurn: (prompt) => {
+        callbacks.push(prompt);
+      },
+      watchRepo: new ButlerWatchRepo(container.db),
+      sessionRepo: container.sessionRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      artifactRepo: container.artifactRepo,
+    });
+
+    try {
+      // 1. workflow_run waiting_input -> running evicts queued workflow notice
+      svc.watch([{ kind: 'workflow_run', runId: run.id, workspaceId: ws.workspace.id, name: run.name, mode: 'notify' }]);
+      container.eventBus.publish({
+        type: 'workflow_run_upserted',
+        run: { ...run, status: 'waiting_input', pendingQuestionPrompt: '需要确认' },
+      });
+      container.eventBus.publish({
+        type: 'workflow_run_upserted',
+        run: { ...run, status: 'running', pendingQuestionPrompt: null },
+      });
+      butlerRunning = false;
+      svc.onButlerIdle();
+      await new Promise((r) => setImmediate(r));
+      expect(callbacks).toHaveLength(0);
+
+      // 2. session user_input_updated(pending) -> user_input_updated(null) evicts queued notice
+      butlerRunning = true;
+      svc.watch([
+        {
+          kind: 'session',
+          sessionId: ws.session.id,
+          workspaceId: ws.workspace.id,
+          title: ws.session.title,
+          mode: 'notify',
+        },
+      ]);
+      container.eventBus.publish({
+        type: 'user_input_updated',
+        sessionId: ws.session.id,
+        pending: {
+          requestId: 'req_evict_1',
+          sessionId: ws.session.id,
+          turnId: 'trn_1',
+          provider: 'antigravity',
+          origin: 'codex_async_questions',
+          questions: [],
+          createdAt: Date.now(),
+        },
+      });
+      container.eventBus.publish({
+        type: 'user_input_updated',
+        sessionId: ws.session.id,
+        pending: null,
+      });
+      butlerRunning = false;
+      svc.onButlerIdle();
+      await new Promise((r) => setImmediate(r));
+      expect(callbacks).toHaveLength(0);
+
+      // 3. unwatch / workflow_run_deleted / workspace_deleted evict queued notices
+      for (const triggerEviction of [
+        () => svc.unwatch('workflow_run', run.id),
+        () =>
+          container.eventBus.publish({
+            type: 'workflow_run_deleted',
+            runId: run.id,
+            workspaceId: ws.workspace.id,
+          }),
+        () => container.eventBus.publish({ type: 'workspace_deleted', workspaceId: ws.workspace.id }),
+      ]) {
+        butlerRunning = true;
+        svc.watch([{ kind: 'workflow_run', runId: run.id, workspaceId: ws.workspace.id, name: run.name, mode: 'notify' }]);
+        container.eventBus.publish({
+          type: 'workflow_run_upserted',
+          run: { ...run, status: 'waiting_input', pendingQuestionPrompt: `待清理-${Math.random()}` },
+        });
+        triggerEviction();
+        butlerRunning = false;
+        svc.onButlerIdle();
+        await new Promise((r) => setImmediate(r));
+        expect(callbacks).toHaveLength(0);
+      }
+    } finally {
+      svc.dispose();
+    }
+  });
+
+  it('preserves skipTurnId on watch upgrade, deduplicates covered workflow_node settles, and clears guidance when downgraded to notify', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    const callbackPrompts: string[] = [];
+
+    const { container, handler } = await setup({
+      agyOnTurn: async (handle, input, _s, push) => {
+        if (handle.accessMode === 'mcp-only') {
+          if (input.text.includes('<delegated_task_completed>')) {
+            callbackPrompts.push(input.text);
+          }
+          push({ type: 'assistant_delta', itemId: `cb_${callbackPrompts.length}`, delta: 'ok' });
+          push({ type: 'turn_completed' });
+          return;
+        }
+        if (input.text.includes('old-turn')) {
+          await firstGate;
+          push({ type: 'assistant_delta', itemId: 'old_t', delta: '旧轮次结果' });
+          push({ type: 'turn_completed' });
+          return;
+        }
+        push({ type: 'assistant_delta', itemId: 'new_t', delta: '排队轮次升级结果' });
+        push({ type: 'turn_completed' });
+      },
+    });
+
+    const watchRepo = new ButlerWatchRepo(container.db);
+    const ws = container.workspaceService.createDraftWorkspace({
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+    });
+
+    // 1. Queued send_to_session + watch_target(delegate) preserves skipTurnId
+    await container.orchestrator.sendTurn(ws.session.id, { text: 'old-turn', attachmentIds: [] });
+    await handler.executeTool('izzy_execute', {
+      action: 'send_to_session',
+      payload: { targetSessionId: ws.session.id, message: 'queued-turn', mode: 'async' },
+    });
+    const beforeUpgrade = watchRepo.find('session', ws.session.id);
+    expect(beforeUpgrade?.skipTurnId).toBeTruthy();
+
+    await handler.executeTool('izzy_execute', {
+      action: 'watch_target',
+      payload: {
+        kind: 'session',
+        id: ws.session.id,
+        mode: 'delegate',
+        guidance: '按授权处理排队轮次',
+      },
+    });
+    const afterUpgrade = watchRepo.find('session', ws.session.id);
+    expect(afterUpgrade?.skipTurnId).toBe(beforeUpgrade?.skipTurnId);
+    expect(afterUpgrade?.mode).toBe('delegate');
+    expect(afterUpgrade?.guidance).toBe('按授权处理排队轮次');
+
+    releaseFirst();
+    await waitFor(() => callbackPrompts.length === 1);
+    await container.butlerOrchestrator.waitForIdle();
+    expect(callbackPrompts[0]).toContain('排队轮次升级结果');
+    expect(callbackPrompts[0]).not.toContain('旧轮次结果');
+    expect(callbackPrompts[0]).toContain('按授权处理排队轮次');
+
+    // 2. Downgrading delegate -> notify clears guidance in DB, active snapshots, handoff capsule, and callback notice
+    const notifyCallbacks: string[] = [];
+    const downgradeSvc = new ButlerWatchService({
+      eventBus: container.eventBus,
+      isButlerRunning: () => false,
+      triggerCallbackTurn: (prompt) => {
+        notifyCallbacks.push(prompt);
+      },
+      watchRepo,
+      sessionRepo: container.sessionRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      artifactRepo: container.artifactRepo,
+    });
+    try {
+      downgradeSvc.watch([
+        {
+          kind: 'session',
+          sessionId: ws.session.id,
+          workspaceId: ws.workspace.id,
+          title: ws.session.title,
+          mode: 'delegate',
+          guidance: '旧授权原则',
+        },
+      ]);
+      downgradeSvc.watch([
+        {
+          kind: 'session',
+          sessionId: ws.session.id,
+          workspaceId: ws.workspace.id,
+          title: ws.session.title,
+          mode: 'notify',
+        },
+      ]);
+      expect(watchRepo.find('session', ws.session.id)?.guidance).toBeUndefined();
+      const downgradedSnap = downgradeSvc.listActiveWatches().find((w) => w.id === ws.session.id);
+      expect(downgradedSnap?.mode).toBe('notify');
+      expect(downgradedSnap?.guidance).toBeUndefined();
+      const capsule = buildHandoffCapsule({
+        memories: [],
+        rollingSummary: '',
+        recentEntries: [],
+        pendingConfirmations: [],
+        activeWatches: downgradeSvc.listActiveWatches(),
+      });
+      expect(capsule).not.toContain('旧授权原则');
+
+      downgradeSvc.onSessionTurnSettled({
+        workspaceId: ws.workspace.id,
+        sessionId: ws.session.id,
+        turnId: 'trn_after_downgrade',
+        finalStatus: 'completed',
+        replySummary: '已降级完成',
+        artifactIds: [],
+      });
+      await new Promise((r) => setImmediate(r));
+      expect(notifyCallbacks).toHaveLength(1);
+      expect(notifyCallbacks[0]).toContain('关注模式：notify');
+      expect(notifyCallbacks[0]).not.toContain('用户授权原则');
+      expect(notifyCallbacks[0]).not.toContain('旧授权原则');
+
+      // 3. workflow_node session watched first, then workflow watched later -> redundant session watch is dropped without duplicate callback
+      const run = container.workflowRunRepo.insert({
+        workspaceId: ws.workspace.id,
+        templateId: null,
+        seedSessionId: null,
+        name: '去重覆盖流',
+        goal: 'dedupe',
+        status: 'running',
+        currentNodeId: 'n1',
+        graph: {
+          nodes: [
+            {
+              id: 'n1',
+              kind: 'agent',
+              title: '节点',
+              mode: 'manual',
+              reentry: 'reuse',
+              provider: 'antigravity',
+              modelId: 'gemini-2.5-pro',
+              thinkingLevel: 'high',
+              sop: 'test',
+            },
+          ],
+          edges: [],
+        },
+        edgeTraversals: {},
+        lastTraversedEdgeId: null,
+        nodeStates: {
+          n1: { status: 'running', round: 1, summary: '', artifactIds: [], sessionIds: ['ses_wf_cov'] },
+        },
+        limitEdgeId: null,
+        errorMessage: null,
+        pendingQuestionPrompt: null,
+        tabOpen: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        completedAt: null,
+      });
+      const nowTs = Date.now();
+      container.sessionRepo.insert({
+        id: 'ses_wf_cov',
+        workspaceId: ws.workspace.id,
+        kind: 'workflow_node',
+        title: '被覆盖节点会话',
+        provider: 'antigravity',
+        providerLocked: true,
+        modelId: 'gemini-2.5-pro',
+        thinkingLevel: 'high',
+        workflowNodeRunId: `${run.id}:n1`,
+        status: 'idle',
+        turnCount: 0,
+        openedAt: nowTs,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+      downgradeSvc.watch([
+        {
+          kind: 'session',
+          sessionId: 'ses_wf_cov',
+          workspaceId: ws.workspace.id,
+          title: '被覆盖节点会话',
+          mode: 'notify',
+        },
+      ]);
+      downgradeSvc.watch([
+        {
+          kind: 'workflow_run',
+          runId: run.id,
+          workspaceId: ws.workspace.id,
+          name: run.name,
+          mode: 'delegate',
+        },
+      ]);
+      downgradeSvc.onSessionTurnSettled({
+        workspaceId: ws.workspace.id,
+        sessionId: 'ses_wf_cov',
+        turnId: 'trn_cov_1',
+        finalStatus: 'completed',
+        replySummary: '节点完成',
+        artifactIds: [],
+      });
+      await new Promise((r) => setImmediate(r));
+      expect(watchRepo.find('session', 'ses_wf_cov')).toBeNull();
+      expect(notifyCallbacks).toHaveLength(1);
+    } finally {
+      downgradeSvc.dispose();
+    }
+  });
 });

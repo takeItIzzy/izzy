@@ -1,7 +1,9 @@
 import {
   isAgentWorkflowNode,
   MAX_WORKFLOW_NESTING_DEPTH,
+  type ButlerEntityRef,
   type ButlerWatchMode,
+  type ButlerWatchTargetKind,
   type PendingUserInputRequest,
   type TurnStatus,
   type WorkflowRun,
@@ -38,6 +40,79 @@ export interface WorkflowWatchState {
   lastNotifiedKey?: string;
   readonly createdAt: number;
   updatedAt: number;
+}
+
+export interface CompletionNotice {
+  readonly targetKey: string;
+  readonly watchKey?: string;
+  readonly workspaceId: string;
+  readonly kind: 'workflow' | 'user_input' | 'settled';
+  readonly text: string;
+  readonly mode: ButlerWatchMode;
+  readonly entityRefs: readonly ButlerEntityRef[];
+}
+
+export interface ButlerActiveWatchSnapshot {
+  readonly kind: ButlerWatchTargetKind;
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  readonly mode: ButlerWatchMode;
+  readonly guidance?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export function pruneNotices(
+  notices: CompletionNotice[],
+  shouldRemove: (notice: CompletionNotice) => boolean,
+): void {
+  for (let i = notices.length - 1; i >= 0; i -= 1) {
+    if (shouldRemove(notices[i]!)) notices.splice(i, 1);
+  }
+}
+
+export function resolveWatchGuidance(
+  mode: ButlerWatchMode,
+  targetGuidance: string | undefined,
+  existingGuidance: string | undefined,
+): string | undefined {
+  if (mode !== 'delegate') return undefined;
+  const raw = targetGuidance !== undefined ? targetGuidance : existingGuidance;
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+export function toActiveWatchSnapshots(
+  watchedSessions: Iterable<SessionWatchState>,
+  watchedWorkflows: Iterable<WorkflowWatchState>,
+): ButlerActiveWatchSnapshot[] {
+  const snapshots: ButlerActiveWatchSnapshot[] = [];
+  for (const w of watchedSessions) {
+    snapshots.push({
+      kind: 'session',
+      id: w.sessionId,
+      workspaceId: w.workspaceId,
+      title: w.title,
+      mode: w.mode,
+      ...(w.guidance !== undefined ? { guidance: w.guidance } : {}),
+      createdAt: w.createdAt,
+      updatedAt: w.updatedAt,
+    });
+  }
+  for (const w of watchedWorkflows) {
+    snapshots.push({
+      kind: 'workflow_run',
+      id: w.runId,
+      workspaceId: w.workspaceId,
+      title: w.name,
+      mode: w.mode,
+      ...(w.guidance !== undefined ? { guidance: w.guidance } : {}),
+      createdAt: w.createdAt,
+      updatedAt: w.updatedAt,
+    });
+  }
+  return snapshots;
 }
 
 export function buildWorkflowWatchDedupeKey(run: WorkflowRun): string {
@@ -230,7 +305,7 @@ function appendModeAndGuidanceLines(
   guidance?: string,
 ): void {
   lines.push(`- 关注模式：${mode}`);
-  if (guidance?.trim()) {
+  if (mode === 'delegate' && guidance?.trim()) {
     lines.push(`- 用户授权原则：${clipText(guidance, 1000).text}`);
   }
 }

@@ -265,4 +265,162 @@ describe('session_ref migration and send_to_session MCP persistence', () => {
     expect(refs).toHaveLength(1);
     expect(refs[0]).toMatchObject({ type: 'session_ref', sessionId: sesB.id });
   });
+
+  it('persists session_ref immediately on default mode=wait before target session finishes', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-mcp-sref-wait-'));
+    let releaseCaller!: () => void;
+    const callerReady = new Promise<void>((resolve) => {
+      releaseCaller = resolve;
+    });
+    let callerStarted!: () => void;
+    const waitCallerStarted = new Promise<void>((resolve) => {
+      callerStarted = resolve;
+    });
+    let releaseTarget!: () => void;
+    const targetReady = new Promise<void>((resolve) => {
+      releaseTarget = resolve;
+    });
+    let targetStarted!: () => void;
+    const waitTargetStarted = new Promise<void>((resolve) => {
+      targetStarted = resolve;
+    });
+
+    const model: ModelDescriptor = {
+      id: 'gemini-2.5-pro',
+      provider: 'antigravity',
+      label: 'Gemini 2.5 Pro',
+      familyLabel: 'Antigravity',
+      thinkingOptions: [{ id: 'high', label: 'High' }],
+      defaultThinking: 'high',
+      supportsVision: false,
+    };
+
+    const adapter: ProviderAdapter = {
+      id: 'antigravity',
+      capabilities: {
+        nativeFork: false,
+        nativeSystemPromptAppend: true,
+        mcpInjection: true,
+        nativeImageInput: false,
+        nativeSteer: false,
+      },
+      checkHealth: async () => ({ provider: 'antigravity', available: true, authenticated: true }),
+      listModels: async () => [model],
+      openSession: async (input) => ({
+        provider: 'antigravity',
+        providerSessionId: `ps_${input.productSessionId}`,
+        cwd: input.cwd,
+        modelId: input.modelId,
+        thinkingLevel: input.thinkingLevel,
+        accessMode: input.accessMode,
+      }),
+      sendTurn(_handle, input) {
+        const q = createAsyncEventQueue<CanonicalProviderEvent>();
+        void (async () => {
+          if (input.text.includes('HOLD_CALLER')) {
+            q.push({ type: 'assistant_delta', itemId: 'm_a', delta: 'waiting' });
+            callerStarted();
+            await callerReady;
+          } else if (input.text.includes('HOLD_TARGET')) {
+            q.push({ type: 'assistant_delta', itemId: 'm_b', delta: 'working' });
+            targetStarted();
+            await targetReady;
+          } else {
+            q.push({ type: 'assistant_delta', itemId: 'm_init', delta: 'ready' });
+          }
+          q.push({ type: 'turn_completed' });
+          q.finish();
+        })();
+        return q;
+      },
+      interruptTurn: async () => {},
+      closeSession: async () => {},
+    };
+
+    const config = loadDaemonConfig({ izzyHome: tmp, port: 0, token: 'tok' });
+    const container: DaemonContainer = createDaemonContainer(config, {
+      adapters: { antigravity: adapter, codex: adapter },
+    });
+    cleanups.push(async () => {
+      releaseTarget();
+      releaseCaller();
+      await container.orchestrator.shutdownAll();
+      await container.close();
+      await fs.rm(tmp, { recursive: true, force: true });
+    });
+
+    await container.mcpBridge.start();
+    await container.modelCatalogService.refreshAll('antigravity');
+
+    const createdA = container.workspaceService.createDraftWorkspace({
+      provider: 'antigravity',
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+    });
+    const createdB = await container.orchestrator.createAndSendPrimarySession(
+      createdA.workspace.id,
+      {
+        provider: 'antigravity',
+        modelId: 'gemini-2.5-pro',
+        thinkingLevel: 'high',
+        text: 'init B',
+        attachmentIds: [],
+      },
+    );
+    await container.orchestrator.waitForIdle(createdB.session.id);
+
+    const sesA = createdA.session;
+    const sesB = createdB.session;
+    const conn = container.mcpBridge.issueSessionConnection(sesA.id, createdA.workspace.id, 'primary')!;
+
+    let sawSessionRefUpsert = false;
+    container.eventBus.subscribe((event) => {
+      if (
+        event.type === 'turn_item_upsert' &&
+        event.sessionId === sesA.id &&
+        event.item.type === 'session_ref' &&
+        event.item.sessionId === sesB.id
+      ) {
+        sawSessionRefUpsert = true;
+      }
+    });
+
+    await container.orchestrator.sendTurn(sesA.id, { text: 'HOLD_CALLER', attachmentIds: [] });
+    await waitCallerStarted;
+
+    // Default mode (omitted -> 'wait'): RPC stays pending until target session B completes.
+    let rpcSettled = false;
+    const rpcPromise = callMcpRpc(conn.endpointUrl, conn.bearerToken, 'tools/call', {
+      name: 'send_to_session',
+      arguments: { targetSessionId: sesB.id, message: 'HOLD_TARGET' },
+    }).then((res) => {
+      rpcSettled = true;
+      return res;
+    });
+
+    await waitTargetStarted;
+    for (let i = 0; i < 40 && !sawSessionRefUpsert; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    expect(rpcSettled).toBe(false);
+    expect(sawSessionRefUpsert).toBe(true);
+    const inFlightTurns = container.turnRepo.listBySessionCursor(sesA.id, undefined, 5).turns;
+    expect(inFlightTurns[0]!.items.filter((i) => i.type === 'session_ref')).toMatchObject([
+      { type: 'session_ref', sessionId: sesB.id },
+    ]);
+
+    releaseTarget();
+    const waitRes = await rpcPromise;
+    expect(waitRes.json.result.isError).toBeFalsy();
+    expect(waitRes.json.result.structuredContent?.delivery ?? JSON.parse(waitRes.json.result.content[0].text).delivery).toBe('completed');
+
+    releaseCaller();
+    await container.orchestrator.waitForIdle(sesA.id);
+
+    const finalTurns = container.turnRepo.listBySessionCursor(sesA.id, undefined, 5).turns;
+    const refs = finalTurns[0]!.items.filter((i) => i.type === 'session_ref');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({ type: 'session_ref', sessionId: sesB.id });
+  });
 });

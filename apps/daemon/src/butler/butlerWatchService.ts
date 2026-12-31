@@ -22,17 +22,22 @@ import {
   formatWorkflowUpdateNotice,
   hydrateWatchesFromRepo,
   INHERITED_CHILD_REPORTABLE_STATUSES,
+  pruneNotices,
   recordBoundedKey,
   REPLY_SUMMARY_MAX_CHARS,
   REPORTABLE_WORKFLOW_STATUSES,
   resolveEffectiveWorkflowWatch,
+  resolveWatchGuidance,
+  toActiveWatchSnapshots,
   WORKFLOW_STATUS_LABEL,
+  type ButlerActiveWatchSnapshot,
+  type CompletionNotice,
   type SessionWatchState,
   type WorkflowWatchState,
 } from './butlerWatchFormatter';
 import type { ButlerWatchRepo } from './repos/butlerWatchRepo';
 
-export { REPLY_SUMMARY_MAX_CHARS };
+export { REPLY_SUMMARY_MAX_CHARS, type ButlerActiveWatchSnapshot };
 
 export type ButlerWatchTarget =
   | {
@@ -53,23 +58,6 @@ export type ButlerWatchTarget =
       readonly mode?: ButlerWatchMode;
       readonly guidance?: string;
     };
-
-interface CompletionNotice {
-  readonly text: string;
-  readonly mode: ButlerWatchMode;
-  readonly entityRefs: readonly ButlerEntityRef[];
-}
-
-export interface ButlerActiveWatchSnapshot {
-  readonly kind: ButlerWatchTargetKind;
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly title: string;
-  readonly mode: ButlerWatchMode;
-  readonly guidance?: string;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
 
 export interface ButlerWatchServiceDeps {
   readonly eventBus: EventBus;
@@ -124,15 +112,18 @@ export class ButlerWatchService {
       if (target.kind === 'session') {
         const existing = this.watchedSessions.get(target.sessionId);
         const mode: ButlerWatchMode = target.mode ?? existing?.mode ?? 'notify';
-        const guidance = target.guidance !== undefined ? target.guidance : existing?.guidance;
+        const guidance = resolveWatchGuidance(mode, target.guidance, existing?.guidance);
+        const hasTurnOverride = target.turnId !== undefined || target.skipTurnId !== undefined;
+        const turnId = hasTurnOverride ? target.turnId : existing?.turnId;
+        const skipTurnId = hasTurnOverride ? target.skipTurnId : existing?.skipTurnId;
         const watch: SessionWatchState = {
           sessionId: target.sessionId,
           workspaceId: target.workspaceId,
           title: target.title,
           mode,
           ...(guidance !== undefined ? { guidance } : {}),
-          ...(target.turnId ? { turnId: target.turnId } : {}),
-          ...(target.skipTurnId ? { skipTurnId: target.skipTurnId } : {}),
+          ...(turnId ? { turnId } : {}),
+          ...(skipTurnId ? { skipTurnId } : {}),
           ...(existing?.lastNotifiedKey ? { lastNotifiedKey: existing.lastNotifiedKey } : {}),
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
@@ -153,7 +144,7 @@ export class ButlerWatchService {
       } else {
         const existing = this.watchedWorkflows.get(target.runId);
         const mode: ButlerWatchMode = target.mode ?? existing?.mode ?? 'notify';
-        const guidance = target.guidance !== undefined ? target.guidance : existing?.guidance;
+        const guidance = resolveWatchGuidance(mode, target.guidance, existing?.guidance);
         const watch: WorkflowWatchState = {
           runId: target.runId,
           workspaceId: target.workspaceId,
@@ -181,6 +172,8 @@ export class ButlerWatchService {
 
   unwatch(kind: ButlerWatchTargetKind, id: string | undefined): boolean {
     if (!id) return false;
+    const key = `${kind}:${id}`;
+    pruneNotices(this.pendingNotices, (n) => n.targetKey === key || n.watchKey === key);
     const deletedMem =
       kind === 'session' ? this.watchedSessions.delete(id) : this.watchedWorkflows.delete(id);
     const deletedDb = this.deps.watchRepo?.delete(kind, id) ?? false;
@@ -216,32 +209,7 @@ export class ButlerWatchService {
   }
 
   listActiveWatches(): readonly ButlerActiveWatchSnapshot[] {
-    const snapshots: ButlerActiveWatchSnapshot[] = [];
-    for (const w of this.watchedSessions.values()) {
-      snapshots.push({
-        kind: 'session',
-        id: w.sessionId,
-        workspaceId: w.workspaceId,
-        title: w.title,
-        mode: w.mode,
-        ...(w.guidance !== undefined ? { guidance: w.guidance } : {}),
-        createdAt: w.createdAt,
-        updatedAt: w.updatedAt,
-      });
-    }
-    for (const w of this.watchedWorkflows.values()) {
-      snapshots.push({
-        kind: 'workflow_run',
-        id: w.runId,
-        workspaceId: w.workspaceId,
-        title: w.name,
-        mode: w.mode,
-        ...(w.guidance !== undefined ? { guidance: w.guidance } : {}),
-        createdAt: w.createdAt,
-        updatedAt: w.updatedAt,
-      });
-    }
-    return snapshots;
+    return toActiveWatchSnapshots(this.watchedSessions.values(), this.watchedWorkflows.values());
   }
 
   hasClaimedSessionTurn(sessionId: string, turnId: string): boolean {
@@ -264,6 +232,10 @@ export class ButlerWatchService {
     if (this.disposed) return;
     const watch = this.watchedSessions.get(opts.sessionId);
     if (!watch) return;
+    if (this.isSessionCoveredByWorkflowWatch(opts.sessionId)) {
+      this.unwatch('session', opts.sessionId);
+      return;
+    }
 
     if (watch.skipTurnId && opts.turnId === watch.skipTurnId) {
       watch.skipTurnId = undefined;
@@ -286,6 +258,10 @@ export class ButlerWatchService {
     const statusLabel = opts.finalStatus === 'completed' ? '已完成' : '执行失败';
     recordBoundedKey(this.claimedSessionTurns, `${opts.sessionId}:${opts.turnId}`);
     this.pendingNotices.push({
+      targetKey: `session:${opts.sessionId}`,
+      watchKey: `session:${opts.sessionId}`,
+      workspaceId: opts.workspaceId,
+      kind: 'settled',
       text: formatSessionSettledNotice({
         sessionId: opts.sessionId,
         workspaceId: opts.workspaceId,
@@ -338,13 +314,25 @@ export class ButlerWatchService {
     for (const [rid, w] of this.watchedWorkflows) {
       if (w.workspaceId === workspaceId) this.watchedWorkflows.delete(rid);
     }
+    pruneNotices(this.pendingNotices, (n) => n.workspaceId === workspaceId);
     this.deps.watchRepo?.deleteByWorkspace(workspaceId);
   }
 
   private onUserInputUpdated(sessionId: string, pending: PendingUserInputRequest | null): void {
-    if (this.disposed || !pending) return;
+    if (this.disposed) return;
+    if (!pending) {
+      pruneNotices(
+        this.pendingNotices,
+        (n) => n.targetKey === `session:${sessionId}` && n.kind === 'user_input',
+      );
+      return;
+    }
     const watch = this.watchedSessions.get(sessionId);
-    if (!watch || this.isSessionCoveredByWorkflowWatch(sessionId)) return;
+    if (!watch) return;
+    if (this.isSessionCoveredByWorkflowWatch(sessionId)) {
+      this.unwatch('session', sessionId);
+      return;
+    }
 
     const dedupeKey = `${sessionId}:uin:${pending.requestId}`;
     if (watch.lastNotifiedKey === dedupeKey) return;
@@ -353,6 +341,10 @@ export class ButlerWatchService {
     this.deps.watchRepo?.updateLastNotifiedKey('session', sessionId, dedupeKey, watch.updatedAt);
 
     this.pendingNotices.push({
+      targetKey: `session:${sessionId}`,
+      watchKey: `session:${sessionId}`,
+      workspaceId: watch.workspaceId,
+      kind: 'user_input',
       text: formatSessionUserInputNotice({
         sessionId,
         workspaceId: watch.workspaceId,
@@ -386,6 +378,10 @@ export class ButlerWatchService {
     const { watch, inherited } = resolved;
 
     if (run.status === 'running') {
+      pruneNotices(
+        this.pendingNotices,
+        (n) => n.targetKey === `workflow_run:${run.id}` && n.kind === 'workflow',
+      );
       if (inherited) {
         this.childLastNotifiedKeys.delete(run.id);
       } else {
@@ -421,7 +417,15 @@ export class ButlerWatchService {
       getPendingUserInput: this.deps.getPendingUserInput,
     });
 
+    pruneNotices(
+      this.pendingNotices,
+      (n) => n.targetKey === `workflow_run:${run.id}` && n.kind === 'workflow',
+    );
     this.pendingNotices.push({
+      targetKey: `workflow_run:${run.id}`,
+      watchKey: `workflow_run:${watch.runId}`,
+      workspaceId: run.workspaceId,
+      kind: 'workflow',
       text: formatWorkflowUpdateNotice({
         run,
         mode: watch.mode,

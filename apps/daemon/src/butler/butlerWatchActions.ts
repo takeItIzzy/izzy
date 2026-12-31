@@ -153,7 +153,7 @@ export const BUTLER_WATCH_ACTIONS: readonly ButlerWatchActionEntry[] = [
             workspaceId: session.workspaceId,
             title: session.title,
             mode: args.mode,
-            ...(args.guidance !== undefined ? { guidance: args.guidance } : {}),
+            ...(args.mode === 'delegate' && args.guidance?.trim() ? { guidance: args.guidance } : {}),
             ...(pending ? { pendingUserInput: formatPendingUserInputForButler(pending) } : {}),
           },
           entityRefs: [
@@ -202,7 +202,7 @@ export const BUTLER_WATCH_ACTIONS: readonly ButlerWatchActionEntry[] = [
           workspaceId: run.workspaceId,
           title: run.name,
           mode: args.mode,
-          ...(args.guidance !== undefined ? { guidance: args.guidance } : {}),
+          ...(args.mode === 'delegate' && args.guidance?.trim() ? { guidance: args.guidance } : {}),
           ...(stalledSnapshot ? { stalledSnapshot } : {}),
         },
         entityRefs: [

@@ -153,25 +153,33 @@ export class UserInputCoordinator {
       sessionId,
       pending: null,
     });
-    this.deps.onPendingChanged?.(sessionId, null);
 
-    if (entry.resolveKind === 'sync' && entry.adapter?.resolveUserInput && entry.handle) {
-      await entry.adapter
-        .resolveUserInput(entry.handle, entry.request.requestId, {
-          action: input.action,
-          questions: entry.request.questions,
-          answers: normalizedAnswers,
-        })
-        .catch(() => {
-          // Child process may exit right as response is delivered; finalizeTurn settles turn state.
-        });
-    } else if (entry.resolveKind === 'async' && input.action === 'submit') {
+    if (entry.resolveKind === 'async' && input.action === 'submit') {
       const prompt = formatUserInputAnswersAsPrompt(
         entry.request.questions,
         normalizedAnswers,
         'submit',
       );
-      await this.deps.sendContinuationTurn(sessionId, prompt);
+      try {
+        await this.deps.sendContinuationTurn(sessionId, prompt);
+      } finally {
+        if (!this.pendingBySession.has(sessionId)) {
+          this.deps.onPendingChanged?.(sessionId, null);
+        }
+      }
+    } else {
+      this.deps.onPendingChanged?.(sessionId, null);
+      if (entry.resolveKind === 'sync' && entry.adapter?.resolveUserInput && entry.handle) {
+        await entry.adapter
+          .resolveUserInput(entry.handle, entry.request.requestId, {
+            action: input.action,
+            questions: entry.request.questions,
+            answers: normalizedAnswers,
+          })
+          .catch(() => {
+            // Child process may exit right as response is delivered; finalizeTurn settles turn state.
+          });
+      }
     }
 
     return { ok: true, status, itemId: item.id };

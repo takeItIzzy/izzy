@@ -193,11 +193,20 @@ export class TurnStreamAccumulator {
     this.flushDeltas();
     const id = `sref_${this.turnId}_${sessionId}`;
     if (this.items.has(id)) return;
-    this.upsertItemNow({
+    const item: TurnItem = {
       id,
       seq: this.nextSeq++,
       type: 'session_ref',
       sessionId,
+    };
+    this.items.set(item.id, item);
+    this.dirtyIds.delete(item.id);
+    this.turnRepo.upsertTurnItemsBatch(this.turnId, [item], Date.now());
+    this.eventBus.publish({
+      type: 'turn_item_upsert',
+      sessionId: this.sessionId,
+      turnId: this.turnId,
+      item,
     });
   }
 
