@@ -1,6 +1,9 @@
 import {
   TASK_STATUS_LABELS,
+  isSessionActivelyBoundToWorkflow,
+  parseWorkflowNodeRunLink,
   type ServerWsEvent,
+  type Session,
   type Task,
   type TaskStatus,
   type WorkflowRun,
@@ -123,12 +126,20 @@ export class NotificationEventMatcher {
     }
   }
 
+  private isActivelyBoundWorkflowNode(session: Session): boolean {
+    if (session.kind !== 'workflow_node') return false;
+    const link = parseWorkflowNodeRunLink(session.workflowNodeRunId);
+    if (!link) return false;
+    const run = this.deps.workflowRunRepo?.findById(link.runId);
+    return isSessionActivelyBoundToWorkflow(session, run);
+  }
+
   private matchUserInput(
     event: Extract<ServerWsEvent, { type: 'user_input_updated' }>,
   ): MatchedNotification[] {
     if (!event.pending) return [];
     const session = this.deps.sessionRepo.findById(event.sessionId);
-    if (!session || session.kind === 'workflow_node') return [];
+    if (!session || this.isActivelyBoundWorkflowNode(session)) return [];
     const workspace = this.deps.workspaceRepo.findById(session.workspaceId);
     const firstQuestion = event.pending.questions[0]?.question?.trim();
     return [
@@ -150,7 +161,7 @@ export class NotificationEventMatcher {
   ): MatchedNotification[] {
     if (event.status !== 'failed' && event.status !== 'completed') return [];
     const session = this.deps.sessionRepo.findById(event.sessionId);
-    if (!session || session.kind === 'workflow_node') return [];
+    if (!session || this.isActivelyBoundWorkflowNode(session)) return [];
     if (this.deps.butlerWatch?.hasClaimedSessionTurn(event.sessionId, event.turnId)) {
       return [];
     }

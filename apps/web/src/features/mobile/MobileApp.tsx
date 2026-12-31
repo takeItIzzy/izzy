@@ -53,15 +53,10 @@ export function MobileApp() {
   const workspaceCreationJob = useWorkbenchStore((s) => s.workspaceCreationJob);
   const isButlerRunning = useButlerStore((s) => s.isRunning);
   const hasButlerUnread = useButlerStore((s) => s.hasUnread);
-  const workspaceOrder = useWorkbenchStore((s) => s.workspaceOrder);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
   const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
   const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
-  const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
-  const unreadCompletedSessionIds = useWorkbenchStore((s) => s.unreadCompletedSessionIds);
-  const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
-  const workflowRunIdsByWorkspace = useWorkbenchStore((s) => s.workflowRunIdsByWorkspace);
 
   const router = useMobileRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -184,31 +179,7 @@ export function MobileApp() {
     };
   }, [daemonStatus, focusedSessionId]);
 
-  const hasAttention = useMemo(
-    () =>
-      selectAttentionItems({
-        workspaceOrder,
-        workspacesById,
-        sessionsById,
-        primarySessionIdsByWorkspace,
-        pendingUserInputsBySession,
-        unreadCompletedSessionIds,
-        workflowRunsById,
-        workflowRunIdsByWorkspace,
-        workspaceCreationJob,
-      }).length > 0,
-    [
-      workspaceOrder,
-      workspacesById,
-      sessionsById,
-      primarySessionIdsByWorkspace,
-      pendingUserInputsBySession,
-      unreadCompletedSessionIds,
-      workflowRunsById,
-      workflowRunIdsByWorkspace,
-      workspaceCreationJob,
-    ],
-  );
+  const hasAttention = useWorkbenchStore((s) => selectAttentionItems(s).length > 0);
 
   const { push: routerPush, replaceTopWorkspace, navigateToRunPath, resetToWorkspace } = router;
   const topEntryKindRef = useRef(topEntry?.kind ?? null);

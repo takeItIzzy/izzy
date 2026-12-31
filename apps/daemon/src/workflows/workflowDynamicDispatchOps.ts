@@ -1,5 +1,6 @@
 import {
   MAX_WORKFLOW_NESTING_DEPTH,
+  isSessionActivelyBoundToWorkflow,
   isSubworkflowNode,
   type MessageOrigin,
   type SessionKind,
@@ -74,12 +75,25 @@ export function dispatchDynamicSubworkflowOp(
   }
 
   const isWorkflowNode = input.sessionKind === 'workflow_node';
-  const parentMatch = isWorkflowNode
+  const rawParentMatch = isWorkflowNode
     ? deps.workflowRunRepo.findBySessionId(input.callerSessionId)
     : null;
-  const parentBeforeCheck = parentMatch
-    ? (deps.workflowRunRepo.findById(parentMatch.run.id) ?? parentMatch.run)
+  const rawParentRun = rawParentMatch
+    ? (deps.workflowRunRepo.findById(rawParentMatch.run.id) ?? rawParentMatch.run)
     : null;
+  const isActivelyBoundParent = Boolean(
+    rawParentMatch &&
+      isSessionActivelyBoundToWorkflow(
+        {
+          id: input.callerSessionId,
+          kind: input.sessionKind,
+          workflowNodeRunId: `${rawParentMatch.run.id}:${rawParentMatch.nodeId}`,
+        },
+        rawParentRun,
+      ),
+  );
+  const parentMatch = isActivelyBoundParent ? rawParentMatch : null;
+  const parentBeforeCheck = isActivelyBoundParent ? rawParentRun : null;
   const targetDepth = parentBeforeCheck ? parentBeforeCheck.depth + 1 : 0;
   if (targetDepth >= MAX_WORKFLOW_NESTING_DEPTH) {
     throw new AppError(
@@ -131,43 +145,56 @@ export function dispatchDynamicSubworkflowOp(
   const tx = deps.db.runInTransaction(() => {
     let updatedParent: WorkflowRun | null = null;
 
+    let activeParentMatch: { readonly run: WorkflowRun; readonly nodeId: string } | null = null;
     if (parentMatch) {
       const latestParent =
         deps.workflowRunRepo.findById(parentMatch.run.id) ?? parentMatch.run;
-      const pNodeState = latestParent.nodeStates[parentMatch.nodeId];
-      if (!pNodeState) {
-        throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Parent workflow node state missing');
-      }
-      const activeIds = mergeUniqueIds(
-        pNodeState.waitingSubworkflowRunId ? [pNodeState.waitingSubworkflowRunId] : [],
-        pNodeState.dispatchedChildRunIds ?? [],
+      const stillBound = isSessionActivelyBoundToWorkflow(
+        {
+          id: input.callerSessionId,
+          kind: input.sessionKind,
+          workflowNodeRunId: `${parentMatch.run.id}:${parentMatch.nodeId}`,
+        },
+        latestParent,
       );
-      for (const activeId of activeIds) {
-        const activeChild = deps.workflowRunRepo.findById(activeId);
-        const isBlocking =
-          activeId === pNodeState.waitingSubworkflowRunId
-            ? activeChild && activeChild.status !== 'completed'
-            : activeChild && activeChild.status !== 'completed' && activeChild.status !== 'error';
-        if (activeChild && isBlocking) {
+      if (stillBound) {
+        const pNodeState = latestParent.nodeStates[parentMatch.nodeId];
+        if (!pNodeState) {
+          throw new AppError(409, 'WORKFLOW_INVALID_STATE', 'Parent workflow node state missing');
+        }
+        const activeIds = mergeUniqueIds(
+          pNodeState.waitingSubworkflowRunId ? [pNodeState.waitingSubworkflowRunId] : [],
+          pNodeState.dispatchedChildRunIds ?? [],
+        );
+        for (const activeId of activeIds) {
+          const activeChild = deps.workflowRunRepo.findById(activeId);
+          const isBlocking =
+            activeId === pNodeState.waitingSubworkflowRunId
+              ? activeChild && activeChild.status !== 'completed'
+              : activeChild && activeChild.status !== 'completed' && activeChild.status !== 'error';
+          if (activeChild && isBlocking) {
+            throw new AppError(
+              409,
+              'WORKFLOW_SUBFLOW_ALREADY_ACTIVE',
+              `Node "${parentMatch.nodeId}" already has active subworkflow "${activeChild.id}"`,
+            );
+          }
+        }
+        depth = latestParent.depth + 1;
+        if (depth >= MAX_WORKFLOW_NESTING_DEPTH) {
           throw new AppError(
-            409,
-            'WORKFLOW_SUBFLOW_ALREADY_ACTIVE',
-            `Node "${parentMatch.nodeId}" already has active subworkflow "${activeChild.id}"`,
+            400,
+            'WORKFLOW_MAX_DEPTH_EXCEEDED',
+            `Workflow nesting depth cannot exceed ${MAX_WORKFLOW_NESTING_DEPTH} levels`,
           );
         }
+        parentRunId = latestParent.id;
+        parentNodeId = parentMatch.nodeId;
+        roundInParent = (pNodeState.dispatchedChildRunIds?.length ?? 0) + 1;
+        activeParentMatch = { run: latestParent, nodeId: parentMatch.nodeId };
       }
-      depth = latestParent.depth + 1;
-      if (depth >= MAX_WORKFLOW_NESTING_DEPTH) {
-        throw new AppError(
-          400,
-          'WORKFLOW_MAX_DEPTH_EXCEEDED',
-          `Workflow nesting depth cannot exceed ${MAX_WORKFLOW_NESTING_DEPTH} levels`,
-        );
-      }
-      parentRunId = latestParent.id;
-      parentNodeId = parentMatch.nodeId;
-      roundInParent = (pNodeState.dispatchedChildRunIds?.length ?? 0) + 1;
-    } else {
+    }
+    if (!activeParentMatch) {
       const activePrimaryChild = deps.workflowRunRepo
         .listByParentSessionId(input.callerSessionId)
         .find((c) => c.status !== 'completed' && c.status !== 'error');
@@ -182,7 +209,7 @@ export function dispatchDynamicSubworkflowOp(
 
     const childRun = deps.workflowRunRepo.insert({
       id: newShortId('wfr'),
-      workspaceId: parentMatch ? parentMatch.run.workspaceId : input.workspaceId,
+      workspaceId: activeParentMatch ? activeParentMatch.run.workspaceId : input.workspaceId,
       templateId: resolvedTemplateId,
       seedSessionId: null,
       parentRunId,
@@ -208,14 +235,14 @@ export function dispatchDynamicSubworkflowOp(
       completedAt: null,
     });
 
-    if (parentMatch) {
+    if (activeParentMatch) {
       const latestParent =
-        deps.workflowRunRepo.findById(parentMatch.run.id) ?? parentMatch.run;
-      const pNodeState = latestParent.nodeStates[parentMatch.nodeId]!;
+        deps.workflowRunRepo.findById(activeParentMatch.run.id) ?? activeParentMatch.run;
+      const pNodeState = latestParent.nodeStates[activeParentMatch.nodeId]!;
       if (input.suspendParent) {
         updatedParent = applySuspendForSubworkflow(
           latestParent,
-          parentMatch.nodeId,
+          activeParentMatch.nodeId,
           childRun.id,
           now,
         );
@@ -224,7 +251,7 @@ export function dispatchDynamicSubworkflowOp(
           ...latestParent,
           nodeStates: {
             ...latestParent.nodeStates,
-            [parentMatch.nodeId]: {
+            [activeParentMatch.nodeId]: {
               ...pNodeState,
               dispatchedChildRunIds: mergeUniqueIds(pNodeState.dispatchedChildRunIds ?? [], [
                 childRun.id,

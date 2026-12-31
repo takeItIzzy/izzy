@@ -202,3 +202,31 @@ export const WorkflowRunRefTurnItemSchema = z.object({
   runId: z.string().trim().min(1),
 });
 export type WorkflowRunRefTurnItem = z.infer<typeof WorkflowRunRefTurnItemSchema>;
+
+export function parseWorkflowNodeRunLink(
+  workflowNodeRunId: string | null | undefined,
+): { readonly runId: string; readonly nodeId: string } | null {
+  if (!workflowNodeRunId) return null;
+  const sep = workflowNodeRunId.indexOf(':');
+  if (sep <= 0 || sep >= workflowNodeRunId.length - 1) return null;
+  return {
+    runId: workflowNodeRunId.slice(0, sep),
+    nodeId: workflowNodeRunId.slice(sep + 1),
+  };
+}
+
+export function isSessionActivelyBoundToWorkflow(
+  session:
+    | { readonly id: string; readonly kind: string; readonly workflowNodeRunId?: string }
+    | null
+    | undefined,
+  run: Pick<WorkflowRun, 'id' | 'status' | 'currentNodeId' | 'nodeStates'> | null | undefined,
+): boolean {
+  if (!session || session.kind !== 'workflow_node' || !run) return false;
+  const link = parseWorkflowNodeRunLink(session.workflowNodeRunId);
+  if (!link || run.id !== link.runId) return false;
+  if (run.status === 'completed' || run.status === 'draft') return false;
+  if (run.currentNodeId !== link.nodeId) return false;
+  const sessionIds = run.nodeStates[link.nodeId]?.sessionIds;
+  return Boolean(sessionIds && sessionIds.length > 0 && sessionIds[sessionIds.length - 1] === session.id);
+}

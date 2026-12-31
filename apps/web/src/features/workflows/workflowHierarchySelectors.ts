@@ -1,5 +1,6 @@
 import {
   isSubworkflowNode,
+  parseWorkflowNodeRunLink,
   type ArtifactMeta,
   type Session,
   type WorkflowNodeDef,
@@ -7,17 +8,7 @@ import {
   type WorkflowRun,
 } from '@izzy/shared';
 
-export function parseWorkflowNodeRunLink(
-  workflowNodeRunId: string | null | undefined,
-): { readonly runId: string; readonly nodeId: string } | null {
-  if (!workflowNodeRunId) return null;
-  const sep = workflowNodeRunId.indexOf(':');
-  if (sep <= 0 || sep >= workflowNodeRunId.length - 1) return null;
-  return {
-    runId: workflowNodeRunId.slice(0, sep),
-    nodeId: workflowNodeRunId.slice(sep + 1),
-  };
-}
+export { parseWorkflowNodeRunLink };
 
 export function isSessionWaitingForSubworkflow(
   session: Pick<Session, 'id' | 'kind' | 'workflowNodeRunId'> | null | undefined,

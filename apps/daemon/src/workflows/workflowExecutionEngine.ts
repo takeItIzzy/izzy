@@ -35,6 +35,12 @@ import {
   applyUserInputChangedToRun,
 } from './workflowRunSync';
 import {
+  clearExistingUnreadAndPublish,
+  failWorkflowDispatchRun,
+  findActiveBoundWorkflowRun,
+  markSessionReadAndPublish,
+} from './workflowTurnBinding';
+import {
   applyEnterNode,
   applyNodeDoneAndTraverse,
   resolveNodeSessionAction,
@@ -65,6 +71,7 @@ export interface WorkflowExecutionEngineDeps {
 
 export class WorkflowExecutionEngine {
   private readonly handedOffTurnIds = new Set<string>();
+  private readonly traversedTurnIds = new Set<string>();
   private readonly suspendedTurnIds = new Set<string>();
   private readonly evictOnSettleSessionIds = new Set<string>();
   private hierarchyCoordinator?: WorkflowHierarchyCoordinator;
@@ -88,46 +95,27 @@ export class WorkflowExecutionEngine {
   resolveExtraSystemPrompt(session: Session): string | undefined {
     if (session.kind !== 'workflow_node' || !session.workflowNodeRunId) return undefined;
     const found = this.deps.workflowRunRepo.findBySessionId(session.id);
-    if (!found) return undefined;
-    const node = found.run.graph.nodes.find((n) => n.id === found.nodeId);
-    if (!node) return undefined;
-    return buildWorkflowNodeSystemPrompt(found.run, node);
+    const node = found?.run.graph.nodes.find((n) => n.id === found.nodeId);
+    return found && node ? buildWorkflowNodeSystemPrompt(found.run, node) : undefined;
   }
 
   prepareNodeSession(opts: {
-    readonly run: WorkflowRun;
-    readonly node: WorkflowNodeDef;
-    readonly openTab: boolean;
-    readonly now: number;
+    readonly run: WorkflowRun; readonly node: WorkflowNodeDef; readonly openTab: boolean; readonly now: number;
   }): { readonly session: Session; readonly created: boolean } {
     const state = opts.run.nodeStates[opts.node.id];
     const action = resolveNodeSessionAction(opts.node, state);
     if (action.action === 'reuse') {
       const existing = this.deps.sessionRepo.findById(action.sessionId);
-      if (existing) {
-        return { session: existing, created: false };
-      }
+      if (existing) return { session: existing, created: false };
     }
     if (!isAgentWorkflowNode(opts.node)) {
       throw new AppError(400, 'WORKFLOW_GRAPH_INVALID', `Cannot open session for subworkflow node "${opts.node.id}"`);
     }
-
     const created: Session = {
-      id: newShortId('ses'),
-      workspaceId: opts.run.workspaceId,
-      kind: 'workflow_node',
-      title: opts.node.title,
-      provider: opts.node.provider,
-      providerLocked: false,
-      modelId: opts.node.modelId,
-      thinkingLevel: opts.node.thinkingLevel,
-      workflowNodeRunId: `${opts.run.id}:${opts.node.id}`,
-      status: 'idle',
-      turnCount: 0,
-      openedAt: opts.now,
-      ...(opts.openTab ? {} : { closedAt: opts.now }),
-      createdAt: opts.now,
-      updatedAt: opts.now,
+      id: newShortId('ses'), workspaceId: opts.run.workspaceId, kind: 'workflow_node', title: opts.node.title,
+      provider: opts.node.provider, providerLocked: false, modelId: opts.node.modelId, thinkingLevel: opts.node.thinkingLevel,
+      workflowNodeRunId: `${opts.run.id}:${opts.node.id}`, status: 'idle', turnCount: 0,
+      openedAt: opts.now, ...(opts.openTab ? {} : { closedAt: opts.now }), createdAt: opts.now, updatedAt: opts.now,
     };
     this.deps.sessionRepo.insert(created);
     return { session: created, created: true };
@@ -212,8 +200,8 @@ export class WorkflowExecutionEngine {
         eventBus: this.deps.eventBus,
         orchestrator: this.deps.orchestrator,
         hierarchyCoordinator: this.hierarchyCoordinator,
-        markHandoffTurnSettlement: (sid, node, turnId) =>
-          this.markHandoffTurnSettlement(sid, node, turnId),
+        markHandoffTurnSettlement: (sid, node, turnId, hOpts) =>
+          this.markHandoffTurnSettlement(sid, node, turnId, hOpts),
         dispatchTraverseTransaction: (tOpts) => this.dispatchTraverseTransaction(tOpts),
         dispatchAgentKickoffForTraverse: (kOpts) => this.dispatchAgentKickoffForTraverse(kOpts),
       },
@@ -324,39 +312,28 @@ export class WorkflowExecutionEngine {
           ),
         )
         .catch((err) => {
-          const message = err instanceof Error ? err.message : 'Failed to start workflow node turn';
-          const found = this.deps.workflowRunRepo.findBySessionId(sessionId);
-          if (!found || found.run.currentNodeId !== found.nodeId) return;
-          const prev = found.run.nodeStates[found.nodeId];
-          if (!prev) return;
-          const now = Date.now();
-          const failedRun: WorkflowRun = {
-            ...found.run,
-            status: 'error',
-            errorMessage: message,
-            nodeStates: {
-              ...found.run.nodeStates,
-              [found.nodeId]: { ...prev, status: 'error' },
-            },
-            updatedAt: now,
-          };
-          this.deps.workflowRunRepo.update(failedRun);
-          this.deps.eventBus.publish({ type: 'workflow_run_upserted', run: failedRun });
-          if ((failedRun.parentRunId || failedRun.parentSessionId) && this.hierarchyCoordinator) {
-            this.hierarchyCoordinator.onChildRunSettled({
-              childRun: failedRun,
-              outcome: 'error',
-              summary: message,
-              artifactIds: [],
-              now,
-            });
-          }
+          failWorkflowDispatchRun({
+            workflowRunRepo: this.deps.workflowRunRepo,
+            eventBus: this.deps.eventBus,
+            sessionId,
+            err,
+            onChildError: this.hierarchyCoordinator
+              ? (failedRun, message, now) =>
+                  this.hierarchyCoordinator!.onChildRunSettled({
+                    childRun: failedRun,
+                    outcome: 'error',
+                    summary: message,
+                    artifactIds: [],
+                    now,
+                  })
+              : undefined,
+          });
         });
     });
   }
 
   onTurnStarted(opts: { readonly sessionId: string }): void {
-    const found = this.deps.workflowRunRepo.findBySessionId(opts.sessionId);
+    const found = findActiveBoundWorkflowRun(this.deps.workflowRunRepo, opts.sessionId);
     if (!found) return;
     const nextRun = applyTurnStartedToRun(found.run, found.nodeId, Date.now());
     if (!nextRun) return;
@@ -368,6 +345,7 @@ export class WorkflowExecutionEngine {
   onTurnSettled(opts: {
     readonly sessionId: string;
     readonly turnId: string;
+    readonly turnSeq?: number;
     readonly finalStatus: TurnStatus;
     readonly replySummary: string;
     readonly artifactIds: readonly string[];
@@ -377,11 +355,16 @@ export class WorkflowExecutionEngine {
       void this.deps.processPool.evict(opts.sessionId);
     }
     if (this.handedOffTurnIds.delete(opts.turnId)) {
+      const clearUnread = this.traversedTurnIds.delete(opts.turnId);
+      if (clearUnread && opts.finalStatus === 'completed' && opts.turnSeq !== undefined) {
+        markSessionReadAndPublish(this.deps.sessionRepo, this.deps.eventBus, opts.sessionId, opts.turnSeq);
+      }
       this.suspendedTurnIds.delete(opts.turnId);
       return;
     }
+    this.traversedTurnIds.delete(opts.turnId);
     const wasSuspended = this.suspendedTurnIds.delete(opts.turnId);
-    const found = this.deps.workflowRunRepo.findBySessionId(opts.sessionId);
+    const found = findActiveBoundWorkflowRun(this.deps.workflowRunRepo, opts.sessionId);
     if (!found) return;
     const prevNodeState = found.run.nodeStates[found.nodeId];
     const updated = applyTurnSettledToRun({
@@ -416,7 +399,7 @@ export class WorkflowExecutionEngine {
     readonly sessionId: string;
     readonly pending: PendingUserInputRequest | null;
   }): void {
-    const found = this.deps.workflowRunRepo.findBySessionId(opts.sessionId);
+    const found = findActiveBoundWorkflowRun(this.deps.workflowRunRepo, opts.sessionId);
     if (!found) return;
     const updated = applyUserInputChangedToRun({
       run: found.run,
@@ -469,7 +452,12 @@ export class WorkflowExecutionEngine {
 
   markSeedSessionHandedOff(sessionId: string | null | undefined, fromNode: WorkflowNodeDef): void {
     if (!sessionId) return;
-    this.markHandoffTurnSettlement(sessionId, fromNode, this.deps.orchestrator.getActiveTurnId(sessionId));
+    this.markHandoffTurnSettlement(
+      sessionId,
+      fromNode,
+      this.deps.orchestrator.getActiveTurnId(sessionId),
+      { clearUnreadOnSettle: true },
+    );
   }
 
   listWorkspaceArtifacts(workspaceId: string): StoredArtifact[] { return this.deps.artifactRepo.listByWorkspace(workspaceId); }
@@ -486,13 +474,19 @@ export class WorkflowExecutionEngine {
     sessionId: string | undefined,
     fromNode: WorkflowNodeDef,
     activeTurnId: string | undefined,
+    opts?: { readonly clearUnreadOnSettle?: boolean },
   ): void {
     if (!sessionId) return;
+    if (opts?.clearUnreadOnSettle) {
+      if (activeTurnId) {
+        this.traversedTurnIds.add(activeTurnId);
+      } else {
+        clearExistingUnreadAndPublish(this.deps.sessionRepo, this.deps.eventBus, sessionId);
+      }
+    }
     if (activeTurnId) {
       this.handedOffTurnIds.add(activeTurnId);
-      if (fromNode.reentry === 'new') {
-        this.evictOnSettleSessionIds.add(sessionId);
-      }
+      if (fromNode.reentry === 'new') this.evictOnSettleSessionIds.add(sessionId);
     } else if (fromNode.reentry === 'new') {
       void this.deps.processPool.evict(sessionId);
     }

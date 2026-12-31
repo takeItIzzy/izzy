@@ -79,6 +79,7 @@ export interface NormalizedEntitiesState
   workspacesById: Record<string, Workspace>;
   workspaceOrder: string[];
   sessionsById: Record<string, Session>;
+  sessionIdsByWorkspace: Record<string, string[]>;
   primarySessionIdsByWorkspace: Record<string, string[]>;
   sideSessionIdsByParent: Record<string, string[]>;
   turnsBySession: Record<string, Turn[]>;
@@ -109,6 +110,7 @@ export const INITIAL_ENTITIES_STATE: NormalizedEntitiesState = {
   workspacesById: {},
   workspaceOrder: [],
   sessionsById: {},
+  sessionIdsByWorkspace: {},
   primarySessionIdsByWorkspace: {},
   sideSessionIdsByParent: {},
   turnsBySession: {},
@@ -157,7 +159,7 @@ export function reduceBootstrap(
   for (const s of payload.sessions) {
     sessionsById[s.id] = s;
   }
-  const { primarySessionIdsByWorkspace, sideSessionIdsByParent } =
+  const { sessionIdsByWorkspace, primarySessionIdsByWorkspace, sideSessionIdsByParent } =
     rebuildSessionIndexes(sessionsById);
 
   const { sessionLastCompletedSeqById, sessionLastReadSeqById, unreadCompletedSessionIds } =
@@ -185,6 +187,7 @@ export function reduceBootstrap(
     workspacesById,
     workspaceOrder,
     sessionsById,
+    sessionIdsByWorkspace,
     primarySessionIdsByWorkspace,
     sideSessionIdsByParent,
     queuesBySession: payload.queuesBySession ?? {},
@@ -268,7 +271,7 @@ export function removeWorkspaceEntities<T extends NormalizedEntitiesState>(
     }
   }
 
-  const { primarySessionIdsByWorkspace, sideSessionIdsByParent } =
+  const { sessionIdsByWorkspace, primarySessionIdsByWorkspace, sideSessionIdsByParent } =
     rebuildSessionIndexes(nextSessionsById);
 
   const nextTurns = { ...state.turnsBySession };
@@ -322,6 +325,7 @@ export function removeWorkspaceEntities<T extends NormalizedEntitiesState>(
     workspacesById: nextWorkspaces,
     workspaceOrder: state.workspaceOrder.filter((id) => id !== workspaceId),
     sessionsById: nextSessionsById,
+    sessionIdsByWorkspace,
     primarySessionIdsByWorkspace,
     sideSessionIdsByParent,
     turnsBySession: nextTurns,

@@ -70,6 +70,7 @@ export interface OrchestratorHooks {
     readonly workspaceId: string;
     readonly sessionId: string;
     readonly turnId: string;
+    readonly turnSeq?: number;
     readonly finalStatus: TurnStatus;
     readonly replySummary: string;
     readonly artifactIds: readonly string[];
@@ -327,6 +328,7 @@ export async function runTurnLifecycle(
         workspaceId: workspace.id,
         sessionId: session.id,
         turnId: turn.id,
+        turnSeq: turn.seq,
         finalStatus: 'interrupted',
         replySummary: '',
         artifactIds: [],
@@ -397,6 +399,7 @@ export async function runTurnLifecycle(
         workspaceId: workspace.id,
         sessionId: session.id,
         turnId: turn.id,
+        turnSeq: turn.seq,
         finalStatus,
         replySummary: acc.assistantSummaryText,
         artifactIds: createdArtifactIds,

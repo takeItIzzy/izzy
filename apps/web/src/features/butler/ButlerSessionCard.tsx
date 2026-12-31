@@ -14,7 +14,10 @@ import {
 } from '@/components/patterns/SessionStatusCard';
 import { resolveModelDisplay } from '@/lib/providers';
 import { cn } from '@/lib/utils';
+import { selectWorkspaceStatusAggregate } from '@/features/workspaces/workspaceStatusSelector';
+import { selectOpenMainTabSessions } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import type { WorkspaceCreationJob } from '@/store/workspaceCreationSlice';
 
 export interface ButlerSessionCardViewModel {
   readonly status: SessionStatusCardStatus;
@@ -29,11 +32,13 @@ export interface ButlerSessionCardStoreSlice {
   readonly workspacesById: Readonly<Record<string, Workspace>>;
   readonly directoriesById: Readonly<Record<string, WorkDirectory>>;
   readonly sessionsById: Readonly<Record<string, Session>>;
+  readonly sessionIdsByWorkspace?: Readonly<Record<string, readonly string[]>>;
   readonly primarySessionIdsByWorkspace: Readonly<Record<string, readonly string[]>>;
   readonly pendingUserInputsBySession: Readonly<Record<string, PendingUserInputRequest>>;
   readonly unreadCompletedSessionIds: Readonly<Record<string, true>>;
   readonly workflowRunsById: Readonly<Record<string, WorkflowRun>>;
   readonly workflowRunIdsByWorkspace: Readonly<Record<string, readonly string[]>>;
+  readonly workspaceCreationJob?: Pick<WorkspaceCreationJob, 'workspaceId' | 'phase'> | null;
   readonly models: readonly ModelDescriptor[];
 }
 
@@ -135,70 +140,65 @@ function resolveWorkspaceCardModel(
   const workspace = state.workspacesById[entity.id];
   const title = workspace?.title ?? entity.title;
   const directoryLabel = resolveDirectoryLabel(workspace, state.directoriesById);
-  const sessionIds = state.primarySessionIdsByWorkspace[entity.id] ?? [];
-  const openSessions = sessionIds
-    .map((id) => state.sessionsById[id])
-    .filter((s): s is Session => Boolean(s && s.closedAt === undefined));
+  const openSessions = selectOpenMainTabSessions({
+    workspaceId: entity.id,
+    sessionsById: state.sessionsById,
+    primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
+  });
   const runs = (state.workflowRunIdsByWorkspace[entity.id] ?? [])
     .map((id) => state.workflowRunsById[id])
     .filter((r): r is WorkflowRun => Boolean(r));
+  const agg = selectWorkspaceStatusAggregate(entity.id, state);
 
   let status: SessionStatusCardStatus = 'neutral';
   let statusLabel = '工作区';
   let matchedPreview: string | undefined;
 
-  const pendingSes = openSessions.find((s) => Boolean(state.pendingUserInputsBySession[s.id]));
-  const waitingRun = runs.find((r) => r.status === 'waiting_input');
-  const errorRun = runs.find((r) => r.status === 'error' || r.status === 'paused_limit');
-  const errorSes = openSessions.find((s) => s.status === 'error');
-  const runningSes = openSessions.find((s) => s.status === 'running');
-  const runningRun = runs.find((r) => r.status === 'running');
-  const unreadSes = openSessions.find((s) => Boolean(state.unreadCompletedSessionIds[s.id]));
-  const hasCompletedTurn = openSessions.some((s) => s.turnCount > 0);
-
-  if (pendingSes) {
-    status = 'waiting';
-    statusLabel = '待确认';
-    matchedPreview =
-      state.pendingUserInputsBySession[pendingSes.id]?.questions[0]?.question ?? '等待你的确认';
-  } else if (waitingRun) {
-    status = 'waiting';
-    statusLabel = '待确认';
-    matchedPreview = waitingRun.pendingQuestionPrompt ?? waitingRun.name;
-  } else if (errorRun) {
-    status = 'error';
-    statusLabel = errorRun.status === 'paused_limit' ? '达上限' : '异常';
-    matchedPreview = errorRun.errorMessage ?? errorRun.name;
-  } else if (errorSes) {
-    status = 'error';
-    statusLabel = '异常';
-    matchedPreview = errorSes.title !== title ? errorSes.title : undefined;
-  } else if (runningSes) {
-    status = 'running';
-    statusLabel = '运行中';
-    matchedPreview = runningSes.title !== title ? runningSes.title : undefined;
-  } else if (runningRun) {
-    status = 'running';
-    statusLabel = '运行中';
-    matchedPreview = runningRun.name;
-  } else if (workspace?.status === 'archived') {
-    status = 'neutral';
-    statusLabel = '已归档';
-  } else if (unreadSes || hasCompletedTurn) {
-    status = 'done';
-    statusLabel = '已完成';
-    if (unreadSes && unreadSes.title !== title) {
-      matchedPreview = unreadSes.title;
-    }
-  } else if (!workspace) {
+  if (!workspace) {
     status = 'neutral';
     statusLabel = entity.subtitle.includes('已归档') ? '已归档' : '工作区';
+  } else if (workspace.status === 'archived') {
+    status = 'neutral';
+    statusLabel = '已归档';
+  } else {
+    switch (agg.primary.info.level) {
+      case 'waiting':
+        status = 'waiting';
+        statusLabel = agg.primary.info.label;
+        matchedPreview = agg.primary.preview;
+        break;
+      case 'error':
+        status = 'error';
+        statusLabel = '异常';
+        matchedPreview = agg.primary.preview;
+        break;
+      case 'unread':
+        status = 'done';
+        statusLabel = '已完成';
+        matchedPreview = agg.primary.preview;
+        break;
+      case 'running':
+        status = 'running';
+        statusLabel = '运行中';
+        matchedPreview = agg.primary.preview;
+        break;
+      default: {
+        const hasCompleted =
+          openSessions.some((s) => s.turnCount > 0) || runs.some((r) => r.status === 'completed');
+        if (hasCompleted) {
+          status = 'done';
+          statusLabel = '已完成';
+        }
+        break;
+      }
+    }
   }
 
+  const resolvedMatched = matchedPreview && matchedPreview !== title ? matchedPreview : undefined;
   const fallbackSessionTitle =
     openSessions[0]?.title && openSessions[0].title !== title ? openSessions[0].title : undefined;
-  const preview = matchedPreview ?? fallbackSessionTitle ?? (entity.subtitle || undefined);
-  const footerMeta = workspace ? `${openSessions.length} 会话` : '工作区';
+  const preview = resolvedMatched ?? fallbackSessionTitle ?? (entity.subtitle || undefined);
+  const footerMeta = workspace ? `${agg.sessionCount} 会话` : '工作区';
 
   return {
     status,

@@ -409,7 +409,25 @@ describe('PushNotificationService', () => {
       systemIdleSec: 180,
     };
 
-    // workflow_node session turn_finished & user_input_updated are suppressed
+    // Active workflow run bound to ses_wf_node suppresses session-level pushes
+    const activeWfRun = makeWorkflowRun('running', {
+      id: 'wf_active_suppress',
+      currentNodeId: 'n1',
+      nodeStates: {
+        n1: {
+          status: 'running',
+          round: 1,
+          summary: '',
+          artifactIds: [],
+          sessionIds: ['ses_wf_node'],
+        },
+        n2: { status: 'pending', round: 0, summary: '', artifactIds: [], sessionIds: [] },
+      },
+    });
+    workflowRunRepo.insert(activeWfRun);
+    sessionRepo.adoptAsWorkflowNode('ses_wf_node', `${activeWfRun.id}:n1`, now);
+
+    // Actively bound workflow_node session turn_finished & user_input_updated are suppressed
     eventBus.publish({
       type: 'turn_finished',
       sessionId: 'ses_wf_node',
@@ -441,6 +459,85 @@ describe('PushNotificationService', () => {
     });
     await service.flush();
     expect(mobileDelivered).toHaveLength(1);
+
+    // Once the workflow moves off n1, is historical round, or completes, follow-up turns DO push
+    workflowRunRepo.update({ ...activeWfRun, currentNodeId: 'n2' });
+    currentTime += 5_000;
+    eventBus.publish({
+      type: 'turn_finished',
+      sessionId: 'ses_wf_node',
+      turnId: 't_wf_moved',
+      status: 'completed',
+      completedAt: now,
+    });
+    await service.flush();
+    expect(mobileDelivered).toHaveLength(2);
+    expect(mobileDelivered[1]?.body).toContain('Workflow Node Session');
+
+    workflowRunRepo.update({
+      ...activeWfRun,
+      currentNodeId: 'n1',
+      nodeStates: {
+        ...activeWfRun.nodeStates,
+        n1: {
+          ...activeWfRun.nodeStates.n1!,
+          sessionIds: ['ses_wf_node', 'ses_wf_round2'],
+        },
+      },
+    });
+    currentTime += 5_000;
+    eventBus.publish({
+      type: 'turn_finished',
+      sessionId: 'ses_wf_node',
+      turnId: 't_wf_hist',
+      status: 'completed',
+      completedAt: now,
+    });
+    await service.flush();
+    expect(mobileDelivered).toHaveLength(3);
+
+    workflowRunRepo.update({
+      ...activeWfRun,
+      status: 'completed',
+      currentNodeId: null,
+      completedAt: now,
+    });
+    currentTime += 5_000;
+    eventBus.publish({
+      type: 'turn_finished',
+      sessionId: 'ses_wf_node',
+      turnId: 't_wf_post',
+      status: 'completed',
+      completedAt: now,
+    });
+    currentTime += 5_000;
+    eventBus.publish({
+      type: 'user_input_updated',
+      sessionId: 'ses_wf_node',
+      pending: {
+        requestId: 'req_wf_post',
+        sessionId: 'ses_wf_node',
+        turnId: 't_wf_post',
+        provider: 'codex',
+        origin: 'codex_request_user_input',
+        createdAt: now,
+        questions: [
+          {
+            id: 'q1',
+            question: 'Post workflow confirm?',
+            kind: 'text',
+            required: true,
+            allowCustomInput: true,
+            options: [],
+          },
+        ],
+      },
+    });
+    await service.flush();
+    expect(mobileDelivered).toHaveLength(5);
+    expect(mobileDelivered[4]?.body).toContain('Post workflow confirm?');
+    mobileDelivered.splice(1);
+    currentTime += 5_000;
 
     // Normal user_input pushes + 3s dedup suppresses duplicate
     eventBus.publish({

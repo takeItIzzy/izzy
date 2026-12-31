@@ -56,6 +56,7 @@ export interface WorkflowHandoffOpsDeps {
     sessionId: string | undefined,
     fromNode: WorkflowNodeDef,
     activeTurnId: string | undefined,
+    opts?: { readonly clearUnreadOnSettle?: boolean },
   ) => void;
   readonly dispatchTraverseTransaction: (opts: {
     readonly run: WorkflowRun;
@@ -84,6 +85,7 @@ export function validateHandoffTarget(
   run: WorkflowRun,
   fromNodeId: string,
   edgeId: string | undefined,
+  sourceSessionId?: string,
 ): {
   readonly fromNode: WorkflowNodeDef;
   readonly transition: Exclude<ReturnType<typeof resolveOutgoingTransition>, { kind: 'invalid' }>;
@@ -94,6 +96,16 @@ export function validateHandoffTarget(
       'WORKFLOW_INVALID_STATE',
       `Node "${fromNodeId}" is not the active node of workflow run "${run.id}"`,
     );
+  }
+  if (sourceSessionId) {
+    const ids = run.nodeStates[fromNodeId]?.sessionIds;
+    if (ids && ids.length > 0 && ids[ids.length - 1] !== sourceSessionId) {
+      throw new AppError(
+        409,
+        'WORKFLOW_INVALID_STATE',
+        `Session "${sourceSessionId}" is not the active round of node "${fromNodeId}"`,
+      );
+    }
   }
   if (
     run.status !== 'running' &&
@@ -122,7 +134,7 @@ export async function executeNodeHandoffOp(
   opts: ExecuteNodeHandoffInput,
 ): Promise<CompleteWorkflowNodeOutcome> {
   const { run, fromNodeId } = opts;
-  const initial = validateHandoffTarget(run, fromNodeId, opts.edgeId);
+  const initial = validateHandoffTarget(run, fromNodeId, opts.edgeId, opts.sourceSessionId);
 
   const activeTurnId = opts.sourceSessionId
     ? deps.orchestrator.getActiveTurnId(opts.sourceSessionId)
@@ -141,7 +153,7 @@ export async function executeNodeHandoffOp(
   const latestRun = deps.workflowRunRepo.findById(run.id) ?? run;
   const { fromNode: latestFromNode, transition: latestTransition } =
     latestRun.updatedAt !== run.updatedAt
-      ? validateHandoffTarget(latestRun, fromNodeId, opts.edgeId)
+      ? validateHandoffTarget(latestRun, fromNodeId, opts.edgeId, opts.sourceSessionId)
       : initial;
   const now = Date.now();
 
@@ -235,7 +247,9 @@ export async function executeNodeHandoffOp(
         ),
       ),
     );
-    deps.markHandoffTurnSettlement(opts.sourceSessionId, latestFromNode, activeTurnId);
+    deps.markHandoffTurnSettlement(opts.sourceSessionId, latestFromNode, activeTurnId, {
+      clearUnreadOnSettle: true,
+    });
     const entered = deps.hierarchyCoordinator.enterSubworkflowNode({
       parentRun: traversed,
       node: targetNode,
@@ -270,7 +284,9 @@ export async function executeNodeHandoffOp(
     artifactIds: verifiedArtifactIds,
     now,
   });
-  deps.markHandoffTurnSettlement(opts.sourceSessionId, latestFromNode, activeTurnId);
+  deps.markHandoffTurnSettlement(opts.sourceSessionId, latestFromNode, activeTurnId, {
+    clearUnreadOnSettle: true,
+  });
   if (tx.created) deps.eventBus.publish({ type: 'session_updated', session: tx.session });
   deps.eventBus.publish({ type: 'workflow_run_upserted', run: tx.run });
 

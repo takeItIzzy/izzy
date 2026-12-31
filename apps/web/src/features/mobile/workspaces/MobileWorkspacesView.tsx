@@ -15,6 +15,7 @@ import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
   getWorkspaceAttentionInfo,
   selectAttentionItems,
+  selectRunningAttentionItems,
   type AttentionWorkspaceItem,
 } from './attentionSelector';
 import { MobileHeroAuraCarousel, MobileHomeBentoRow } from './MobileHomeBento';
@@ -44,6 +45,7 @@ export function MobileWorkspacesView({
   const workspaceOrder = useWorkbenchStore((s) => s.workspaceOrder);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
+  const sessionIdsByWorkspace = useWorkbenchStore((s) => s.sessionIdsByWorkspace);
   const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
   const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
   const unreadCompletedSessionIds = useWorkbenchStore((s) => s.unreadCompletedSessionIds);
@@ -60,6 +62,7 @@ export function MobileWorkspacesView({
       workspaceOrder,
       workspacesById,
       sessionsById,
+      sessionIdsByWorkspace,
       primarySessionIdsByWorkspace,
       pendingUserInputsBySession,
       unreadCompletedSessionIds,
@@ -71,6 +74,7 @@ export function MobileWorkspacesView({
       workspaceOrder,
       workspacesById,
       sessionsById,
+      sessionIdsByWorkspace,
       primarySessionIdsByWorkspace,
       pendingUserInputsBySession,
       unreadCompletedSessionIds,
@@ -95,7 +99,7 @@ export function MobileWorkspacesView({
       }
     }
     const attention = selectAttentionItems(attentionInput);
-    const running = attention.filter((it) => it.info.level === 'running');
+    const running = selectRunningAttentionItems(attentionInput);
     return {
       activeList: active,
       archivedList: archived,

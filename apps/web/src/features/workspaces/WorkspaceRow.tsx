@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { selectWorkspaceUnreadShareComments } from '@/store/shareStoreSlice';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import { selectWorkspaceStatusAggregate } from './workspaceStatusSelector';
 
 export interface WorkspaceRowProps {
   workspace: Workspace;
@@ -26,38 +27,9 @@ export function WorkspaceRow({
   const workspaceCreationJob = useWorkbenchStore((s) => s.workspaceCreationJob);
   const isProvisioning =
     workspace.id === '__provisioning__' || workspaceCreationJob?.workspaceId === workspace.id;
-  const isWaitingInput = useWorkbenchStore(
-    (s) =>
-      Object.keys(s.pendingUserInputsBySession).some(
-        (sid) => s.sessionsById[sid]?.workspaceId === workspace.id,
-      ) ||
-      (s.workflowRunIdsByWorkspace[workspace.id] ?? []).some((rid) => {
-        const st = s.workflowRunsById[rid]?.status;
-        return st === 'waiting_input' || st === 'paused_limit' || st === 'error';
-      }),
+  const statusLevel = useWorkbenchStore(
+    (s) => selectWorkspaceStatusAggregate(workspace.id, s).primary.info.level,
   );
-  const isRunning = useWorkbenchStore((s) => {
-    if (isProvisioning) return true;
-    if (
-      (s.workflowRunIdsByWorkspace[workspace.id] ?? []).some(
-        (rid) => s.workflowRunsById[rid]?.status === 'running',
-      )
-    ) {
-      return true;
-    }
-    const primaryIds = s.primarySessionIdsByWorkspace[workspace.id];
-    if (!primaryIds) return false;
-    for (const pid of primaryIds) {
-      if (s.sessionsById[pid]?.status === 'running') return true;
-      const sideIds = s.sideSessionIdsByParent[pid];
-      if (sideIds?.some((sid) => s.sessionsById[sid]?.status === 'running')) return true;
-    }
-    return false;
-  });
-  const hasUnreadCompleted = useWorkbenchStore((s) => {
-    const primaryIds = s.primarySessionIdsByWorkspace[workspace.id];
-    return Boolean(primaryIds?.some((sid) => s.unreadCompletedSessionIds[sid]));
-  });
   const unreadShareComments = useWorkbenchStore((s) =>
     selectWorkspaceUnreadShareComments(s, workspace.id),
   );
@@ -148,15 +120,17 @@ export function WorkspaceRow({
             {unreadShareComments}
           </span>
         ) : null}
-        {isWaitingInput ? (
+        {statusLevel === 'waiting' ? (
           <span aria-label="等待回答" className="inline-flex size-1.5 rounded-full bg-warning" />
-        ) : isRunning ? (
+        ) : statusLevel === 'error' ? (
+          <span aria-label="异常" className="inline-flex size-1.5 rounded-full bg-destructive" />
+        ) : statusLevel === 'unread' ? (
+          <span aria-label="已完成" className="inline-flex size-1.5 rounded-full bg-success" />
+        ) : statusLevel === 'running' ? (
           <span
             aria-label="执行中"
             className="inline-flex size-1.5 animate-pulse rounded-full bg-primary"
           />
-        ) : hasUnreadCompleted && workspace.status === 'active' ? (
-          <span aria-label="已完成" className="inline-flex size-1.5 rounded-full bg-success" />
         ) : null}
         {workspace.status === 'active' && !isProvisioning ? (
           <Button

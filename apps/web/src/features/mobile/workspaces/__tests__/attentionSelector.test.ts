@@ -156,7 +156,7 @@ describe('resolveWorkflowRunSessionId', () => {
 });
 
 describe('selectAttentionItems', () => {
-  it('ranks UserInput > error/paused_limit > running > unread completed and excludes idle/archived', () => {
+  it('ranks waiting (UserInput/paused_limit) > error > unread completed > running and excludes idle/archived', () => {
     const workspacesById = {
       idle: makeWs('idle', 500),
       archived: makeWs('archived', 600, 'archived'),
@@ -213,7 +213,7 @@ describe('selectAttentionItems', () => {
       workflowRunIdsByWorkspace: {},
     });
 
-    expect(items.map((it) => it.workspace.id)).toEqual(['waiting', 'err', 'running', 'unread']);
+    expect(items.map((it) => it.workspace.id)).toEqual(['waiting', 'err', 'unread', 'running']);
     expect(items[0]?.preview).toBe('Confirm migration?');
   });
 
@@ -225,10 +225,26 @@ describe('selectAttentionItems', () => {
       ws_run: makeWs('ws_run', 100),
     };
     const sessionsById: Record<string, Session> = {
-      ses_wait: { ...makeSes('ses_wait', 'ws_wait', 'idle'), kind: 'workflow_node' },
-      ses_err: { ...makeSes('ses_err', 'ws_err', 'error'), kind: 'workflow_node' },
-      ses_limit: { ...makeSes('ses_limit', 'ws_limit', 'idle'), kind: 'workflow_node' },
-      ses_run: { ...makeSes('ses_run', 'ws_run', 'running'), kind: 'workflow_node' },
+      ses_wait: {
+        ...makeSes('ses_wait', 'ws_wait', 'idle'),
+        kind: 'workflow_node',
+        workflowNodeRunId: 'r_wait:n2',
+      },
+      ses_err: {
+        ...makeSes('ses_err', 'ws_err', 'error'),
+        kind: 'workflow_node',
+        workflowNodeRunId: 'r_err:n2',
+      },
+      ses_limit: {
+        ...makeSes('ses_limit', 'ws_limit', 'idle'),
+        kind: 'workflow_node',
+        workflowNodeRunId: 'r_limit:n1',
+      },
+      ses_run: {
+        ...makeSes('ses_run', 'ws_run', 'running'),
+        kind: 'workflow_node',
+        workflowNodeRunId: 'r_run:n2',
+      },
       ses_primary_wait: makeSes('ses_primary_wait', 'ws_wait', 'idle'),
     };
     const workflowRunsById: Record<string, WorkflowRun> = {
@@ -274,8 +290,8 @@ describe('selectAttentionItems', () => {
       })),
     ).toEqual([
       { ws: 'ws_wait', runId: 'r_wait', sesId: 'ses_wait' },
-      { ws: 'ws_err', runId: 'r_err', sesId: 'ses_err' },
       { ws: 'ws_limit', runId: 'r_limit', sesId: 'ses_limit' },
+      { ws: 'ws_err', runId: 'r_err', sesId: 'ses_err' },
       { ws: 'ws_run', runId: 'r_run', sesId: 'ses_run' },
     ]);
     expect(items.find((it) => it.workspace.id === 'ws_run')?.preview).toBe('Exec · 1/2');
@@ -300,7 +316,7 @@ describe('selectAttentionItems', () => {
       workspaceCreationJob: { workspaceId: ws.id, phase: 'provisioning' },
     });
     expect(provisioningItems).toHaveLength(1);
-    expect(provisioningItems[0]?.info).toEqual({ level: 'running', rank: 3, label: '运行中' });
+    expect(provisioningItems[0]?.info).toEqual({ level: 'running', rank: 4, label: '运行中' });
     expect(provisioningItems[0]?.preview).toBe('正在准备新工作区');
 
     const errorItems = selectAttentionItems({
@@ -423,7 +439,7 @@ describe('selectAttentionItems', () => {
       workflowRunIdsByWorkspace: { [ws.id]: [root.id, failedChild.id] },
     });
     expect(items).toHaveLength(1);
-    expect(items[0]?.info).toEqual({ level: 'running', rank: 3, label: '运行中' });
+    expect(items[0]?.info).toEqual({ level: 'running', rank: 4, label: '运行中' });
     expect(items[0]?.targetWorkflowRunId).toBe('r_main');
   });
 
