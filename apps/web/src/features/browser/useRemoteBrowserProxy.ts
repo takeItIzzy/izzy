@@ -6,6 +6,7 @@ import {
   resolveRemotePreviewUrl,
   rewriteCanonicalUrlToProxy,
   rewriteProxyUrlToCanonical,
+  shouldProxyLoopbackUrl,
 } from './remotePreviewResolver';
 
 export type RemoteBrowserProxyStatus = 'idle' | 'resolving' | 'ready' | 'error';
@@ -30,7 +31,11 @@ export function useRemoteBrowserProxy(opts: {
   readonly canonicalUrl: string;
 }): RemoteBrowserProxyState {
   const { enabled, canonicalUrl } = opts;
-  const parsedLoopback = enabled ? parseLoopbackUrl(canonicalUrl) : null;
+  const currentHostname = typeof window !== 'undefined' ? window.location.hostname : null;
+  const parsedLoopback =
+    enabled && shouldProxyLoopbackUrl(canonicalUrl, currentHostname)
+      ? parseLoopbackUrl(canonicalUrl)
+      : null;
   const needsProxy = Boolean(parsedLoopback);
   const targetPort = parsedLoopback?.port ?? null;
 

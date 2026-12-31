@@ -32,8 +32,27 @@ export function parseLoopbackUrl(rawUrl: string): ParsedLoopbackUrl | null {
   }
 }
 
+export function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]'
+  );
+}
+
 export function isLoopbackHttpUrl(rawUrl: string): boolean {
   return parseLoopbackUrl(rawUrl) !== null;
+}
+
+export function shouldProxyLoopbackUrl(
+  canonicalUrl: string,
+  currentHostname?: string | null,
+): boolean {
+  if (!isLoopbackHttpUrl(canonicalUrl)) return false;
+  if (currentHostname && isLoopbackHostname(currentHostname)) return false;
+  return true;
 }
 
 export function rewriteCanonicalUrlToProxy(canonicalUrl: string, proxyOrigin: string): string {

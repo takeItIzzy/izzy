@@ -110,18 +110,18 @@ export function HeroOrbStage({ mode, label }: HeroOrbStageProps) {
       className={cn(
         'pointer-events-none fixed inset-0 z-40 flex items-center justify-center motion-safe:transition-opacity motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]',
         entered
-          ? 'opacity-100 motion-safe:duration-[420ms]'
-          : 'opacity-0 motion-safe:duration-[280ms]',
+          ? 'opacity-100 motion-safe:duration-[320ms]'
+          : 'opacity-0 motion-safe:duration-[240ms]',
       )}
     >
       <div
         className={cn(
-          'motion-safe:transition-[transform,filter] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'motion-safe:transition-[transform,scale] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]',
           entered
-            ? 'scale-100 blur-0 motion-safe:duration-[420ms]'
+            ? 'scale-100 motion-safe:duration-[320ms]'
             : mode === 'hidden' && lastTone === 'success'
-              ? 'scale-[1.08] blur-[6px] motion-safe:duration-[280ms]'
-              : 'scale-[0.74] blur-[8px] motion-safe:duration-[280ms]',
+              ? 'scale-[1.06] motion-safe:duration-[240ms]'
+              : 'scale-[0.88] motion-safe:duration-[240ms]',
         )}
       >
         <HeroAuraOrb tone={lastTone} pulseSeq={pulseSeq} label={label} />

@@ -9,11 +9,13 @@ vi.mock('@/api/mobileApi', () => ({
 
 import {
   clearRemotePreviewCache,
+  isLoopbackHostname,
   isLoopbackHttpUrl,
   parseLoopbackUrl,
   resolveRemotePreviewUrl,
   rewriteCanonicalUrlToProxy,
   rewriteProxyUrlToCanonical,
+  shouldProxyLoopbackUrl,
 } from '../remotePreviewResolver';
 
 beforeEach(() => {
@@ -66,5 +68,24 @@ describe('remotePreviewResolver', () => {
     expect(r1.proxyUrl).toBe('https://d-abcdefghijklmnop123456.example.com/a');
     expect(r2.proxyUrl).toBe('https://d-abcdefghijklmnop123456.example.com/b?x=1');
     expect(r2.canonicalUrl).toBe('http://localhost:5173/b?x=1');
+  });
+
+  it('skips proxying loopback URLs when hosted on a loopback origin', () => {
+    expect(isLoopbackHostname('localhost')).toBe(true);
+    expect(isLoopbackHostname(' 127.0.0.1 ')).toBe(true);
+    expect(isLoopbackHostname('::1')).toBe(true);
+    expect(isLoopbackHostname('[::1]')).toBe(true);
+    expect(isLoopbackHostname('my-mac.ts.net')).toBe(false);
+    expect(isLoopbackHostname('192.168.1.10')).toBe(false);
+    expect(isLoopbackHostname('example.com')).toBe(false);
+
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', '127.0.0.1')).toBe(false);
+    expect(shouldProxyLoopbackUrl('http://localhost:5173/app', 'localhost')).toBe(false);
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', '::1')).toBe(false);
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', 'my-mac.ts.net')).toBe(true);
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', '192.168.1.10')).toBe(true);
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', null)).toBe(true);
+    expect(shouldProxyLoopbackUrl('http://127.0.0.1:5173/app', '')).toBe(true);
+    expect(shouldProxyLoopbackUrl('https://example.com/app', 'my-mac.ts.net')).toBe(false);
   });
 });

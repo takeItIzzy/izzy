@@ -33,9 +33,24 @@ const SIZE_CLASSES: Record<NonNullable<AuraOrbLoaderProps['size']>, string> = {
 
 const TINY_ORB_THRESHOLD_PX = 12;
 
-function isTinyRect(rect: DOMRectReadOnly): boolean {
+export function measureOrbLayoutSize(
+  el: Pick<
+    HTMLElement,
+    'clientWidth' | 'clientHeight' | 'offsetWidth' | 'offsetHeight' | 'getBoundingClientRect'
+  >,
+): { readonly width: number; readonly height: number } {
+  const layoutW = el.clientWidth || el.offsetWidth;
+  const layoutH = el.clientHeight || el.offsetHeight;
+  if (layoutW > 0 && layoutH > 0) {
+    return { width: layoutW, height: layoutH };
+  }
+  const rect = el.getBoundingClientRect();
+  return { width: rect.width, height: rect.height };
+}
+
+function isTinySize(size: { readonly width: number; readonly height: number }): boolean {
   return (
-    rect.width > 0 && rect.height > 0 && Math.max(rect.width, rect.height) <= TINY_ORB_THRESHOLD_PX
+    size.width > 0 && size.height > 0 && Math.max(size.width, size.height) <= TINY_ORB_THRESHOLD_PX
   );
 }
 
@@ -108,20 +123,20 @@ export function AuraOrbLoader({
     const ro =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
-            const nextRect = canvas.getBoundingClientRect();
-            if (isTinyRect(nextRect)) {
+            const nextSize = measureOrbLayoutSize(canvas);
+            if (isTinySize(nextSize)) {
               setMeasuredTiny(true);
               return;
             }
-            if (nextRect.width > 0 && nextRect.height > 0) {
-              handleRef.current?.setSize(nextRect.width, nextRect.height);
+            if (nextSize.width > 0 && nextSize.height > 0) {
+              handleRef.current?.setSize(nextSize.width, nextSize.height);
             }
           })
         : null;
     ro?.observe(canvas);
 
-    const rect = canvas.getBoundingClientRect();
-    if (isTinyRect(rect)) {
+    const size = measureOrbLayoutSize(canvas);
+    if (isTinySize(size)) {
       return () => {
         ro?.disconnect();
       };
@@ -131,8 +146,8 @@ export function AuraOrbLoader({
       tone,
       fresnel,
       pulseSeq,
-      width: rect.width || 20,
-      height: rect.height || 20,
+      width: size.width || 20,
+      height: size.height || 20,
       active: renderActive,
     });
     if (!handle) {
