@@ -304,7 +304,7 @@ pnpm format     # 使用 oxfmt 自动格式化 apps/web
 
 本项目源代码基于 [MIT License](LICENSE) 开源。
 
-预编译的 macOS Apple Silicon DMG 随包分发 [`sharp`](https://github.com/lovell/sharp)（Apache-2.0）及 `@img/sharp-libvips-darwin-arm64`（包含 `libvips` 等动态库，LGPL-3.0-or-later，采用动态加载方式并保留随包上游许可证文件）。
+预编译的 macOS Apple Silicon DMG 随包分发 [`sharp`](https://github.com/lovell/sharp)（Apache-2.0）及动态加载的 `@img/sharp-libvips-darwin-arm64`（含 `libvips` 动态库，LGPL-3.0-or-later），保留随包上游许可声明并在 `Izzy.app/Contents/Resources/daemon/THIRD-PARTY-LICENSES/` 中附带 GNU GPL-3.0 与 GNU LGPL-3.0 许可证全文。
 
 MIT 协议仅授权使用、修改与分发源代码，**不包含** `"Izzy"` 项目名称、品牌标识及应用图标（Logo）的商标使用权；如基于本项目发布衍生产品，请使用独立的名称与品牌标识，并明确标注与本仓库的关系。
 

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   buildCleanLaunchEnv,
   copySharpRuntimeDeps,
+  copyThirdPartyLicenses,
+  REQUIRED_THIRD_PARTY_LICENSE_FILES,
   resolvePackageArch,
   runInstallWithReopen,
   waitForInstalledAppExit,
@@ -263,7 +265,11 @@ describe('copySharpRuntimeDeps', () => {
           name: '@img/sharp-libvips-darwin-arm64',
           os: ['darwin'],
           cpu: ['arm64'],
-          files: { 'lib/libvips.dylib': 'mock-dylib', LICENSE: 'LGPL-3.0-or-later\n' },
+          files: {
+            'lib/libvips.dylib': 'mock-dylib',
+            'README.md': '# @img/sharp-libvips-darwin-arm64\n\nLGPLv3\n',
+            'versions.json': '{"vips":"8.18.8"}\n',
+          },
         },
         {
           name: '@img/sharp-linux-x64',
@@ -315,7 +321,8 @@ describe('copySharpRuntimeDeps', () => {
       await fs.access(path.join(destNodeModulesDir, 'mock-color/package.json'));
       await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/lib/sharp-darwin-arm64.node'));
       await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/lib/libvips.dylib'));
-      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/LICENSE'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/README.md'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/versions.json'));
 
       assert.equal((await fs.lstat(path.join(destNodeModulesDir, 'sharp'))).isSymbolicLink(), false);
       assert.equal(
@@ -353,6 +360,8 @@ describe('copySharpRuntimeDeps', () => {
         await fs.access(path.join(destNodeModulesDir, 'sharp/package.json'));
         await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/package.json'));
         await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/package.json'));
+        await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/README.md'));
+        await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/versions.json'));
         const stat = await fs.lstat(path.join(destNodeModulesDir, 'sharp'));
         assert.equal(stat.isSymbolicLink(), false);
       } finally {
@@ -360,4 +369,48 @@ describe('copySharpRuntimeDeps', () => {
       }
     },
   );
+});
+
+describe('copyThirdPartyLicenses', () => {
+  it('copies verbatim GPL-3.0 and LGPL-3.0 license texts into THIRD-PARTY-LICENSES', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-licenses-'));
+    try {
+      const destLicensesDir = path.join(tmp, 'daemon/THIRD-PARTY-LICENSES');
+      const copied = await copyThirdPartyLicenses({ destLicensesDir });
+
+      assert.deepEqual(copied, REQUIRED_THIRD_PARTY_LICENSE_FILES);
+      assert.ok(copied.includes('GPL-3.0.txt'));
+      assert.ok(copied.includes('LGPL-3.0.txt'));
+
+      const gpl = await fs.readFile(path.join(destLicensesDir, 'GPL-3.0.txt'), 'utf8');
+      assert.match(gpl, /GNU GENERAL PUBLIC LICENSE/);
+      assert.match(gpl, /Version 3, 29 June 2007/);
+
+      const lgpl = await fs.readFile(path.join(destLicensesDir, 'LGPL-3.0.txt'), 'utf8');
+      assert.match(lgpl, /GNU LESSER GENERAL PUBLIC LICENSE/);
+      assert.match(lgpl, /Version 3, 29 June 2007/);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects when a required third-party license file is missing', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-licenses-missing-'));
+    try {
+      const licensesDir = path.join(tmp, 'licenses');
+      await fs.mkdir(licensesDir, { recursive: true });
+      await fs.writeFile(path.join(licensesDir, 'GPL-3.0.txt'), 'mock gpl\n');
+
+      await assert.rejects(
+        () =>
+          copyThirdPartyLicenses({
+            licensesDir,
+            destLicensesDir: path.join(tmp, 'dest'),
+          }),
+        /Missing required artifact/,
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

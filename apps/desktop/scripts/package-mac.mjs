@@ -17,6 +17,7 @@ const INSTALL_PATH = '/Applications/Izzy.app';
 const INSTALL_STAGING_PATH = '/Applications/.Izzy.app.staging';
 const INSTALL_OLD_PATH = '/Applications/.Izzy.app.old';
 const LAUNCH_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE'];
+export const REQUIRED_THIRD_PARTY_LICENSE_FILES = ['GPL-3.0.txt', 'LGPL-3.0.txt'];
 
 const shouldInstall = process.argv.includes('--install');
 const SUPPORTED_ARCHES = new Set(['arm64']);
@@ -168,6 +169,19 @@ export async function copySharpRuntimeDeps({
   return copied;
 }
 
+export async function copyThirdPartyLicenses({
+  licensesDir = path.join(desktopDir, 'licenses'),
+  destLicensesDir,
+}) {
+  await fs.mkdir(destLicensesDir, { recursive: true });
+  for (const filename of REQUIRED_THIRD_PARTY_LICENSE_FILES) {
+    const srcPath = path.join(licensesDir, filename);
+    await assertExists(srcPath, `third-party license (${filename})`);
+    await fs.copyFile(srcPath, path.join(destLicensesDir, filename));
+  }
+  return [...REQUIRED_THIRD_PARTY_LICENSE_FILES];
+}
+
 export function buildCleanLaunchEnv(baseEnv = process.env) {
   const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
   for (const key of LAUNCH_ENV_KEYS) {
@@ -297,6 +311,9 @@ async function main() {
     assertExists(daemonSchema, 'daemon schema'),
     assertExists(webIndex, 'web dist'),
     assertExists(iconIcns, 'mac icon'),
+    ...REQUIRED_THIRD_PARTY_LICENSE_FILES.map((file) =>
+      assertExists(path.join(desktopDir, 'licenses', file), `third-party license (${file})`),
+    ),
   ]);
 
   const desktopPkg = JSON.parse(await fs.readFile(path.join(desktopDir, 'package.json'), 'utf8'));
@@ -347,6 +364,9 @@ async function main() {
       destNodeModulesDir: path.join(stageResourcesDaemonDir, 'node_modules'),
       arch,
     });
+    await copyThirdPartyLicenses({
+      destLicensesDir: path.join(stageResourcesDaemonDir, 'THIRD-PARTY-LICENSES'),
+    });
 
     const appPaths = await packager({
       dir: stageAppDir,
@@ -377,6 +397,14 @@ async function main() {
     }
     const builtAppPath = path.join(appPaths[0], `${APP_NAME}.app`);
     await assertExists(builtAppPath, 'packaged .app bundle');
+    await Promise.all(
+      REQUIRED_THIRD_PARTY_LICENSE_FILES.map((file) =>
+        assertExists(
+          path.join(builtAppPath, 'Contents/Resources/daemon/THIRD-PARTY-LICENSES', file),
+          `bundled third-party license (${file})`,
+        ),
+      ),
+    );
 
     await execFileAsync('codesign', ['--force', '--deep', '--sign', '-', builtAppPath]);
     await execFileAsync('codesign', ['--verify', '--deep', '--strict', builtAppPath]);
