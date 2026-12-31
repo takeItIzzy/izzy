@@ -1,3 +1,4 @@
+import type { ArtifactMediaMetaResponse } from '@izzy/shared';
 import { PanelRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
@@ -14,7 +15,15 @@ export interface MediaPreviewCardProps {
   readonly title: string;
   readonly url?: string;
   readonly previewUrl?: string;
+  readonly lightboxPreviewUrl?: string;
   readonly sizeBytes?: number;
+  readonly allowLoadOriginal?: boolean;
+  readonly isRemote?: boolean;
+  readonly posterUrl?: string;
+  readonly previewStreamUrl?: string;
+  readonly durationSec?: number;
+  readonly previewSizeBytes?: number;
+  readonly fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
   readonly status?: MediaPreviewStatus;
   readonly compact?: boolean;
   readonly displayPath?: string;
@@ -32,7 +41,15 @@ export function MediaPreviewCard({
   title,
   url,
   previewUrl,
+  lightboxPreviewUrl,
   sizeBytes,
+  allowLoadOriginal,
+  isRemote,
+  posterUrl,
+  previewStreamUrl,
+  durationSec,
+  previewSizeBytes,
+  fetchMediaMeta,
   status = 'ready',
   compact = true,
   displayPath,
@@ -88,12 +105,27 @@ export function MediaPreviewCard({
         <ImageArtifactView
           artifact={{ title, rawUrl: url }}
           previewUrl={previewUrl}
+          lightboxPreviewUrl={lightboxPreviewUrl}
+          sizeBytes={sizeBytes}
+          allowLoadOriginal={allowLoadOriginal}
           compact={compact}
           framed={false}
           onPreview={onPreview}
         />
       ) : (
-        <VideoArtifactView artifact={{ rawUrl: url }} compact={compact} framed={false} />
+        <VideoArtifactView
+          artifact={{ title, rawUrl: url, sizeBytes }}
+          isRemote={isRemote}
+          posterUrl={posterUrl}
+          previewStreamUrl={previewStreamUrl}
+          sizeBytes={sizeBytes}
+          durationSec={durationSec}
+          previewSizeBytes={previewSizeBytes}
+          fetchMediaMeta={fetchMediaMeta}
+          compact={compact}
+          framed={false}
+          autoPlay={false}
+        />
       )}
     </div>
   );

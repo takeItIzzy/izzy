@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "IZZY_HOME=\"${IZZY_HOME:-$HOME/.izzy-dev}\" IZZY_PORT=\"${IZZY_PORT:-41932}\" IZZY_HOST=\"${IZZY_HOST:-127.0.0.1}\" IZZY_DISABLE_TAILSCALE_AUTO_SERVE=\"${IZZY_DISABLE_TAILSCALE_AUTO_SERVE:-1}\" tsx watch src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/index.cjs --define:import.meta.dirname=__dirname --external:node:sqlite --external:bufferutil --external:utf-8-validate && cp src/db/schema.sql dist/schema.sql",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/index.cjs --define:import.meta.dirname=__dirname --external:node:sqlite --external:bufferutil --external:utf-8-validate --external:sharp && cp src/db/schema.sql dist/schema.sql",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -14,6 +14,7 @@
     "@hono/node-server": "^2.1.13",
     "@izzy/shared": "workspace:*",
     "hono": "^4.13.0",
+    "sharp": "^0.35.6",
     "web-push": "^4.0.0",
     "ws": "^8.23.4",
     "zod": "^4.6.7"

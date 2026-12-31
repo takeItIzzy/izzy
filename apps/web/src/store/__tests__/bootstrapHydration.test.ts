@@ -1,6 +1,16 @@
-import type { ArtifactMeta, BootstrapResponse, PairedDevice, Workspace } from '@izzy/shared';
-import { describe, expect, it } from 'vitest';
+import type {
+  ArtifactMeta,
+  BootstrapResponse,
+  MediaCapabilities,
+  PairedDevice,
+  Workspace,
+} from '@izzy/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INITIAL_ENTITIES_STATE, reduceBootstrap } from '../entitiesSlice';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function makeWorkspace(id: string): Workspace {
   return {
@@ -131,5 +141,26 @@ describe('reduceBootstrap global metadata hydration', () => {
 
     const cleared = reduceBootstrap(hostState, makeBaseBootstrap());
     expect(cleared.pairedDevices).toBeNull();
+  });
+
+  it('hydrates read-only mediaCapabilities in memory without writing to localStorage', () => {
+    expect(INITIAL_ENTITIES_STATE.mediaCapabilities).toBeNull();
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { setItem });
+
+    const caps: MediaCapabilities = {
+      imageWebp: true,
+      videoPoster: true,
+      videoPreview: false,
+    };
+    const hydrated = reduceBootstrap(
+      INITIAL_ENTITIES_STATE,
+      makeBaseBootstrap({ mediaCapabilities: caps }),
+    );
+    expect(hydrated.mediaCapabilities).toEqual(caps);
+
+    const cleared = reduceBootstrap(hydrated, makeBaseBootstrap());
+    expect(cleared.mediaCapabilities).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
   });
 });

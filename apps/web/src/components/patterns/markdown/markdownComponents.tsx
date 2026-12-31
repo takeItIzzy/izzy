@@ -79,7 +79,14 @@ function MarkdownMediaBlock({
       title={media.title}
       url={media.url}
       previewUrl={media.previewUrl}
+      lightboxPreviewUrl={media.lightboxPreviewUrl}
       sizeBytes={media.sizeBytes}
+      isRemote={media.isRemote}
+      posterUrl={media.posterUrl}
+      previewStreamUrl={media.previewStreamUrl}
+      durationSec={media.durationSec}
+      previewSizeBytes={media.previewSizeBytes}
+      fetchMediaMeta={media.fetchMediaMeta}
       status={cardStatus}
       compact
       displayPath={media.displayPath}

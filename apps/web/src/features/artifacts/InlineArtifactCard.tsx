@@ -12,6 +12,12 @@ import {
 } from '@/components/patterns/SandboxedHtmlFrame';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
+} from '@/lib/mediaDelivery';
 import { useNearViewport } from '@/lib/useNearViewport';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { resolveArtifactDisplayPath, revealArtifactInFinder } from './localFileActions';
@@ -45,6 +51,7 @@ export function InlineArtifactCard({
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
   const workspace = useWorkbenchStore((s) => s.workspacesById[artifact.workspaceId]);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
   const contentCacheKey = pinnedVersion ? `${artifact.id}:${pinnedVersion.id}` : artifact.id;
   const cachedContent = useWorkbenchStore((s) => s.artifactContentById[contentCacheKey]);
   const pathInfo = resolveArtifactDisplayPath(artifact, workspace);
@@ -127,6 +134,31 @@ export function InlineArtifactCard({
   }
 
   if (artifact.kind === 'image' || artifact.kind === 'video') {
+    const isRemote = isRemoteMediaMode();
+    const lightboxDetail =
+      artifact.kind === 'image'
+        ? resolveRemoteDetailImageUrl(
+            effectiveRawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote,
+              width: getCurrentDetailImageWidth(),
+              mimeType: artifact.mimeType,
+            },
+          )
+        : undefined;
+    const videoDelivery =
+      artifact.kind === 'video'
+        ? resolveVideoDelivery(
+            effectiveRawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote,
+              mediaCapabilities,
+              getMediaMeta: (urlPath, signal) => daemonClient.getArtifactMediaMeta(urlPath, signal),
+            },
+          )
+        : undefined;
     return (
       <MediaPreviewCard
         kind={artifact.kind}
@@ -134,9 +166,14 @@ export function InlineArtifactCard({
         url={resolvedArtifact.rawUrl}
         previewUrl={
           artifact.kind === 'image'
-            ? daemonClient.resolveAssetUrl(effectiveRawUrl, { thumbWidth: 720 })
+            ? daemonClient.resolveAssetUrl(effectiveRawUrl, { thumbWidth: 720, format: 'webp' })
             : undefined
         }
+        lightboxPreviewUrl={lightboxDetail?.previewUrl}
+        isRemote={videoDelivery?.isRemote}
+        posterUrl={videoDelivery?.posterUrl}
+        previewStreamUrl={videoDelivery?.previewStreamUrl}
+        fetchMediaMeta={videoDelivery?.fetchMediaMeta}
         sizeBytes={effectiveSizeBytes}
         status="ready"
         compact

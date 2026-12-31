@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -16,29 +17,169 @@ const INSTALL_PATH = '/Applications/Izzy.app';
 const INSTALL_STAGING_PATH = '/Applications/.Izzy.app.staging';
 const INSTALL_OLD_PATH = '/Applications/.Izzy.app.old';
 const LAUNCH_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE'];
+export const REQUIRED_THIRD_PARTY_LICENSE_FILES = ['GPL-3.0.txt', 'LGPL-3.0.txt'];
 
 const shouldInstall = process.argv.includes('--install');
-const SUPPORTED_ARCHES = new Set(['arm64', 'x64']);
+const SUPPORTED_ARCHES = new Set(['arm64']);
 
-export function resolvePackageArch(argv = process.argv, hostArch = process.arch) {
+export function resolvePackageArch(argv = process.argv, _hostArch = process.arch) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--arch') {
       const value = argv[i + 1];
       if (!value || !SUPPORTED_ARCHES.has(value)) {
-        throw new Error(`Unsupported --arch value: ${value ?? '(missing)'} (expected arm64 or x64)`);
+        throw new Error(
+          `Unsupported --arch value: ${value ?? '(missing)'} (macOS packaging only supports arm64)`,
+        );
       }
       return value;
     }
     if (arg.startsWith('--arch=')) {
       const value = arg.slice('--arch='.length);
       if (!value || !SUPPORTED_ARCHES.has(value)) {
-        throw new Error(`Unsupported --arch value: ${value || '(missing)'} (expected arm64 or x64)`);
+        throw new Error(
+          `Unsupported --arch value: ${value || '(missing)'} (macOS packaging only supports arm64)`,
+        );
       }
       return value;
     }
   }
-  return hostArch === 'x64' ? 'x64' : 'arm64';
+  return 'arm64';
+}
+
+function matchesPlatformField(values, target) {
+  if (!Array.isArray(values) || values.length === 0) return true;
+  if (values.includes(`!${target}`)) return false;
+  const positives = values.filter((item) => typeof item === 'string' && !item.startsWith('!'));
+  return positives.length === 0 || positives.includes(target);
+}
+
+async function readJsonFile(filePath) {
+  return JSON.parse(await fs.readFile(filePath, 'utf8'));
+}
+
+async function resolvePackageDir(req, pkgName) {
+  try {
+    return await fs.realpath(path.dirname(req.resolve(`${pkgName}/package.json`)));
+  } catch {
+    // Package exports may omit ./package.json
+  }
+  try {
+    let dir = path.dirname(req.resolve(pkgName));
+    for (let depth = 0; depth < 8; depth += 1) {
+      const candidate = path.join(dir, 'package.json');
+      try {
+        const pkg = await readJsonFile(candidate);
+        if (pkg.name === pkgName) {
+          return await fs.realpath(dir);
+        }
+      } catch {
+        // Keep walking up
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  } catch {
+    // Native-only packages (e.g. libvips) may have no JS entry point
+  }
+  for (const searchPath of req.resolve.paths(pkgName) ?? []) {
+    const candidateDir = path.join(searchPath, pkgName);
+    try {
+      const pkg = await readJsonFile(path.join(candidateDir, 'package.json'));
+      if (pkg.name === pkgName) {
+        return await fs.realpath(candidateDir);
+      }
+    } catch {
+      // Try next search path
+    }
+  }
+  return null;
+}
+
+export async function copySharpRuntimeDeps({
+  daemonDir,
+  destNodeModulesDir,
+  arch = 'arm64',
+  platform = 'darwin',
+}) {
+  await fs.mkdir(destNodeModulesDir, { recursive: true });
+  const rootReq = createRequire(path.join(daemonDir, 'package.json'));
+  const queue = [{ name: 'sharp', req: rootReq, required: true }];
+  const visited = new Set();
+  const copied = [];
+  let sharpOptionalDeps = {};
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (visited.has(current.name)) continue;
+
+    const pkgDir = await resolvePackageDir(current.req, current.name);
+    if (!pkgDir) {
+      if (current.required) {
+        throw new Error(`Unable to resolve required sharp runtime dependency: ${current.name}`);
+      }
+      continue;
+    }
+
+    const pkgJson = await readJsonFile(path.join(pkgDir, 'package.json'));
+    if (
+      !matchesPlatformField(pkgJson.os, platform) ||
+      !matchesPlatformField(pkgJson.cpu, arch)
+    ) {
+      continue;
+    }
+
+    visited.add(current.name);
+    if (current.name === 'sharp' && pkgJson.optionalDependencies) {
+      sharpOptionalDeps = pkgJson.optionalDependencies;
+    }
+
+    const destDir = path.join(destNodeModulesDir, current.name);
+    await fs.rm(destDir, { recursive: true, force: true });
+    await fs.mkdir(path.dirname(destDir), { recursive: true });
+    await fs.cp(pkgDir, destDir, {
+      recursive: true,
+      dereference: true,
+      filter: (src) => src === pkgDir || path.basename(src) !== 'node_modules',
+    });
+    copied.push(current.name);
+
+    const nextReq = createRequire(path.join(pkgDir, 'package.json'));
+    for (const depName of Object.keys(pkgJson.dependencies ?? {})) {
+      if (!visited.has(depName)) {
+        queue.push({ name: depName, req: nextReq, required: true });
+      }
+    }
+    for (const optName of Object.keys(pkgJson.optionalDependencies ?? {})) {
+      if (!visited.has(optName)) {
+        queue.push({ name: optName, req: nextReq, required: false });
+      }
+    }
+  }
+
+  const expected = ['sharp', `@img/sharp-${platform}-${arch}`];
+  const libvipsPkg = `@img/sharp-libvips-${platform}-${arch}`;
+  if (Object.hasOwn(sharpOptionalDeps, libvipsPkg)) {
+    expected.push(libvipsPkg);
+  }
+  for (const pkgName of expected) {
+    await assertExists(path.join(destNodeModulesDir, pkgName), `bundled ${pkgName}`);
+  }
+  return copied;
+}
+
+export async function copyThirdPartyLicenses({
+  licensesDir = path.join(desktopDir, 'licenses'),
+  destLicensesDir,
+}) {
+  await fs.mkdir(destLicensesDir, { recursive: true });
+  for (const filename of REQUIRED_THIRD_PARTY_LICENSE_FILES) {
+    const srcPath = path.join(licensesDir, filename);
+    await assertExists(srcPath, `third-party license (${filename})`);
+    await fs.copyFile(srcPath, path.join(destLicensesDir, filename));
+  }
+  return [...REQUIRED_THIRD_PARTY_LICENSE_FILES];
 }
 
 export function buildCleanLaunchEnv(baseEnv = process.env) {
@@ -170,6 +311,9 @@ async function main() {
     assertExists(daemonSchema, 'daemon schema'),
     assertExists(webIndex, 'web dist'),
     assertExists(iconIcns, 'mac icon'),
+    ...REQUIRED_THIRD_PARTY_LICENSE_FILES.map((file) =>
+      assertExists(path.join(desktopDir, 'licenses', file), `third-party license (${file})`),
+    ),
   ]);
 
   const desktopPkg = JSON.parse(await fs.readFile(path.join(desktopDir, 'package.json'), 'utf8'));
@@ -215,6 +359,14 @@ async function main() {
       fs.copyFile(daemonSchema, path.join(stageResourcesDaemonDir, 'schema.sql')),
       fs.cp(webDist, stageResourcesWebDir, { recursive: true }),
     ]);
+    await copySharpRuntimeDeps({
+      daemonDir: path.join(repoRoot, 'apps/daemon'),
+      destNodeModulesDir: path.join(stageResourcesDaemonDir, 'node_modules'),
+      arch,
+    });
+    await copyThirdPartyLicenses({
+      destLicensesDir: path.join(stageResourcesDaemonDir, 'THIRD-PARTY-LICENSES'),
+    });
 
     const appPaths = await packager({
       dir: stageAppDir,
@@ -245,6 +397,14 @@ async function main() {
     }
     const builtAppPath = path.join(appPaths[0], `${APP_NAME}.app`);
     await assertExists(builtAppPath, 'packaged .app bundle');
+    await Promise.all(
+      REQUIRED_THIRD_PARTY_LICENSE_FILES.map((file) =>
+        assertExists(
+          path.join(builtAppPath, 'Contents/Resources/daemon/THIRD-PARTY-LICENSES', file),
+          `bundled third-party license (${file})`,
+        ),
+      ),
+    );
 
     await execFileAsync('codesign', ['--force', '--deep', '--sign', '-', builtAppPath]);
     await execFileAsync('codesign', ['--verify', '--deep', '--strict', builtAppPath]);

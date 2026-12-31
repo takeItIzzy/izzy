@@ -1,5 +1,5 @@
 import fsp from 'node:fs/promises';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   PatchArtifactsCanvasLayoutRequestSchema,
   ResolveLocalPathRequestSchema,
@@ -10,24 +10,111 @@ import type { ArtifactService } from '../../artifacts/artifactService';
 import type { LocalFileRevealService } from '../../artifacts/localFileRevealService';
 import { isRealPathAllowedInContainment } from '../../artifacts/localPathPolicy';
 import type { LocalPreviewRegistry } from '../../artifacts/localPreviewRegistry';
+import {
+  parseImageFormat,
+  parseThumbnailWidth,
+  type ImageProcessor,
+} from '../../media/imageProcessor';
+import { isVideoMimeType, type VideoProcessor } from '../../media/videoProcessor';
 import { AppError } from '../errors';
 import {
   isHtmlMimeType,
   parseHtmlThumbnailTheme,
   type HtmlThumbnailResolver,
 } from '../htmlThumbnail';
-import { parseThumbnailWidth, type ImageThumbnailResolver } from '../imageThumbnail';
 import { serveFileWithRange } from '../rangeStream';
 import { parseJsonBody } from '../validation';
 
 const IMMUTABLE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
+async function serveArtifactMediaRaw(
+  c: Context,
+  opts: {
+    readonly filePath: string;
+    readonly mimeType: string;
+    readonly defaultCacheControl: string;
+    readonly imageProcessor?: ImageProcessor;
+    readonly videoProcessor?: VideoProcessor;
+  },
+): Promise<Response> {
+  if (isVideoMimeType(opts.mimeType)) {
+    const wantPreview = c.req.query('quality') === 'preview';
+    const resolved =
+      wantPreview && opts.videoProcessor
+        ? await opts.videoProcessor.resolvePreviewVideo(opts.filePath, opts.mimeType)
+        : { filePath: opts.filePath, mimeType: opts.mimeType, variant: 'original' as const };
+    const cacheControl =
+      wantPreview && resolved.variant === 'original' ? 'no-store' : opts.defaultCacheControl;
+    return serveFileWithRange(c, {
+      filePath: resolved.filePath,
+      mimeType: resolved.mimeType,
+      cacheControl,
+      extraHeaders: { 'X-Izzy-Media-Variant': resolved.variant },
+    });
+  }
+
+  const width = parseThumbnailWidth(c.req.query('w'));
+  const format = parseImageFormat(c.req.query('fmt'));
+  const resolved =
+    (width || format) && opts.imageProcessor
+      ? await opts.imageProcessor.resolve(opts.filePath, opts.mimeType, { width, format })
+      : { filePath: opts.filePath, mimeType: opts.mimeType };
+  return serveFileWithRange(c, {
+    filePath: resolved.filePath,
+    mimeType: resolved.mimeType,
+    cacheControl: opts.defaultCacheControl,
+  });
+}
+
+async function serveArtifactPoster(
+  c: Context,
+  opts: {
+    readonly filePath: string;
+    readonly mimeType: string;
+    readonly cacheControl: string;
+    readonly videoProcessor?: VideoProcessor;
+  },
+): Promise<Response> {
+  if (!isVideoMimeType(opts.mimeType)) {
+    throw new AppError(404, 'NOT_FOUND', 'Poster is only available for video artifacts');
+  }
+  const width = parseThumbnailWidth(c.req.query('w')) ?? 480;
+  const format = parseImageFormat(c.req.query('fmt'));
+  const resolved = opts.videoProcessor
+    ? await opts.videoProcessor.resolvePoster(opts.filePath, opts.mimeType, width, format)
+    : null;
+  if (!resolved) {
+    throw new AppError(404, 'NOT_FOUND', 'Video poster unavailable');
+  }
+  return serveFileWithRange(c, {
+    filePath: resolved.filePath,
+    mimeType: resolved.mimeType,
+    cacheControl: opts.cacheControl,
+  });
+}
+
+async function serveArtifactMediaMeta(
+  c: Context,
+  opts: {
+    readonly filePath: string;
+    readonly mimeType: string;
+    readonly videoProcessor?: VideoProcessor;
+  },
+): Promise<Response> {
+  if (!isVideoMimeType(opts.mimeType) || !opts.videoProcessor) {
+    throw new AppError(404, 'NOT_FOUND', 'Media metadata is only available for video artifacts');
+  }
+  const meta = await opts.videoProcessor.probeMediaMeta(opts.filePath, opts.mimeType);
+  return c.json(meta, 200, { 'Cache-Control': 'no-store' });
+}
+
 export function createArtifactRoutes(
   artifactService: ArtifactService,
-  imageThumbnails?: ImageThumbnailResolver,
+  imageProcessor?: ImageProcessor,
   localFileRevealService?: LocalFileRevealService,
   htmlThumbnails?: HtmlThumbnailResolver,
   localPreviewRegistry?: LocalPreviewRegistry,
+  videoProcessor?: VideoProcessor,
 ): Hono {
   const router = new Hono();
 
@@ -89,15 +176,31 @@ export function createArtifactRoutes(
 
     router.get('/local-preview/:grantId/raw', async (c) => {
       const { grant, realFile } = await resolveAllowedGrantFile(c.req.param('grantId'));
-      const width = parseThumbnailWidth(c.req.query('w'));
-      const resolved =
-        width && imageThumbnails
-          ? await imageThumbnails.resolve(realFile, grant.mimeType, width)
-          : { filePath: realFile, mimeType: grant.mimeType };
-      return serveFileWithRange(c, {
-        filePath: resolved.filePath,
-        mimeType: resolved.mimeType,
+      return serveArtifactMediaRaw(c, {
+        filePath: realFile,
+        mimeType: grant.mimeType,
+        defaultCacheControl: 'no-store',
+        imageProcessor,
+        videoProcessor,
+      });
+    });
+
+    router.get('/local-preview/:grantId/poster', async (c) => {
+      const { grant, realFile } = await resolveAllowedGrantFile(c.req.param('grantId'));
+      return serveArtifactPoster(c, {
+        filePath: realFile,
+        mimeType: grant.mimeType,
         cacheControl: 'no-store',
+        videoProcessor,
+      });
+    });
+
+    router.get('/local-preview/:grantId/media-meta', async (c) => {
+      const { grant, realFile } = await resolveAllowedGrantFile(c.req.param('grantId'));
+      return serveArtifactMediaMeta(c, {
+        filePath: realFile,
+        mimeType: grant.mimeType,
+        videoProcessor,
       });
     });
 
@@ -149,15 +252,37 @@ export function createArtifactRoutes(
       c.req.param('id'),
       c.req.param('versionId'),
     );
-    const width = parseThumbnailWidth(c.req.query('w'));
-    const resolved =
-      width && imageThumbnails
-        ? await imageThumbnails.resolve(version.snapshotPath, version.mimeType, width)
-        : { filePath: version.snapshotPath, mimeType: version.mimeType };
-    return serveFileWithRange(c, {
-      filePath: resolved.filePath,
-      mimeType: resolved.mimeType,
+    return serveArtifactMediaRaw(c, {
+      filePath: version.snapshotPath,
+      mimeType: version.mimeType,
+      defaultCacheControl: IMMUTABLE_CACHE_CONTROL,
+      imageProcessor,
+      videoProcessor,
+    });
+  });
+
+  router.get('/artifacts/:id/versions/:versionId/poster', async (c) => {
+    const version = artifactService.getStoredArtifactVersion(
+      c.req.param('id'),
+      c.req.param('versionId'),
+    );
+    return serveArtifactPoster(c, {
+      filePath: version.snapshotPath,
+      mimeType: version.mimeType,
       cacheControl: IMMUTABLE_CACHE_CONTROL,
+      videoProcessor,
+    });
+  });
+
+  router.get('/artifacts/:id/versions/:versionId/media-meta', async (c) => {
+    const version = artifactService.getStoredArtifactVersion(
+      c.req.param('id'),
+      c.req.param('versionId'),
+    );
+    return serveArtifactMediaMeta(c, {
+      filePath: version.snapshotPath,
+      mimeType: version.mimeType,
+      videoProcessor,
     });
   });
 
@@ -228,17 +353,33 @@ export function createArtifactRoutes(
     });
   });
 
+  router.get('/artifacts/:id/poster', async (c) => {
+    const artifact = artifactService.getStoredArtifact(c.req.param('id'));
+    return serveArtifactPoster(c, {
+      filePath: artifact.snapshotPath,
+      mimeType: artifact.mimeType,
+      cacheControl: 'no-store',
+      videoProcessor,
+    });
+  });
+
+  router.get('/artifacts/:id/media-meta', async (c) => {
+    const artifact = artifactService.getStoredArtifact(c.req.param('id'));
+    return serveArtifactMediaMeta(c, {
+      filePath: artifact.snapshotPath,
+      mimeType: artifact.mimeType,
+      videoProcessor,
+    });
+  });
+
   router.get('/artifacts/:id/raw', async (c) => {
     const artifact = artifactService.getStoredArtifact(c.req.param('id'));
-    const width = parseThumbnailWidth(c.req.query('w'));
-    const resolved =
-      width && imageThumbnails
-        ? await imageThumbnails.resolve(artifact.snapshotPath, artifact.mimeType, width)
-        : { filePath: artifact.snapshotPath, mimeType: artifact.mimeType };
-    return serveFileWithRange(c, {
-      filePath: resolved.filePath,
-      mimeType: resolved.mimeType,
-      cacheControl: 'no-store',
+    return serveArtifactMediaRaw(c, {
+      filePath: artifact.snapshotPath,
+      mimeType: artifact.mimeType,
+      defaultCacheControl: 'no-store',
+      imageProcessor,
+      videoProcessor,
     });
   });
 

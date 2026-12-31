@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { FileAttachment } from '@izzy/shared';
 import { sniffImageMimeType } from '../../attachments/imageMimeSniff';
-import { isThumbnailableMimeType } from '../../http/imageThumbnail';
+import { isThumbnailableMimeType } from '../../media/imageProcessor';
 import type { SessionAccessMode } from '../types';
 
 const execFileAsync = promisify(execFile);

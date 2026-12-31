@@ -4,6 +4,7 @@ import type {
   ArchiveWorkspaceRequest,
   ArchiveWorkspaceResponse,
   ArtifactContentResponse,
+  ArtifactMediaMetaResponse,
   BootstrapResponse,
   CancelWorkspaceSetupRequest,
   CancelWorkspaceSetupResponse,
@@ -59,11 +60,12 @@ import type {
   WorkspaceDiffStatResponse,
 } from '@izzy/shared';
 
+import { formatResolvedAssetUrl, type ResolveAssetUrlOptions } from '@/lib/mediaDelivery';
 import { uploadWorkspaceAttachments, type UploadAttachmentsOptions } from './attachmentUpload';
 import { DEFAULT_READ_TIMEOUT_MS, fetchWithTimeout, parseApiErrorResponse } from './httpTransport';
 
 export { DaemonApiError, HttpTimeoutError, isAbortError } from './httpTransport';
-export type { UploadAttachmentsOptions };
+export type { ResolveAssetUrlOptions, UploadAttachmentsOptions };
 
 type RequestOptions = RequestInit & { readonly timeoutMs?: number };
 
@@ -78,25 +80,13 @@ export class DaemonClient {
     return this.connection;
   }
 
-  resolveAssetUrl(relativePath: string, options?: { readonly thumbWidth?: number }): string {
-    if (!relativePath || /^(?:https?:|blob:|data:)/i.test(relativePath)) {
-      return relativePath;
-    }
-    const cleanBase = this.connection.baseUrl.replace(/\/+$/, '');
-    if (!relativePath.startsWith('/api/')) {
-      return `${cleanBase}${relativePath}`;
-    }
-    const params: string[] = [];
-    const thumbWidth = options?.thumbWidth;
-    if (thumbWidth && Number.isFinite(thumbWidth) && thumbWidth > 0) {
-      params.push(`w=${Math.round(thumbWidth)}`);
-    }
-    if (this.connection.token) {
-      params.push(`token=${encodeURIComponent(this.connection.token)}`);
-    }
-    const querySuffix =
-      params.length > 0 ? `${relativePath.includes('?') ? '&' : '?'}${params.join('&')}` : '';
-    return `${cleanBase}${relativePath}${querySuffix}`;
+  resolveAssetUrl(relativePath: string, options?: ResolveAssetUrlOptions): string {
+    return formatResolvedAssetUrl(
+      this.connection.baseUrl,
+      this.connection.token,
+      relativePath,
+      options,
+    );
   }
 
   bootstrap(): Promise<BootstrapResponse> {
@@ -379,6 +369,10 @@ export class DaemonClient {
       ? `/api/artifacts/${encodedId}/versions/${encodeURIComponent(versionId)}/content`
       : `/api/artifacts/${encodedId}/content`;
     return this.requestJson(urlPath);
+  }
+
+  getArtifactMediaMeta(urlPath: string, signal?: AbortSignal): Promise<ArtifactMediaMetaResponse> {
+    return this.requestJson(urlPath, { signal });
   }
 
   listAnnotations(sessionId: string): Promise<ListAnnotationsResponse> {

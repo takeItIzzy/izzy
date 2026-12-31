@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Build macOS DMGs and verify without publishing a GitHub Release'
+        description: 'Build macOS arm64 DMG and verify without publishing a GitHub Release'
         required: false
         type: boolean
         default: true
@@ -45,7 +45,7 @@ jobs:
 
   package-macos:
     needs: verify
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -61,34 +61,33 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      - name: Package macOS apps & DMGs (arm64 + x64)
+      - name: Package macOS app & DMG (arm64)
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             TAG="${GITHUB_REF_NAME}"
           else
             TAG="v$(node -p "require('./package.json').version")"
           fi
-          for ARCH in arm64 x64; do
-            node apps/desktop/scripts/package-mac.mjs --arch="${ARCH}"
-            APP_PATH="apps/desktop/release/Izzy-darwin-${ARCH}/Izzy.app"
-            if [ ! -d "${APP_PATH}" ]; then
-              echo "Missing packaged app: ${APP_PATH}" >&2
-              exit 1
-            fi
-            STAGE_DIR="apps/desktop/release/dmg-stage-${ARCH}"
-            DMG_NAME="Izzy-${TAG}-mac-${ARCH}.dmg"
-            rm -rf "${STAGE_DIR}" "apps/desktop/release/${DMG_NAME}"
-            mkdir -p "${STAGE_DIR}"
-            ditto "${APP_PATH}" "${STAGE_DIR}/Izzy.app"
-            ln -s /Applications "${STAGE_DIR}/Applications"
-            hdiutil create \
-              -volname "Izzy ${TAG}" \
-              -srcfolder "${STAGE_DIR}" \
-              -ov \
-              -format UDZO \
-              "apps/desktop/release/${DMG_NAME}"
-            rm -rf "${STAGE_DIR}"
-          done
+          ARCH="arm64"
+          node apps/desktop/scripts/package-mac.mjs --arch="${ARCH}"
+          APP_PATH="apps/desktop/release/Izzy-darwin-${ARCH}/Izzy.app"
+          if [ ! -d "${APP_PATH}" ]; then
+            echo "Missing packaged app: ${APP_PATH}" >&2
+            exit 1
+          fi
+          STAGE_DIR="apps/desktop/release/dmg-stage-${ARCH}"
+          DMG_NAME="Izzy-${TAG}-mac-${ARCH}.dmg"
+          rm -rf "${STAGE_DIR}" "apps/desktop/release/${DMG_NAME}"
+          mkdir -p "${STAGE_DIR}"
+          ditto "${APP_PATH}" "${STAGE_DIR}/Izzy.app"
+          ln -s /Applications "${STAGE_DIR}/Applications"
+          hdiutil create \
+            -volname "Izzy ${TAG}" \
+            -srcfolder "${STAGE_DIR}" \
+            -ov \
+            -format UDZO \
+            "apps/desktop/release/${DMG_NAME}"
+          rm -rf "${STAGE_DIR}"
           ls -lh apps/desktop/release/*.dmg
 
       - uses: actions/upload-artifact@v4
@@ -120,10 +119,11 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
           cat <<EOF > /tmp/release-notes.md
-          ### 下载安装（macOS）
+          ### 下载安装（macOS Apple Silicon）
+
+          当前官方预编译 DMG **仅支持 Apple Silicon（\`arm64\`）**；其他平台或 Intel Mac 可从源码构建运行。
 
           - **Apple Silicon（M1–M4）**：\`Izzy-${TAG}-mac-arm64.dmg\`
-          - **Intel Mac**：\`Izzy-${TAG}-mac-x64.dmg\`
           - **校验文件**：\`SHA256SUMS.txt\`
 
           将 \`Izzy.app\` 拖入 \`Applications\` 即可。当前安装包使用 **ad-hoc 签名**（未做 Apple 公证），首次打开前若系统提示无法验证开发者，请执行：

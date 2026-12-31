@@ -1,6 +1,7 @@
 import type {
   AuthMeResponse,
   BootstrapResponse,
+  MediaCapabilities,
   ModelDescriptor,
   PairedDevice,
   PendingUserInputRequest,
@@ -102,6 +103,7 @@ export interface NormalizedEntitiesState
   pairedDevices: PairedDevice[] | null;
   recentSessionActivity: RecentSessionActivity | null;
   speechToTextAvailable: boolean;
+  readonly mediaCapabilities: MediaCapabilities | null;
 }
 
 export const INITIAL_ENTITIES_STATE: NormalizedEntitiesState = {
@@ -135,6 +137,7 @@ export const INITIAL_ENTITIES_STATE: NormalizedEntitiesState = {
   pairedDevices: null,
   recentSessionActivity: null,
   speechToTextAvailable: false,
+  mediaCapabilities: null,
 };
 
 export function reduceBootstrap(
@@ -204,6 +207,7 @@ export function reduceBootstrap(
     pairedDevices: payload.pairedDevices ?? null,
     recentSessionActivity: payload.recentSessionActivity ?? prev.recentSessionActivity,
     speechToTextAvailable: Boolean(payload.speechToText?.available),
+    mediaCapabilities: payload.mediaCapabilities ?? null,
   };
 }
 

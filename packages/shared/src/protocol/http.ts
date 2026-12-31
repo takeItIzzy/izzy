@@ -29,6 +29,7 @@ import {
 } from '../domain/userInput';
 import { WorkDirectorySchema, WorkspaceSchema } from '../domain/workspace';
 import { AuthMeResponseSchema } from './httpMobile';
+import { MediaCapabilitiesSchema } from './httpArtifacts';
 import { SpeechCapabilitiesSchema } from './speech';
 
 export const EvictedWorkspaceRefSchema = z.object({
@@ -56,6 +57,7 @@ export const BootstrapResponseSchema = z.object({
   pairedDevices: z.array(PairedDeviceSchema).optional(),
   recentSessionActivity: RecentSessionActivitySchema.optional(),
   speechToText: SpeechCapabilitiesSchema.optional(),
+  mediaCapabilities: MediaCapabilitiesSchema.optional(),
   shares: z.array(ShareMetaSchema).optional(),
   shareDomainConfig: ShareDomainConfigSchema.nullable().optional(),
 });

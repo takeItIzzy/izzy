@@ -4,6 +4,11 @@ import { FileCode2, Globe } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
 import type { LightboxItem } from '@/components/patterns/MediaLightbox';
 import { Button } from '@/components/ui/button';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { cn } from '@/lib/utils';
 import {
   formatWebAnnotationSourceDisplay,
@@ -34,6 +39,8 @@ export function WebAnnotationBubbleList({
   }, [groups]);
 
   if (groups.length === 0) return null;
+  const remoteMedia = isRemoteMediaMode();
+  const detailImageWidth = getCurrentDetailImageWidth();
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -71,7 +78,18 @@ export function WebAnnotationBubbleList({
                   ? daemonClient.resolveAssetUrl(att.assetUrl)
                   : undefined;
                 const thumbUrl = att?.assetUrl
-                  ? daemonClient.resolveAssetUrl(att.assetUrl, { thumbWidth: 240 })
+                  ? daemonClient.resolveAssetUrl(att.assetUrl, { thumbWidth: 240, format: 'webp' })
+                  : undefined;
+                const detailImage = att?.assetUrl
+                  ? resolveRemoteDetailImageUrl(
+                      att.assetUrl,
+                      (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                      {
+                        isRemote: remoteMedia,
+                        width: detailImageWidth,
+                        mimeType: att.mimeType,
+                      },
+                    )
                   : undefined;
                 const target = formatWebAnnotationTargetSummary(group.anchor);
                 const hasMultiple = group.comments.length > 1;
@@ -86,7 +104,16 @@ export function WebAnnotationBubbleList({
                           aria-label={att.name}
                           onClick={(ev) =>
                             onPreviewAttachment(
-                              { title: sourceLabel, url: rawUrl },
+                              {
+                                title: sourceLabel,
+                                url: rawUrl,
+                                ...(detailImage?.previewUrl
+                                  ? { previewUrl: detailImage.previewUrl }
+                                  : {}),
+                                ...(att.sizeBytes !== undefined
+                                  ? { sizeBytes: att.sizeBytes }
+                                  : {}),
+                              },
                               ev.currentTarget,
                             )
                           }

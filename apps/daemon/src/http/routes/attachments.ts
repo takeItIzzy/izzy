@@ -3,7 +3,11 @@ import { Hono } from 'hono';
 import type { AttachmentService } from '../../attachments/attachmentService';
 import { requireDaemonBearer, type AuthVariables } from '../authMiddleware';
 import { AppError } from '../errors';
-import { parseThumbnailWidth, type ImageThumbnailResolver } from '../imageThumbnail';
+import {
+  parseImageFormat,
+  parseThumbnailWidth,
+  type ImageProcessor,
+} from '../../media/imageProcessor';
 import { serveFileWithRange } from '../rangeStream';
 import { parseJsonBody } from '../validation';
 
@@ -42,7 +46,7 @@ function parseContentLength(raw: string | undefined): number | undefined {
 
 export function createAttachmentRoutes(
   attachmentService: AttachmentService,
-  imageThumbnails?: ImageThumbnailResolver,
+  imageProcessor?: ImageProcessor,
 ): Hono<{ Variables: AuthVariables }> {
   const router = new Hono<{ Variables: AuthVariables }>();
 
@@ -81,9 +85,10 @@ export function createAttachmentRoutes(
   router.get('/attachments/:id/raw', async (c) => {
     const att = attachmentService.getAttachment(c.req.param('id'));
     const width = parseThumbnailWidth(c.req.query('w'));
+    const format = parseImageFormat(c.req.query('fmt'));
     const resolved =
-      width && imageThumbnails
-        ? await imageThumbnails.resolve(att.localPath, att.mimeType, width)
+      (width || format) && imageProcessor
+        ? await imageProcessor.resolve(att.localPath, att.mimeType, { width, format })
         : { filePath: att.localPath, mimeType: att.mimeType };
     return serveFileWithRange(c, {
       filePath: resolved.filePath,

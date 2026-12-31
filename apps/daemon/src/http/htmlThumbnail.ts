@@ -8,7 +8,7 @@ import {
   type DesktopHtmlThumbnailRequest,
   type HtmlThumbnailTheme,
 } from '@izzy/shared';
-import type { ResolvedAssetFile } from './imageThumbnail';
+import type { ResolvedAssetFile } from '../media/imageProcessor';
 
 export const HTML_THUMB_WIDTH = 1280;
 export const HTML_THUMB_HEIGHT = 1600;

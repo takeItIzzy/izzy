@@ -1,17 +1,24 @@
 import type { LocalFilePreviewDescriptor } from '@izzy/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { formatResolvedAssetUrl, type ResolveAssetUrlOptions } from '@/lib/mediaDelivery';
 import { EphemeralLocalPreviewSheet } from '../EphemeralLocalPreviewSheet';
 
 vi.mock('@/api/daemonClient', () => ({
   daemonClient: {
-    resolveAssetUrl: (u: string) => `http://127.0.0.1:41931${u}?token=t`,
+    resolveAssetUrl: (u: string, opts?: ResolveAssetUrlOptions) =>
+      formatResolvedAssetUrl('http://127.0.0.1:41931', 't', u, opts),
     requestJson: vi.fn(() =>
       Promise.resolve({ content: '# Hi', mimeType: 'text/markdown', sizeBytes: 4, updatedAt: 1 }),
     ),
+    getArtifactMediaMeta: vi.fn(),
   },
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('EphemeralLocalPreviewSheet', () => {
   it('renders ephemeral HTML preview header without Prev/Next canvas buttons or origin-session jump bar', () => {
@@ -77,7 +84,24 @@ describe('EphemeralLocalPreviewSheet', () => {
     expect(imgHtml).not.toContain('max-h-[540px]');
     expect(imgHtml).not.toContain('rounded-xl border border-border');
     expect(imgHtml).not.toContain('shadow-card');
+    expect(imgHtml).toContain(
+      'src="http://127.0.0.1:41931/api/local-preview/lp_img/raw?w=1600&amp;fmt=webp&amp;token=t"',
+    );
+    expect(imgHtml).toContain('原图 · 2.0 KB');
 
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2, izzyDesktop: {} });
+    const localImgHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <EphemeralLocalPreviewSheet workspaceId="ws_1" preview={imgPreview} onBack={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(localImgHtml).toContain(
+      'src="http://127.0.0.1:41931/api/local-preview/lp_img/raw?token=t"',
+    );
+    expect(localImgHtml).not.toContain('fmt=webp');
+    expect(localImgHtml).not.toContain('data-original-image-button="true"');
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2 });
     const videoPreview: LocalFilePreviewDescriptor = {
       kind: 'video',
       title: 'clip.mp4',
@@ -92,10 +116,26 @@ describe('EphemeralLocalPreviewSheet', () => {
       </TooltipProvider>,
     );
     expect(videoHtml).toContain('flex min-h-0 flex-1 items-center justify-center overflow-clip');
+    expect(videoHtml).toContain('data-video-stage="true"');
     expect(videoHtml).toContain('max-h-full');
     expect(videoHtml).toContain('max-w-full');
     expect(videoHtml).not.toContain('max-h-[520px]');
-    expect(videoHtml).not.toContain('rounded-xl border border-border');
-    expect(videoHtml).not.toContain('shadow-card');
+    expect(videoHtml).toContain('rounded-xl border border-border shadow-card');
+    expect(videoHtml).toContain('data-player-quality="preview"');
+    expect(videoHtml).toContain('preload="none"');
+    expect(videoHtml).not.toContain('autoPlay');
+    expect(videoHtml).toContain(
+      'src="http://127.0.0.1:41931/api/local-preview/lp_vid/poster?w=480&amp;fmt=webp&amp;token=t"',
+    );
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2, izzyDesktop: {} });
+    const localVideoHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <EphemeralLocalPreviewSheet workspaceId="ws_1" preview={videoPreview} onBack={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(localVideoHtml).toContain('data-player-quality="original"');
+    expect(localVideoHtml).toContain('autoPlay=""');
+    expect(localVideoHtml).toContain('preload="auto"');
   });
 });

@@ -1,13 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ArtifactMeta } from '@izzy/shared';
+import { useRef, useState } from 'react';
+import type { ArtifactMediaMetaResponse, ArtifactMeta } from '@izzy/shared';
 import { ImageOff, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { LightboxItem } from './MediaLightbox';
+import { OriginalImageButton } from './OriginalImageButton';
+import { useOnDemandOriginalImage, type OriginalImageStatus } from './useOnDemandOriginalImage';
+import { MediaVideoPlayer, type VideoPlayerUiStateOverride } from './video';
 
 export interface ImageArtifactViewProps {
-  artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'>;
+  artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'> & { readonly sizeBytes?: number };
   previewUrl?: string;
+  lightboxPreviewUrl?: string;
+  sizeBytes?: number;
+  allowLoadOriginal?: boolean;
+  originalState?: OriginalImageStatus;
+  onRequestOriginal?: () => void;
   compact?: boolean;
   framed?: boolean;
   fillHeight?: boolean;
@@ -20,24 +28,46 @@ export interface ImageArtifactViewProps {
 export function ImageArtifactView({
   artifact,
   previewUrl,
+  lightboxPreviewUrl,
+  sizeBytes,
+  allowLoadOriginal = false,
+  originalState,
+  onRequestOriginal,
   compact = false,
   framed = true,
   fillHeight = false,
   onPreview,
 }: ImageArtifactViewProps) {
   const url = artifact.rawUrl;
-  const displayUrl = previewUrl ?? url;
+  const effectiveSizeBytes = sizeBytes ?? artifact.sizeBytes;
   const imgRef = useRef<HTMLImageElement>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { displayUrl, isShowingOriginal, isLoadingOriginal, showOriginalButton, requestOriginal } =
+    useOnDemandOriginalImage({
+      previewUrl,
+      originalUrl: url,
+      allowLoadOriginal,
+      controlledState: originalState,
+      onRequestOriginal,
+    });
   const hasError = failedUrl === displayUrl;
 
   const triggerPreview = () => {
     if (!onPreview) return;
     const img = imgRef.current;
+    const candidateLightboxPreviewUrl = isShowingOriginal
+      ? undefined
+      : (lightboxPreviewUrl ?? (allowLoadOriginal ? previewUrl : undefined));
+    const nextLightboxPreviewUrl =
+      candidateLightboxPreviewUrl && candidateLightboxPreviewUrl !== url
+        ? candidateLightboxPreviewUrl
+        : undefined;
     onPreview(
       {
         title: artifact.title,
         url,
+        ...(nextLightboxPreviewUrl ? { previewUrl: nextLightboxPreviewUrl } : {}),
+        ...(effectiveSizeBytes !== undefined ? { sizeBytes: effectiveSizeBytes } : {}),
         naturalWidth: img?.naturalWidth || undefined,
         naturalHeight: img?.naturalHeight || undefined,
       },
@@ -90,61 +120,56 @@ export function ImageArtifactView({
             : cn('mx-auto', compact ? 'max-h-[300px]' : 'max-h-[540px]'),
         )}
       />
-      {onPreview ? (
-        <Button
-          variant="outline"
-          size="icon-xs"
-          title="放大"
-          aria-label="放大"
-          onClick={triggerPreview}
-          className="absolute top-2.5 right-2.5 bg-card/90 opacity-0 transition-opacity group-hover:opacity-100"
-        >
-          <Maximize2 className="size-3.5" />
-        </Button>
+      {showOriginalButton || onPreview ? (
+        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+          {onPreview ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-xs"
+              title="放大"
+              aria-label="放大"
+              onClick={triggerPreview}
+              className="bg-card/90 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            >
+              <Maximize2 className="size-3.5" />
+            </Button>
+          ) : null}
+          {showOriginalButton ? (
+            <OriginalImageButton
+              sizeBytes={effectiveSizeBytes}
+              loading={isLoadingOriginal}
+              onClick={requestOriginal}
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
 }
 
-export interface VideoPlaybackController {
-  currentTime: number;
-  readonly readyState: number;
-  play(): Promise<void> | void;
-  pause(): void;
-}
-
-export function syncVideoPlayback(
-  video: VideoPlaybackController,
-  options: { readonly active?: boolean; readonly autoPlay?: boolean },
-): void {
-  if (options.active === false) {
-    video.pause();
-    return;
-  }
-  if (options.autoPlay && options.active) {
-    if (video.readyState > 0 && video.currentTime > 0) {
-      video.currentTime = 0;
-    }
-    const playResult = video.play();
-    if (playResult && typeof playResult.catch === 'function') {
-      playResult.catch(() => {
-        /* ignore autoplay policy or abort rejection */
-      });
-    }
-  }
-}
-
 export interface VideoArtifactViewProps {
-  artifact: Pick<ArtifactMeta, 'rawUrl'>;
+  artifact: Pick<ArtifactMeta, 'rawUrl'> & {
+    readonly title?: string;
+    readonly sizeBytes?: number;
+  };
   compact?: boolean;
   framed?: boolean;
   fillHeight?: boolean;
   active?: boolean;
   autoPlay?: boolean;
+  isRemote?: boolean;
+  posterUrl?: string;
+  previewStreamUrl?: string;
+  sizeBytes?: number;
+  durationSec?: number;
+  previewSizeBytes?: number;
+  fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
+  uiStateOverride?: VideoPlayerUiStateOverride;
 }
 
 /**
- * Video artifact player wrapped in a media frame.
+ * Video artifact player wrapped in a media frame, delegating playback UI to `MediaVideoPlayer`.
  */
 export function VideoArtifactView({
   artifact,
@@ -153,44 +178,42 @@ export function VideoArtifactView({
   fillHeight = false,
   active,
   autoPlay = false,
+  isRemote = false,
+  posterUrl,
+  previewStreamUrl,
+  sizeBytes,
+  durationSec,
+  previewSizeBytes,
+  fetchMediaMeta,
+  uiStateOverride,
 }: VideoArtifactViewProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const shouldAutoPlay = Boolean(autoPlay && active);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    syncVideoPlayback(video, { active, autoPlay });
-    return () => {
-      video.pause();
-    };
-  }, [active, autoPlay, artifact.rawUrl]);
+  const effectiveSizeBytes = sizeBytes ?? artifact.sizeBytes;
+  const effectiveAutoPlay = isRemote ? false : autoPlay;
 
   return (
     <div
       className={cn(
         fillHeight
           ? 'flex min-h-0 flex-1 items-center justify-center overflow-clip bg-background p-4'
-          : 'overflow-hidden bg-media-scrim',
+          : 'overflow-hidden bg-[var(--ds-player-stage-bg)]',
         framed && 'rounded-xl border border-border',
       )}
     >
-      <video
-        ref={videoRef}
-        key={artifact.rawUrl}
+      <MediaVideoPlayer
         src={artifact.rawUrl}
-        controls
-        autoPlay={shouldAutoPlay}
-        playsInline
-        preload={shouldAutoPlay ? 'auto' : compact ? 'none' : 'metadata'}
-        width={compact ? 640 : undefined}
-        height={compact ? 360 : undefined}
-        className={cn(
-          'block',
-          fillHeight
-            ? 'h-auto max-h-full w-auto max-w-full min-h-0 min-w-0 rounded-lg bg-media-scrim object-contain'
-            : cn('w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
-        )}
+        title={artifact.title}
+        posterUrl={posterUrl}
+        previewStreamUrl={previewStreamUrl}
+        isRemote={isRemote}
+        sizeBytes={effectiveSizeBytes}
+        durationSec={durationSec}
+        previewSizeBytes={previewSizeBytes}
+        active={active}
+        autoPlay={effectiveAutoPlay}
+        compact={compact}
+        fillHeight={fillHeight}
+        fetchMediaMeta={fetchMediaMeta}
+        uiStateOverride={uiStateOverride}
       />
     </div>
   );

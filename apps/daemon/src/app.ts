@@ -36,7 +36,6 @@ import { createAuthMiddleware } from './http/authMiddleware';
 import { createCompressionMiddleware } from './http/compressionMiddleware';
 import { AppError } from './http/errors';
 import { createDefaultHtmlThumbnailResolver, type HtmlThumbnailRendererClient } from './http/htmlThumbnail';
-import { createImageThumbnailResolver } from './http/imageThumbnail';
 import { createAnnotationRoutes } from './http/routes/annotations';
 import { createArtifactPreviewRoutes } from './http/routes/artifactPreview';
 import { createArtifactRoutes } from './http/routes/artifacts';
@@ -49,6 +48,8 @@ import { createTaskRoutes } from './http/routes/tasks';
 import { createWorkflowRoutes } from './http/routes/workflows';
 import { createWorkspaceRoutes } from './http/routes/workspaces';
 import { EventBus } from './http/wsHub';
+import { createMediaModule } from './media/createMediaModule';
+import type { HostMediaToolchain, MediaCapabilityProbeDeps } from './media/mediaCapabilities';
 import { McpBridgeServer } from './mcp/mcpBridgeServer';
 import type { TailscaleOriginDetector } from './mobile/authTypes';
 import { createMobileModule } from './mobile/createMobileModule';
@@ -151,6 +152,8 @@ export interface CreateDaemonOptions {
   readonly lanOriginProvider?: () => string | null;
   readonly getListeningPort?: () => number;
   readonly speechWorker?: SpeechWorkerClient;
+  readonly mediaProbeDeps?: MediaCapabilityProbeDeps;
+  readonly mediaToolchain?: HostMediaToolchain;
 }
 
 export function createDaemonContainer(
@@ -382,9 +385,9 @@ export function createDaemonContainer(
           : /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)
             ? origin
             : '',
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'X-Attachment-Name'],
-      exposeHeaders: ['ETag', 'Content-Range', 'Accept-Ranges', 'Server-Timing'],
+      exposeHeaders: ['ETag', 'Content-Range', 'Accept-Ranges', 'Server-Timing', 'X-Izzy-Media-Variant'],
     }),
   );
 
@@ -415,6 +418,10 @@ export function createDaemonContainer(
   mcpBridge.setAnnotationRepo(annotationRepo);
   const speechWorker = options.speechWorker ?? new SpeechWorkerClient();
   const speechWsHandler = new SpeechWsHandler(speechWorker);
+  const mediaModule = createMediaModule(config, {
+    probeDeps: options.mediaProbeDeps,
+    toolchain: options.mediaToolchain,
+  });
   app.use('/api/*', createAuthMiddleware(mobileModule.authService));
   mobileModule.mountRoutes(app);
   shareModule.mountRoutes(app);
@@ -426,6 +433,7 @@ export function createDaemonContainer(
       getAuthMe: (authCtx) => ({ principalKind: authCtx.kind, device: authCtx.deviceId ? mobileModule.authService.getDevice(authCtx.deviceId) : null, pushSupported: mobileModule.pushNotificationService.isSupported() }),
       artifactRepo, turnRepo, listPairedDevices: () => mobileModule.authService.listDevices(),
       getSpeechCapabilities: () => speechWorker.getCapabilities(),
+      getMediaCapabilities: () => mediaModule.toolchain.getCapabilities(),
       listShares: () => shareModule.shareService.listAllShares(),
       getShareDomainConfig: () => shareModule.shareService.getDomainConfig(),
     }),
@@ -436,12 +444,9 @@ export function createDaemonContainer(
   app.route('/api', createTaskRoutes(taskService));
   app.route('/api', createWorkflowRoutes(workflowTemplateService, workflowRunService));
   app.route('/api', createAnnotationRoutes(annotationService));
-  const imageThumbnails = createImageThumbnailResolver({
-    cacheDir: path.join(config.izzyHome, 'cache', 'thumbs'),
-  });
   const htmlThumbnails = createDefaultHtmlThumbnailResolver(config, options.htmlThumbnailRenderer);
-  app.route('/api', createAttachmentRoutes(attachmentService, imageThumbnails));
-  app.route('/api', createArtifactRoutes(artifactService, imageThumbnails, localFileRevealService, htmlThumbnails, localPreviewRegistry));
+  app.route('/api', createAttachmentRoutes(attachmentService, mediaModule.imageProcessor));
+  app.route('/api', createArtifactRoutes(artifactService, mediaModule.imageProcessor, localFileRevealService, htmlThumbnails, localPreviewRegistry, mediaModule.videoProcessor));
   app.route('/api', createModelRoutes(modelCatalogService));
   app.route('/api', createButlerRoutes({ orchestrator: butlerOrchestrator, memoryService: butlerMemoryService, actionExecutor: butlerActionExecutor }));
   app.route('/', createArtifactPreviewRoutes(artifactService, previewSigner, localPreviewRegistry));
@@ -496,6 +501,7 @@ export function createDaemonContainer(
     remotePreviewService,
     remotePreviewGateway,
     async close() {
+      mediaModule.dispose();
       shareModule.dispose();
       speechWsHandler.close();
       speechWorker.dispose();

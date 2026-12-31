@@ -16,6 +16,11 @@ import type { LightboxItem } from '@/components/patterns/MediaLightbox';
 import { MessageOriginCapsule } from '@/components/patterns/MessageOriginCapsule';
 import { QuoteReferenceCard } from '@/components/patterns/QuoteReferenceCard';
 import { Button } from '@/components/ui/button';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { WebAnnotationBubbleList } from '@/features/web-annotations/WebAnnotationBubbleList';
@@ -38,13 +43,27 @@ function AttachmentStrip({
   readonly onPreview: (item: LightboxItem, sourceEl?: HTMLElement | null) => void;
 }) {
   if (attachments.length === 0) return null;
+  const remoteMedia = isRemoteMediaMode();
+  const detailImageWidth = getCurrentDetailImageWidth();
   return (
     <div className="flex flex-wrap items-center gap-2.5">
       {attachments.map((att) => {
         const resolvedUrl = att.assetUrl ? daemonClient.resolveAssetUrl(att.assetUrl) : undefined;
         const thumbUrl =
           att.kind === 'image' && att.assetUrl
-            ? daemonClient.resolveAssetUrl(att.assetUrl, { thumbWidth: 240 })
+            ? daemonClient.resolveAssetUrl(att.assetUrl, { thumbWidth: 240, format: 'webp' })
+            : undefined;
+        const detailImage =
+          att.kind === 'image' && att.assetUrl
+            ? resolveRemoteDetailImageUrl(
+                att.assetUrl,
+                (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                {
+                  isRemote: remoteMedia,
+                  width: detailImageWidth,
+                  mimeType: att.mimeType,
+                },
+              )
             : undefined;
         return (
           <ChatAttachmentCard
@@ -62,6 +81,8 @@ function AttachmentStrip({
                       {
                         title: att.name,
                         url: resolvedUrl,
+                        ...(detailImage?.previewUrl ? { previewUrl: detailImage.previewUrl } : {}),
+                        ...(att.sizeBytes !== undefined ? { sizeBytes: att.sizeBytes } : {}),
                         naturalWidth: img?.naturalWidth || undefined,
                         naturalHeight: img?.naturalHeight || undefined,
                       },

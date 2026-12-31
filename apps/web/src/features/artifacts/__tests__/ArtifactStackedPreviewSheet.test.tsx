@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactMeta } from '@izzy/shared';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ArtifactStackedPreviewSheet } from '../ArtifactStackedPreviewSheet';
@@ -48,6 +48,10 @@ function isButtonDisabled(html: string, ariaLabel: string): boolean {
 }
 
 describe('ArtifactStackedPreviewSheet', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const first = makeArtifact('a1', 'first.md');
   const middle = makeArtifact('a2', 'middle.md');
   const last = makeArtifact('a3', 'last.md');
@@ -112,13 +116,14 @@ describe('ArtifactStackedPreviewSheet', () => {
     expect(isButtonDisabled(singleHtml, '下一个')).toBe(true);
   });
 
-  it('toggles video autoPlay based on isActive visibility', () => {
+  it('toggles video autoPlay based on isActive visibility on local Electron and stays idle remotely', () => {
     const videoArtifact: ArtifactMeta = {
       ...makeArtifact('v1', 'demo.mp4'),
       kind: 'video',
       mimeType: 'video/mp4',
     };
 
+    vi.stubGlobal('window', { izzyDesktop: {} });
     const activeHtml = renderSheet({
       artifact: videoArtifact,
       orderedArtifacts: [videoArtifact],
@@ -136,6 +141,17 @@ describe('ArtifactStackedPreviewSheet', () => {
     });
     expect(inactiveHtml).not.toContain('autoPlay');
     expect(inactiveHtml).toContain('preload="metadata"');
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2 });
+    const remoteActiveHtml = renderSheet({
+      artifact: videoArtifact,
+      orderedArtifacts: [videoArtifact],
+      backLabel: '返回画布',
+      isActive: true,
+    });
+    expect(remoteActiveHtml).not.toContain('autoPlay');
+    expect(remoteActiveHtml).toContain('preload="none"');
+    expect(remoteActiveHtml).toContain('data-player-quality="preview"');
   });
 
   it('renders markdown, image, and video previews without outer cards and with viewport-adaptive media sizing', () => {
@@ -178,10 +194,10 @@ describe('ArtifactStackedPreviewSheet', () => {
       backLabel: '返回画布',
     });
     expect(videoHtml).toContain('flex min-h-0 flex-1 items-center justify-center overflow-clip');
+    expect(videoHtml).toContain('data-video-stage="true"');
     expect(videoHtml).toContain('max-h-full');
     expect(videoHtml).toContain('max-w-full');
     expect(videoHtml).not.toContain('max-h-[520px]');
-    expect(videoHtml).not.toContain('rounded-xl border border-border');
-    expect(videoHtml).not.toContain('shadow-card');
+    expect(videoHtml).toContain('rounded-xl border border-border shadow-card');
   });
 });
