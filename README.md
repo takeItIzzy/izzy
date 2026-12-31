@@ -186,7 +186,7 @@ flowchart TB
 | `packages/shared` | 前后端共享领域类型、Zod Schema、REST / WS / Desktop IPC 契约与网页批注运行时脚本 |
 | `apps/daemon` | Node.js 22+ 本地守护进程（Hono、内置 `node:sqlite`、Git Worktree 调度、Provider 适配与 MCP Bridge） |
 | `apps/web` | React 19 + Vite + Tailwind CSS v4 + Zustand 前端工作台（遵循 L0–L3 + Q 设计系统门禁，支持 Catppuccin 浅/深双色） |
-| `apps/desktop` | Electron 35 超薄桌面壳（Daemon 生命周期托管、`WebContentsView` 内置浏览器、系统通知与原生目录选择） |
+| `apps/desktop` | Electron 45 超薄桌面壳（Daemon 生命周期托管、`WebContentsView` 内置浏览器、系统通知与原生目录选择） |
 
 ---
 

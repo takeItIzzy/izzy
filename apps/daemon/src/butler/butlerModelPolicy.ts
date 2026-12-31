@@ -6,9 +6,18 @@ import type { ModelCatalogService } from '../services/modelCatalogService';
 
 export const FALLBACK_DEFAULT_MODEL: ButlerModelConfig = {
   provider: 'codex',
-  modelId: 'gpt-6.3-astra',
+  modelId: 'gpt-5.4',
   thinkingLevel: 'high',
 };
+
+const FALLBACK_PLACEHOLDER_IDS: Readonly<Record<ProviderId, ReadonlySet<string>>> = {
+  codex: new Set(['gpt-5.4', 'gpt-6.3-astra']),
+  antigravity: new Set(['gemini-2.5-pro']),
+};
+
+export function isFallbackPlaceholderModel(config: ButlerModelConfig): boolean {
+  return FALLBACK_PLACEHOLDER_IDS[config.provider].has(config.modelId);
+}
 
 export function pickInitialButlerModel(
   modelCatalogService: ModelCatalogService,
@@ -24,6 +33,32 @@ export function pickInitialButlerModel(
   return adapters.has('codex')
     ? FALLBACK_DEFAULT_MODEL
     : { provider: 'antigravity', modelId: 'gemini-2.5-pro', thinkingLevel: 'high' };
+}
+
+export function reconcileButlerModelWithCatalog(
+  saved: ButlerModelConfig,
+  modelCatalogService: ModelCatalogService,
+  adapters: ReadonlyMap<ProviderId, ProviderAdapter>,
+): ButlerModelConfig | null {
+  if (!adapters.has(saved.provider)) {
+    return pickInitialButlerModel(modelCatalogService, adapters);
+  }
+  const { models } = modelCatalogService.getCachedCatalog();
+  if (models.length === 0) return null;
+  if (models.some((m) => m.provider === saved.provider && m.id === saved.modelId)) {
+    return null;
+  }
+  if (isFallbackPlaceholderModel(saved) || !models.some((m) => m.provider === saved.provider)) {
+    const next = pickInitialButlerModel(modelCatalogService, adapters);
+    if (
+      next.provider !== saved.provider ||
+      next.modelId !== saved.modelId ||
+      next.thinkingLevel !== saved.thinkingLevel
+    ) {
+      return next;
+    }
+  }
+  return null;
 }
 
 export interface ButlerModelPolicyDeps {
@@ -42,7 +77,7 @@ export interface ResolvedActionModel {
 function providerFallbackModel(provider: ProviderId): ResolvedActionModel {
   return provider === 'antigravity'
     ? { provider: 'antigravity', modelId: 'gemini-2.5-pro', thinkingLevel: 'high' }
-    : { provider: 'codex', modelId: 'gpt-6.3-astra', thinkingLevel: 'high' };
+    : { provider: 'codex', modelId: 'gpt-5.4', thinkingLevel: 'high' };
 }
 
 export function resolveActionModel(

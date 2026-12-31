@@ -1,6 +1,6 @@
 # Design System Architecture (`L0–L3 + Q`)
 
-Workbench adopts a layered, AI-friendly design system tailored specifically for a fast, uncluttered desktop AI engineering workbench.
+Izzy adopts a layered, AI-friendly design system tailored specifically for a fast, uncluttered desktop AI engineering workbench.
 
 ## Visual Direction
 

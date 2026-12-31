@@ -17,6 +17,7 @@ import { WorkspaceRepo } from '../db/repos/workspaceRepo';
 import { AppError } from '../http/errors';
 import type { EventBus } from '../http/wsHub';
 import { DirectoryService } from './directoryService';
+import type { ModelCatalogService } from './modelCatalogService';
 
 export const DEFAULT_DRAFT_TITLE = '新工作区';
 export const DEFAULT_SESSION_TITLE = '新会话';
@@ -30,6 +31,7 @@ export class WorkspaceService {
     private readonly sessionRepo: SessionRepo,
     private readonly directoryService: DirectoryService,
     private readonly eventBus?: EventBus,
+    private readonly modelCatalogService?: ModelCatalogService,
   ) {}
 
   createDraftWorkspace(input: CreateWorkspaceRequest): CreateWorkspaceResponse {
@@ -63,15 +65,28 @@ export class WorkspaceService {
       createdAt: now,
     };
 
+    const catalogModels = this.modelCatalogService?.getCachedCatalog().models ?? [];
+    const defaultModel = input.modelId
+      ? undefined
+      : input.provider
+        ? catalogModels.find((m) => m.provider === input.provider)
+        : (catalogModels.find((m) => m.provider === 'codex') ?? catalogModels[0]);
+    const resolvedProvider = input.provider ?? defaultModel?.provider ?? 'codex';
+    const resolvedModelId =
+      input.modelId ??
+      defaultModel?.id ??
+      (resolvedProvider === 'antigravity' ? 'gemini-2.5-pro' : 'gpt-5.4');
+    const resolvedThinking = input.thinkingLevel ?? defaultModel?.defaultThinking ?? 'high';
+
     const session: Session = {
       id: sesId,
       workspaceId: wsId,
       kind: 'primary',
       title: DEFAULT_SESSION_TITLE,
-      provider: input.provider ?? 'codex',
+      provider: resolvedProvider,
       providerLocked: false,
-      modelId: input.modelId ?? 'gpt-6.3-astra',
-      thinkingLevel: input.thinkingLevel ?? 'high',
+      modelId: resolvedModelId,
+      thinkingLevel: resolvedThinking,
       status: 'idle',
       turnCount: 0,
       openedAt: now,

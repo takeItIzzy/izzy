@@ -1,6 +1,8 @@
-# AI Agent Workbench — 产品设计与可扩展架构规范
+# Izzy (early draft: AI Agent Workbench) — 产品设计与可扩展架构规范
 
-> **文档定位**：本文档固化了产品从 MVP 到后续演进阶段的所有核心设计决策、边界取舍与技术架构规范，作为后续研发与 Agent 协作的唯一权威检索基准（Single Source of Truth）。
+> **归档说明**：本文档为早期 v0 架构设计初稿（当时工作名为 `AI Agent Workbench`，运行数据目录后统一规范为 `~/.izzy`）。最新架构、安装方式与功能说明请以根目录 [`README.md`](../README.md) 为准。
+
+> **文档定位**：本文档固化了产品从 MVP 到后续演进阶段的所有核心设计决策、边界取舍与技术架构规范，作为历史设计参考。
 
 ---
 
@@ -122,7 +124,7 @@ interface ProviderAdapter {
   };
   listModels(): Promise<ModelDescriptor[]>;       // 含 thinking / reasoning 档位
   openSession(opts: OpenSessionOptions): Promise<ProviderSessionHandle>;
-  sendTurn(handle, input: { text: string; attachments?: Attachment[] }): AsyncIterable<CanonicalEvent>; // 图片走原生多模态；其他文件由 Daemon 落盘至 ~/.workbench/attachments/<workspaceId>/<turnId>/ 后以本地路径引用交给 Agent 读取
+  sendTurn(handle, input: { text: string; attachments?: Attachment[] }): AsyncIterable<CanonicalEvent>; // 图片走原生多模态；其他文件由 Daemon 落盘至 ~/.izzy/attachments/<workspaceId>/<turnId>/ 后以本地路径引用交给 Agent 读取
   interruptTurn(handle): Promise<void>;
   forkSession?(handle, atTurnSeq: number): Promise<ProviderSessionHandle>;
   closeSession(handle): Promise<void>;
@@ -172,9 +174,9 @@ interface ProviderAdapter {
    - 点击顶部 `+ 新建`（继承当前工作区目录）或某个工作目录分组右侧 `+` 时，立即无弹窗创建草稿工作区（`title = '新工作区'`，`worktree_state = 'none'`，不计入全局 15 个 Worktree 上限）。
    - 在发出第 1 条消息前，可通过输入栏内联选择器切换绑定目录或改为无目录「临时项目」；**第 1 条消息发出时**锁定绑定目录与 Provider，自动按首条 Prompt 为「新工作区」命名，并在绑定 Git 目录时延迟执行 worktree 创建。
 2. **工作目录类型与执行隔离**：
-   - **Git 仓库目录（`kind = 'git'`）**：解析 `repoRoot` 与默认分支（优先 `origin/HEAD`，兜底本地 `main` / `master`）；首轮发送时在 `~/.workbench/worktrees/<repo-slug>-<shortId>` 执行 `git worktree add --detach <path> <defaultRef>`，并记录 `repo_root`、`default_ref`、`head_commit_sha`、`last_used_at`。
+   - **Git 仓库目录（`kind = 'git'`）**：解析 `repoRoot` 与默认分支（优先 `origin/HEAD`，兜底本地 `main` / `master`）；首轮发送时在 `~/.izzy/worktrees/<repo-slug>-<shortId>` 执行 `git worktree add --detach <path> <defaultRef>`，并记录 `repo_root`、`default_ref`、`head_commit_sha`、`last_used_at`。
    - **普通非 Git 目录（`kind = 'dir'`）**：工作区内会话直接在该真实目录中活动，不创建 worktree，不计入 15 上限。
-   - **无目录临时项目（`kind = 'scratch'`）**：自动分配隐藏沙盒目录 `~/.workbench/scratch/<workspaceId>`，标记 `worktree_state = 'none'`，不创建 Git worktree，归档时保留其产出的 Artifacts 快照。
+   - **无目录临时项目（`kind = 'scratch'`）**：自动分配隐藏沙盒目录 `~/.izzy/scratch/<workspaceId>`，标记 `worktree_state = 'none'`，不创建 Git worktree，归档时保留其产出的 Artifacts 快照。
 3. **全局 15 个 Worktree 上限与 LRU 淘汰（策略 B：不做隐式快照）**：
    - 统计全局活跃 `worktree_state = 'active'` 的数量，上限 **15**；
    - 当新建或恢复归档需要新增 worktree 且当前已达 15 时，按 `last_used_at` 升序扫描待淘汰候选：
@@ -192,7 +194,7 @@ interface ProviderAdapter {
 
 ### 4.3 Artifacts 捕获与预览矩阵
 - **Artifact 边界**：聚焦 Agent 产出的**独立交付物文件**（Markdown 文档、HTML 原型/页面、图片、视频），含 Antigravity 写入 `brain/` 的产物、工具写入的产物文件、以及本地 MCP 工具 `register_artifact` 显式注册的产物；不与普通业务源码修改混为一谈。
-- **永久可读机制**：产物注册时及工作区归档清理 worktree 前，同步将产物文件及相对依赖拷贝至 `~/.workbench/artifacts/<workspaceId>/<artifactId>/`（记录 `snapshot_path`）。即使 worktree 被删除或被 LRU 淘汰，消息流与 Artifacts 面板中的图文音视频和 HTML 依然可零延迟预览。
+- **永久可读机制**：产物注册时及工作区归档清理 worktree 前，同步将产物文件及相对依赖拷贝至 `~/.izzy/artifacts/<workspaceId>/<artifactId>/`（记录 `snapshot_path`）。即使 worktree 被删除或被 LRU 淘汰，消息流与 Artifacts 面板中的图文音视频和 HTML 依然可零延迟预览。
 - **MVP 预览矩阵（消息内嵌卡片 + 右侧 Artifacts 抽屉共用渲染层）**：
   - **Markdown**：GFM 表格、Shiki 语法高亮代码块（带一键复制）、Mermaid 图表实时渲染、KaTeX 数学公式。
   - **HTML**：受控 `<iframe sandbox="allow-scripts">` 实时渲染，支持「预览 / 源码 / 视口切换 / 在内置浏览器打开」。

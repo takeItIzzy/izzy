@@ -184,7 +184,8 @@ export function createDaemonContainer(
   );
 
   const directoryService = new DirectoryService(directoryRepo, workspaceRepo, eventBus);
-  const workspaceService = new WorkspaceService(config, db, directoryRepo, workspaceRepo, sessionRepo, directoryService, eventBus);
+  const modelCatalogService = new ModelCatalogService(modelCacheRepo, adapters);
+  const workspaceService = new WorkspaceService(config, db, directoryRepo, workspaceRepo, sessionRepo, directoryService, eventBus, modelCatalogService);
   const worktreeService = new WorktreeService(config, workspaceRepo, sessionRepo, directoryService, eventBus);
   const attachmentService = new AttachmentService(config, workspaceRepo, attachmentRepo);
   const artifactService = new ArtifactService(config, workspaceRepo, artifactRepo, eventBus, { directoryRepo });
@@ -203,7 +204,6 @@ export function createDaemonContainer(
 
   const sessionService = new SessionService(db, workspaceRepo, sessionRepo, turnRepo, eventBus);
   const taskService = new TaskService(db, taskRepo, workspaceRepo, eventBus);
-  const modelCatalogService = new ModelCatalogService(modelCacheRepo, adapters);
   const mentionResolver = createCompositeMentionContextResolver([
     createTaskMentionContextResolver({ taskRepo, workspaceRepo, taskService }),
     createWorkflowMentionContextResolver({ workflowTemplateRepo, workflowRunRepo }),

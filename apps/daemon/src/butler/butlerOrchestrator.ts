@@ -27,7 +27,7 @@ import {
 import { formatQueuedMessagesPrompt } from './butlerContextBuilder';
 import type { ActiveButlerMcpSink } from './butlerMcpHandler';
 import type { ButlerMemoryService } from './butlerMemoryService';
-import { pickInitialButlerModel } from './butlerModelPolicy';
+import { pickInitialButlerModel, reconcileButlerModelWithCatalog } from './butlerModelPolicy';
 import { prepareSegmentForTurn } from './butlerSegmentLifecycle';
 import type { ButlerActiveWatchSnapshot } from './butlerWatchService';
 import type { ButlerConfigRepo } from './repos/butlerConfigRepo';
@@ -84,8 +84,9 @@ export class ButlerOrchestrator {
   }
 
   private getResolvedStoredConfig() {
-    const stored =
-      this.deps.configRepo.find() ?? this.deps.configRepo.getOrInit(this.pickInitialModel());
+    let stored = this.deps.configRepo.find() ?? this.deps.configRepo.getOrInit(this.pickInitialModel());
+    const healed = reconcileButlerModelWithCatalog(stored.model, this.deps.modelCatalogService, this.deps.adapters);
+    if (healed) stored = this.deps.configRepo.updateModel(healed);
     this.cachedNotifiableSeq = stored.latestNotifiableSeq;
     this.cachedReadEntrySeq = stored.lastReadEntrySeq;
     return stored;
@@ -490,7 +491,6 @@ export class ButlerOrchestrator {
   }
 
   private resolveRunnableConfig(saved: ButlerModelConfig): ButlerModelConfig {
-    if (this.deps.adapters.has(saved.provider)) return saved;
-    return this.pickInitialModel();
+    return reconcileButlerModelWithCatalog(saved, this.deps.modelCatalogService, this.deps.adapters) ?? saved;
   }
 }

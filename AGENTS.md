@@ -6,7 +6,7 @@ This repository uses an engineered **L0–L3 + Q Design System** inside a pnpm M
 
 - `packages/shared/src/` — Shared domain & protocol schemas (`WorkDirectory`, `Workspace`, `Session`, `Turn`, `QueueBatch`, `Artifact`, `FileAttachment`, HTTP/WS contracts)
 - `apps/daemon/src/` — Local Node 22 + Hono + `node:sqlite` daemon (`providers/codex/`, `providers/antigravity/`, `sessions/`, `worktree/`, `artifacts/`, `attachments/`, `mcp/`, `http/`, `db/`)
-- `apps/desktop/src/` — Thin Electron 35 shell (`main.ts`, `daemonSupervisor.ts`, `browserView.ts`, `ipc.ts`, `preload.ts`)
+- `apps/desktop/src/` — Thin Electron 45 shell (`main.ts`, `daemonSupervisor.ts`, `browserView.ts`, `ipc.ts`, `preload.ts`)
 - `apps/web/src/` — React 19 + TypeScript + Tailwind v4 desktop workbench web app
   - `src/styles/` (**L0 Tokens & Base**): `globals.css`, `tokens.css`, `base.css`
   - `src/components/ui/` (**L1 Primitives**): official `shadcn` (`radix-nova`) components customized only per `docs/shadcn-overrides.md`
@@ -33,8 +33,8 @@ Inside `apps/web`:
 
 ## Browser & Runtime Support Policy
 
-- **Target Runtime**: **Electron 35 (Chromium 134, Node 22.16+)** and modern evergreen desktop browsers (latest Chrome, Edge, Safari, and Firefox).
-- **Prefer Native Modern APIs**: Use native Baseline Newly Available and Chromium 134+ / ES2024 APIs directly (`field-sizing: content`, `scrollbar-width`/`scrollbar-color`, `<meta name="color-scheme">` with `:has()`, `Array.prototype.findLast`, `Promise.withResolvers`, etc.) without adding heavy polyfills or legacy vendor workarounds.
+- **Target Runtime**: **Electron 45 (Chromium 156, Node 22.16+)** and modern evergreen desktop browsers (latest Chrome, Edge, Safari, and Firefox).
+- **Prefer Native Modern APIs**: Use native Baseline Newly Available and Chromium 156+ / ES2024 APIs directly (`field-sizing: content`, `scrollbar-width`/`scrollbar-color`, `<meta name="color-scheme">` with `:has()`, `Array.prototype.findLast`, `Promise.withResolvers`, etc.) without adding heavy polyfills or legacy vendor workarounds.
 
 ## Non-Negotiable Engineering Rules
 

@@ -378,7 +378,7 @@ describe('StreamAccumulator, EventBus/WS, and SessionOrchestrator', () => {
     expect(turnsAfter1).toHaveLength(1);
     expect(turnsAfter1[0]?.status).toBe('completed');
     const textItem = turnsAfter1[0]?.items.find((i) => i.type === 'assistant_text');
-    expect(textItem?.type === 'assistant_text' && textItem.text).toContain('Echo(gpt-6.3-astra):');
+    expect(textItem?.type === 'assistant_text' && textItem.text).toContain('Echo(gpt-5.4):');
 
     // Second turn interrupted cleanly
     await container.orchestrator.sendTurn(created.session.id, {
@@ -391,7 +391,7 @@ describe('StreamAccumulator, EventBus/WS, and SessionOrchestrator', () => {
     const turnsAfter2 = container.turnRepo.listBySessionCursor(created.session.id).turns;
     expect(turnsAfter2).toHaveLength(2);
     const turn1TextItem = turnsAfter2[0]?.items.find((i) => i.type === 'assistant_text');
-    expect(turn1TextItem?.type === 'assistant_text' && turn1TextItem.text).toContain('Echo(gpt-6.3-astra):');
+    expect(turn1TextItem?.type === 'assistant_text' && turn1TextItem.text).toContain('Echo(gpt-5.4):');
     expect(turnsAfter2[1]?.status).toBe('interrupted');
     expect(turnsAfter2[1]?.items.some((i) => i.type === 'error' && i.code === 'INTERRUPTED')).toBe(
       true,
