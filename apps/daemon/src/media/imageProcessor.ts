@@ -106,10 +106,10 @@ function computeCacheKey(
   mtimeMs: number,
   sizeBytes: number,
   width: number | null,
-  ext: 'webp' | 'png' | 'jpg',
+  variant: string,
 ): string {
   return createHash('sha256')
-    .update(`${filePath}\0${mtimeMs}\0${sizeBytes}\0${width ?? 'orig'}\0${ext}`)
+    .update(`${filePath}\0${mtimeMs}\0${sizeBytes}\0${width ?? 'orig'}\0${variant}`)
     .digest('hex')
     .slice(0, 24);
 }
@@ -274,7 +274,13 @@ export function createImageProcessor(opts: {
         spec.backend === 'sharp' && toolchain.sipsPath && width
           ? (() => {
               const ext: 'png' | 'jpg' = normalizedMime === 'image/png' ? 'png' : 'jpg';
-              const fbKey = computeCacheKey(filePath, stat.mtimeMs, stat.size, width, ext);
+              const fbKey = computeCacheKey(
+                filePath,
+                stat.mtimeMs,
+                stat.size,
+                width,
+                `fallback-${ext}`,
+              );
               return {
                 ext,
                 mimeType: ext === 'png' ? 'image/png' : 'image/jpeg',

@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   hasActiveVideoSource,
   resetVideoElementSource,
+  runGestureVideoPlay,
   startVideoPlaybackFromGesture,
   togglePlayerFullscreen,
   type GesturePlayVideoElement,
+  type PendingPlaybackIntent,
   type ResettableVideoElement,
   type WebkitFullscreenVideoElement,
 } from '../videoPlayerInteraction';
@@ -112,6 +114,162 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
     });
     await Promise.resolve();
     expect(onPlayBlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits React src synchronously before invoking gesture play without double setAttribute', () => {
+    const events: string[] = [];
+    const attrs = new Map<string, string>();
+    const setAttribute = vi.fn((name: string, value: string) => {
+      events.push(`set:${name}=${value}`);
+      attrs.set(name, value);
+    });
+    const load = vi.fn(() => {
+      events.push('load');
+    });
+    const play = vi.fn<GesturePlayVideoElement['play']>(() => {
+      events.push(`play:${attrs.get('src') ?? ''}`);
+      return Promise.resolve();
+    });
+    const video: GesturePlayVideoElement = {
+      playbackRate: 1,
+      muted: false,
+      getAttribute: (name) => attrs.get(name) ?? null,
+      setAttribute,
+      load,
+      play,
+    };
+    const onPlayBlocked = vi.fn();
+    const onFallbackIntent = vi.fn<(intent: PendingPlaybackIntent) => void>();
+    const commitSync = vi.fn((alreadyStarted: boolean) => {
+      events.push(`commit:${String(alreadyStarted)}`);
+      attrs.set('src', '/api/artifacts/v1/raw?quality=preview');
+    });
+
+    const started = runGestureVideoPlay({
+      getVideo: () => video,
+      targetSrc: '/api/artifacts/v1/raw?quality=preview',
+      playbackRate: 1.25,
+      muted: true,
+      isErrorStatus: false,
+      commitSync,
+      onPlayBlocked,
+      onFallbackIntent,
+    });
+
+    expect(started).toBe(true);
+    expect(events).toEqual(['commit:true', 'play:/api/artifacts/v1/raw?quality=preview']);
+    expect(setAttribute).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    expect(video.playbackRate).toBe(1.25);
+    expect(video.muted).toBe(true);
+    expect(onFallbackIntent).not.toHaveBeenCalled();
+    expect(onPlayBlocked).not.toHaveBeenCalled();
+  });
+
+  it('uses pre-commit DOM src for error reload and handles null video or sync play throws', () => {
+    const retryAttrs = new Map<string, string>([['src', '/api/artifacts/v1/raw']]);
+    const retryLoad = vi.fn();
+    const retryPlay = vi.fn<GesturePlayVideoElement['play']>(() => Promise.resolve());
+    const retryVideo: GesturePlayVideoElement = {
+      playbackRate: 1,
+      muted: false,
+      getAttribute: (name) => retryAttrs.get(name) ?? null,
+      setAttribute: (name, value) => {
+        retryAttrs.set(name, value);
+      },
+      load: retryLoad,
+      play: retryPlay,
+    };
+    runGestureVideoPlay({
+      getVideo: () => retryVideo,
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      isErrorStatus: true,
+      commitSync: vi.fn(),
+      onPlayBlocked: vi.fn(),
+      onFallbackIntent: vi.fn(),
+    });
+    expect(retryLoad).toHaveBeenCalledTimes(1);
+    expect(retryPlay).toHaveBeenCalledTimes(1);
+
+    const switchAttrs = new Map<string, string>([['src', '/api/artifacts/v1/raw?quality=preview']]);
+    const switchLoad = vi.fn();
+    const switchPlay = vi.fn<GesturePlayVideoElement['play']>(() => Promise.resolve());
+    const switchVideo: GesturePlayVideoElement = {
+      playbackRate: 1,
+      muted: false,
+      getAttribute: (name) => switchAttrs.get(name) ?? null,
+      setAttribute: (name, value) => {
+        switchAttrs.set(name, value);
+      },
+      load: switchLoad,
+      play: switchPlay,
+    };
+    runGestureVideoPlay({
+      getVideo: () => switchVideo,
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      isErrorStatus: true,
+      commitSync: () => {
+        switchAttrs.set('src', '/api/artifacts/v1/raw');
+      },
+      onPlayBlocked: vi.fn(),
+      onFallbackIntent: vi.fn(),
+    });
+    expect(switchLoad).not.toHaveBeenCalled();
+    expect(switchPlay).toHaveBeenCalledTimes(1);
+
+    const nullCommit = vi.fn();
+    const nullFallback = vi.fn<(intent: PendingPlaybackIntent) => void>();
+    expect(
+      runGestureVideoPlay({
+        getVideo: () => null,
+        targetSrc: '/api/artifacts/v2/raw',
+        playbackRate: 2,
+        muted: true,
+        isErrorStatus: false,
+        commitSync: nullCommit,
+        onPlayBlocked: vi.fn(),
+        onFallbackIntent: nullFallback,
+      }),
+    ).toBe(false);
+    expect(nullCommit).toHaveBeenCalledWith(false);
+    expect(nullFallback).toHaveBeenCalledWith({
+      targetSrc: '/api/artifacts/v2/raw',
+      resumeTime: null,
+      shouldPlay: true,
+      playbackRate: 2,
+      muted: true,
+    });
+
+    const throwBlocked = vi.fn();
+    const throwFallback = vi.fn<(intent: PendingPlaybackIntent) => void>();
+    const throwVideo: GesturePlayVideoElement = {
+      playbackRate: 1,
+      muted: false,
+      getAttribute: () => '/api/artifacts/v3/raw',
+      setAttribute: vi.fn(),
+      load: vi.fn(),
+      play: vi.fn(() => {
+        throw new Error('NotAllowedError');
+      }),
+    };
+    expect(
+      runGestureVideoPlay({
+        getVideo: () => throwVideo,
+        targetSrc: '/api/artifacts/v3/raw',
+        playbackRate: 1,
+        muted: false,
+        isErrorStatus: false,
+        commitSync: vi.fn(),
+        onPlayBlocked: throwBlocked,
+        onFallbackIntent: throwFallback,
+      }),
+    ).toBe(false);
+    expect(throwBlocked).toHaveBeenCalledTimes(1);
+    expect(throwFallback).not.toHaveBeenCalled();
   });
 
   it('catches synchronous InvalidStateError from webkitEnterFullscreen and exit errors', () => {

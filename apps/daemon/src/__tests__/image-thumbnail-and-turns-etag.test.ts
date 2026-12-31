@@ -348,6 +348,55 @@ describe('image processor and turns ETag revalidation', () => {
     }
   });
 
+  it('does not return cached non-WebP PNG when requesting WebP with healthy sharp', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-thumb-no-collision-'));
+    tempDirs.push(tmp);
+    const sharpMod = await import('sharp');
+    const sharp = sharpMod.default;
+    const pngPath = path.join(tmp, 'photo.png');
+    const width = 1000;
+    const height = 600;
+    const pixels = Buffer.allocUnsafe(width * height * 3);
+    let seed = 0x2468ace1;
+    for (let i = 0; i < pixels.length; i += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels[i] = (seed >>> 24) & 0xff;
+    }
+    await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toFile(pngPath);
+
+    const mediaCache = createMediaCache({ rootDir: path.join(tmp, 'media') });
+    let sipsCalls = 0;
+    const processor = createImageProcessor({
+      mediaCache,
+      getToolchain: async () =>
+        makeToolchain({
+          sharpAvailable: true,
+          sipsPath: '/usr/bin/sips',
+          capabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+        }),
+      runSips: async () => {
+        sipsCalls += 1;
+        throw new Error('sips should not be invoked when sharp is healthy');
+      },
+    });
+
+    try {
+      const pngRes = await processor.resolve(pngPath, 'image/png', { width: 480 });
+      expect(pngRes.mimeType).toBe('image/png');
+      expect(pngRes.filePath).toMatch(/\.png$/);
+
+      const webpRes = await processor.resolve(pngPath, 'image/png', { width: 480, format: 'webp' });
+      expect(webpRes.mimeType).toBe('image/webp');
+      expect(webpRes.filePath).toMatch(/\.webp$/);
+      const webpBuf = await fs.readFile(webpRes.filePath);
+      expect(webpBuf.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(webpBuf.subarray(8, 12).toString('ascii')).toBe('WEBP');
+      expect(sipsCalls).toBe(0);
+    } finally {
+      mediaCache.dispose();
+    }
+  });
+
   it('returns weak ETag and 304 Not Modified on unchanged settled turns, and updates ETag on new turn', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-etag-'));
     tempDirs.push(tmp);

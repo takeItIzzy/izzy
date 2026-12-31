@@ -119,6 +119,20 @@ export function unlockVideoElementForGesture(video: { load(): void } | null): vo
   }
 }
 
+export function getVideoBufferedEnd(video: HTMLVideoElement): number {
+  const ranges = video.buffered;
+  if (ranges.length === 0) return 0;
+  try {
+    return ranges.end(ranges.length - 1);
+  } catch {
+    return 0;
+  }
+}
+
+export function normalizePositiveNumber(value: number | undefined | null): number {
+  return value !== undefined && value !== null && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function startVideoPlaybackFromGesture(
   video: GesturePlayVideoElement | null,
   opts: {
@@ -152,6 +166,39 @@ export function startVideoPlaybackFromGesture(
     opts.onPlayBlocked();
     return false;
   }
+}
+
+export function runGestureVideoPlay(opts: {
+  readonly getVideo: () => GesturePlayVideoElement | null;
+  readonly targetSrc: string;
+  readonly playbackRate: VideoPlaybackRate;
+  readonly muted: boolean;
+  readonly isErrorStatus: boolean;
+  readonly commitSync: (alreadyStarted: boolean) => void;
+  readonly onPlayBlocked: () => void;
+  readonly onFallbackIntent: (intent: PendingPlaybackIntent) => void;
+}): boolean {
+  const video = opts.getVideo();
+  if (!video) {
+    opts.commitSync(false);
+    opts.onFallbackIntent({
+      targetSrc: opts.targetSrc,
+      resumeTime: null,
+      shouldPlay: true,
+      playbackRate: opts.playbackRate,
+      muted: opts.muted,
+    });
+    return false;
+  }
+  const hadSameSrc = video.getAttribute('src') === opts.targetSrc;
+  opts.commitSync(true);
+  return startVideoPlaybackFromGesture(opts.getVideo(), {
+    targetSrc: opts.targetSrc,
+    playbackRate: opts.playbackRate,
+    muted: opts.muted,
+    reloadOnSameSrc: opts.isErrorStatus && hadSameSrc,
+    onPlayBlocked: opts.onPlayBlocked,
+  });
 }
 
 export function shouldApplyPendingIntentImmediately(
