@@ -3,6 +3,15 @@ import type { HostMediaToolchain } from './mediaCapabilities';
 
 export const LIGHTWEIGHT_MAX_HEIGHT = 720;
 export const LIGHTWEIGHT_MAX_BITRATE = 2_000_000;
+export const ULTRA_LOW_BITRATE_MAX = 400_000;
+export const PREVIEW_GOP_FRAMES = 60;
+
+const DEFAULT_VT_BITRATE_KBPS = 1800;
+const DEFAULT_VT_MAXRATE_KBPS = 2400;
+const DEFAULT_VT_BUFSIZE_KBPS = 3600;
+const MIN_VT_BITRATE_KBPS = 250;
+const DEFAULT_X264_MAXRATE_KBPS = 2000;
+const MIN_X264_MAXRATE_KBPS = 400;
 
 export interface RawVideoProbe {
   readonly durationSec: number | null;
@@ -100,12 +109,15 @@ export function parseFfprobeOutput(stdout: string, sizeBytes: number): Omit<RawV
 }
 
 function isLightweightH264Mp4(isMp4: boolean, probe: RawVideoProbe): boolean {
+  if (!isMp4 || probe.videoCodec !== 'h264' || probe.bitRate === null) {
+    return false;
+  }
+  if (probe.bitRate <= ULTRA_LOW_BITRATE_MAX) {
+    return true;
+  }
   return (
-    isMp4 &&
-    probe.videoCodec === 'h264' &&
     probe.height !== null &&
     probe.height <= LIGHTWEIGHT_MAX_HEIGHT &&
-    probe.bitRate !== null &&
     probe.bitRate <= LIGHTWEIGHT_MAX_BITRATE
   );
 }
@@ -133,22 +145,62 @@ export function buildTranscodeArgs(
   inputPath: string,
   outputPath: string,
   encoder: NonNullable<HostMediaToolchain['videoEncoder']>,
+  sourceBitRate?: number | null,
 ): string[] {
-  const videoArgs =
-    encoder === 'h264_videotoolbox'
-      ? ['-c:v', 'h264_videotoolbox', '-b:v', '1800k', '-maxrate', '2400k', '-bufsize', '3600k']
-      : [
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-crf',
-          '26',
-          '-maxrate',
-          '2000k',
-          '-bufsize',
-          '4000k',
-        ];
+  const hasSourceBitRate =
+    sourceBitRate != null && Number.isFinite(sourceBitRate) && sourceBitRate > 0;
+  let videoArgs: string[];
+  if (encoder === 'h264_videotoolbox') {
+    const targetKbps = hasSourceBitRate
+      ? Math.max(
+          MIN_VT_BITRATE_KBPS,
+          Math.min(DEFAULT_VT_BITRATE_KBPS, Math.round((sourceBitRate / 1000) * 0.7)),
+        )
+      : DEFAULT_VT_BITRATE_KBPS;
+    const maxRateKbps = hasSourceBitRate
+      ? Math.min(
+          DEFAULT_VT_MAXRATE_KBPS,
+          Math.max(targetKbps + 100, Math.round(targetKbps * 1.35)),
+        )
+      : DEFAULT_VT_MAXRATE_KBPS;
+    const bufSizeKbps = hasSourceBitRate
+      ? Math.min(DEFAULT_VT_BUFSIZE_KBPS, maxRateKbps * 2)
+      : DEFAULT_VT_BUFSIZE_KBPS;
+    videoArgs = [
+      '-c:v',
+      'h264_videotoolbox',
+      '-b:v',
+      `${targetKbps}k`,
+      '-maxrate',
+      `${maxRateKbps}k`,
+      '-bufsize',
+      `${bufSizeKbps}k`,
+      '-g',
+      String(PREVIEW_GOP_FRAMES),
+    ];
+  } else {
+    const maxRateKbps = hasSourceBitRate
+      ? Math.max(
+          MIN_X264_MAXRATE_KBPS,
+          Math.min(DEFAULT_X264_MAXRATE_KBPS, Math.round((sourceBitRate / 1000) * 0.85)),
+        )
+      : DEFAULT_X264_MAXRATE_KBPS;
+    const bufSizeKbps = maxRateKbps * 2;
+    videoArgs = [
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '26',
+      '-maxrate',
+      `${maxRateKbps}k`,
+      '-bufsize',
+      `${bufSizeKbps}k`,
+      '-g',
+      String(PREVIEW_GOP_FRAMES),
+    ];
+  }
   return [
     '-y',
     '-i',

@@ -258,6 +258,7 @@ export function runGestureVideoPlay(opts: {
   readonly playbackRate: VideoPlaybackRate;
   readonly muted: boolean;
   readonly isErrorStatus: boolean;
+  readonly forceReload?: boolean;
   readonly commitSync: (alreadyStarted: boolean) => void;
   readonly onPlayBlocked: (nextStatus: 'paused' | 'error') => void;
   readonly getStatus?: () => VideoPlayerStatus;
@@ -276,7 +277,8 @@ export function runGestureVideoPlay(opts: {
     return false;
   }
   const hadSameSrc = video.getAttribute('src') === opts.targetSrc;
-  const shouldReload = (opts.isErrorStatus || video.error != null) && hadSameSrc;
+  const shouldReload =
+    (opts.isErrorStatus || Boolean(opts.forceReload) || video.error != null) && hadSameSrc;
   opts.commitSync(true);
   return startVideoPlaybackFromGesture(opts.getVideo(), {
     targetSrc: opts.targetSrc,

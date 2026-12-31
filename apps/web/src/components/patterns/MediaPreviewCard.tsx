@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
 import { PanelRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
+import { useNearViewport } from '@/lib/useNearViewport';
 import { ArtifactTypeIcon } from './ArtifactTypeIcon';
 import { LocalFileContextMenu, LocalPathTooltip } from './LocalFileTrigger';
 import { ImageArtifactView, VideoArtifactView } from './MediaArtifactViews';
@@ -58,10 +60,15 @@ export function MediaPreviewCard({
   onPreview,
   onOpenInDrawer,
 }: MediaPreviewCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const isNearViewport = useNearViewport(cardRef, { rootMargin: '300px 0px', once: true });
   const sizeLabel = sizeBytes !== undefined ? formatFileSize(sizeBytes) : null;
 
   return (
-    <div className="my-2 overflow-hidden rounded-2xl border border-border shadow-card">
+    <div
+      ref={cardRef}
+      className="my-2 overflow-hidden rounded-2xl border border-border shadow-card"
+    >
       <LocalFileContextMenu onRevealInFinder={onRevealInFinder}>
         <div className="flex min-h-10 select-none items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -115,6 +122,7 @@ export function MediaPreviewCard({
       ) : (
         <VideoArtifactView
           artifact={{ title, rawUrl: url, sizeBytes }}
+          active={isRemote && isNearViewport ? true : undefined}
           isRemote={isRemote}
           posterUrl={posterUrl}
           previewStreamUrl={previewStreamUrl}
