@@ -129,6 +129,7 @@ export function MediaVideoPlayer({
         onPlay={controller.videoEvents.onPlay}
         onPause={controller.videoEvents.onPause}
         onWaiting={controller.videoEvents.onWaiting}
+        onStalled={controller.videoEvents.onStalled}
         onCanPlay={controller.videoEvents.onCanPlay}
         onPlaying={controller.videoEvents.onPlaying}
         onEnded={controller.videoEvents.onEnded}

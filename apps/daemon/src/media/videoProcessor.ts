@@ -89,7 +89,7 @@ function addBoundedSet<K>(set: Set<K>, key: K, limit: number): void {
 
 function computePreviewKey(filePath: string, mtimeMs: number, sizeBytes: number): string {
   return createHash('sha256')
-    .update(`v1\0preview\0${filePath}\0${mtimeMs}\0${sizeBytes}`)
+    .update(`v2\0preview\0${filePath}\0${mtimeMs}\0${sizeBytes}`)
     .digest('hex')
     .slice(0, 24);
 }
@@ -384,7 +384,7 @@ export function createVideoProcessor(opts: {
               } else if (strategy === 'ffmpeg_transcode') {
                 await runExec(
                   toolchain.ffmpegPath!,
-                  buildTranscodeArgs(filePath, tmpOut, toolchain.videoEncoder!),
+                  buildTranscodeArgs(filePath, tmpOut, toolchain.videoEncoder!, probe.bitRate),
                   TRANSCODE_TIMEOUT_MS,
                 );
               } else {

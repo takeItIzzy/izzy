@@ -131,6 +131,7 @@ export interface VideoPlayerController {
     readonly onPlay: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onPause: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onWaiting: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onStalled: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onCanPlay: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onPlaying: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onEnded: (e: SyntheticEvent<HTMLVideoElement>) => void;

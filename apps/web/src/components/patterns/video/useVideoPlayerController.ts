@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useVideoElementEventHandlers } from './videoPlaybackEvents';
 import { useVideoQualityNegotiation } from './useVideoQualityNegotiation';
 import {
   useVideoSurfaceGestures,
@@ -9,7 +10,6 @@ import {
   accumulateSeekTarget,
   applyPendingPlaybackResume,
   getVideoBufferedEnd,
-  hasActiveVideoSource,
   normalizePositiveNumber,
   resetVideoElementSource,
   runGestureVideoPlay,
@@ -52,6 +52,7 @@ export function useVideoPlayerController(
   const playbackRateRef = useRef<VideoPlaybackRate>(1);
   const mutedRef = useRef(false);
   const statusRef = useRef<VideoPlayerStatus>(shouldAutoPlay ? 'loading' : 'idle');
+  const stalledRef = useRef(false);
   const shouldAutoPlayRef = useRef(shouldAutoPlay);
   const gestureHandlersRef = useRef<VideoGestureActionHandlers>({
     play: () => {},
@@ -166,6 +167,7 @@ export function useVideoPlayerController(
 
   const resetAsyncTransient = useCallback(() => {
     abortNegotiation();
+    stalledRef.current = false;
     pendingIntentRef.current = null;
     pendingSeekTargetRef.current = null;
     clearPendingTap();
@@ -231,10 +233,13 @@ export function useVideoPlayerController(
   const play = useCallback(() => {
     clearPendingTap();
     if (effectiveStatus === 'preparing') return;
+    const shouldForceReload = stalledRef.current && (videoRef.current?.currentTime ?? 0) <= 0.5;
+    stalledRef.current = false;
     const runPlay = (
       targetSrc: string,
       isErrorStatus: boolean,
       commitSync: (alreadyStarted: boolean) => void,
+      forceReload = false,
     ) =>
       runGestureVideoPlay({
         getVideo: () => videoRef.current,
@@ -242,6 +247,7 @@ export function useVideoPlayerController(
         playbackRate: effectivePlaybackRate,
         muted: effectiveMuted,
         isErrorStatus,
+        forceReload,
         commitSync,
         onPlayBlocked: notifyStatus,
         getStatus: () => statusRef.current,
@@ -268,15 +274,20 @@ export function useVideoPlayerController(
       startPreviewNegotiation({ resumeTime: null, shouldPlay: true, forceRefreshMeta: false });
       return;
     }
-    runPlay(targetStreamUrl, effectiveStatus === 'error' || statusRef.current === 'error', (ok) => {
-      const apply = () => {
-        wakeControls();
-        notifyStatus('loading');
-        if (ok) pendingIntentRef.current = null;
-      };
-      if (videoSrc !== targetStreamUrl) flushSync(apply);
-      else apply();
-    });
+    runPlay(
+      targetStreamUrl,
+      effectiveStatus === 'error' || statusRef.current === 'error',
+      (ok) => {
+        const apply = () => {
+          wakeControls();
+          notifyStatus('loading');
+          if (ok) pendingIntentRef.current = null;
+        };
+        if (videoSrc !== targetStreamUrl) flushSync(apply);
+        else apply();
+      },
+      shouldForceReload,
+    );
   }, [
     clearPendingTap,
     commitQualityIntent,
@@ -377,76 +388,22 @@ export function useVideoPlayerController(
     setBufferedEnd(getVideoBufferedEnd(video));
   }, []);
 
-  const isCurrentEventActive = (e: SyntheticEvent<HTMLVideoElement>) =>
-    hasActiveVideoSource(e.currentTarget, videoSrc);
-
-  const videoEvents = {
-    onLoadedMetadata: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      const video = e.currentTarget;
-      if (video.videoWidth > 0 && video.videoHeight > 0) {
-        setVideoDims({ src, width: video.videoWidth, height: video.videoHeight });
-      }
-      video.playbackRate = effectivePlaybackRate;
-      video.muted = effectiveMuted;
-      const intent = pendingIntentRef.current;
-      if (intent && intent.targetSrc === targetStreamUrl && intent.resumeTime !== null) {
-        resumeFromIntent(video, intent);
-        syncMetrics(video, false);
-        return;
-      }
-      syncMetrics(video, pendingSeekTargetRef.current === null);
-    },
-    onDurationChange: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) &&
-      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null),
-    onTimeUpdate: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) &&
-      syncMetrics(e.currentTarget, pendingSeekTargetRef.current === null),
-    onSeeked: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      pendingSeekTargetRef.current = null;
-      syncMetrics(e.currentTarget, true);
-    },
-    onProgress: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) && setBufferedEnd(getVideoBufferedEnd(e.currentTarget)),
-    onPlay: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) && notifyStatus('playing'),
-    onPause: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (
-        isCurrentEventActive(e) &&
-        !pendingIntentRef.current &&
-        statusRef.current !== 'idle' &&
-        statusRef.current !== 'preparing' &&
-        statusRef.current !== 'error'
-      ) {
-        notifyStatus('paused');
-      }
-    },
-    onWaiting: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) &&
-      effectiveStatus !== 'idle' &&
-      effectiveStatus !== 'preparing' &&
-      statusRef.current !== 'error' &&
-      notifyStatus('loading'),
-    onCanPlay: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (isCurrentEventActive(e) && effectiveStatus === 'loading' && !pendingIntentRef.current) {
-        notifyStatus(videoRef.current?.paused ? 'paused' : 'playing');
-      }
-    },
-    onPlaying: (e: SyntheticEvent<HTMLVideoElement>) =>
-      isCurrentEventActive(e) && notifyStatus('playing'),
-    onEnded: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      pendingSeekTargetRef.current = null;
-      notifyStatus('paused');
-    },
-    onError: (e: SyntheticEvent<HTMLVideoElement>) => {
-      if (!isCurrentEventActive(e)) return;
-      pendingIntentRef.current = pendingSeekTargetRef.current = null;
-      notifyStatus('error');
-    },
-  };
+  const videoEvents = useVideoElementEventHandlers({
+    src,
+    videoSrc,
+    targetStreamUrl,
+    effectivePlaybackRate,
+    effectiveMuted,
+    statusRef,
+    stalledRef,
+    pendingIntentRef,
+    pendingSeekTargetRef,
+    setVideoDims,
+    setBufferedEnd,
+    syncMetrics,
+    resumeFromIntent,
+    notifyStatus,
+  });
 
   const intrinsicDimensions =
     qualityCtl.metaDimensions ?? (videoDims?.src === src ? videoDims : null);
