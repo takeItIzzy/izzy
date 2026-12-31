@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
@@ -153,6 +154,9 @@ describe('MediaVideoPlayer states', () => {
       expect(playerTag).not.toContain('shadow-card');
       expect(playerTag).not.toContain('rounded-xl');
       expect(playerTag).not.toContain('fullscreen:');
+      expect(html).toContain('data-video-control-surface="true"');
+      expect(html).toContain('bg-[var(--ds-player-bar-bg)]');
+      expect(html).not.toContain('--ds-player-scrim');
     }
   });
 
@@ -191,7 +195,19 @@ describe('MediaVideoPlayer states', () => {
     );
 
     expect(withQualityHtml).toContain('data-video-control-bar="true"');
+    expect(withQualityHtml).toContain('data-video-control-surface="true"');
     expect(withQualityHtml).toContain('data-visible="true"');
+    expect(withQualityHtml).not.toContain('--ds-player-scrim');
+    expect(withQualityHtml).toContain('bg-[var(--ds-player-bar-bg)]');
+    const surfaceStart = withQualityHtml.indexOf('data-video-control-surface="true"');
+    expect(surfaceStart).toBeGreaterThan(-1);
+    expect(withQualityHtml.indexOf('role="slider"')).toBeGreaterThan(surfaceStart);
+    expect(withQualityHtml.indexOf('data-video-control="play-toggle"')).toBeGreaterThan(
+      surfaceStart,
+    );
+    const thumbTag = withQualityHtml.match(/<span[^>]*data-video-thumb="true"[^>]*>/)?.[0] ?? '';
+    expect(thumbTag).toContain('bg-[var(--ds-player-accent)]');
+    expect(thumbTag).toContain('ring-[var(--ds-player-glass-bg)]');
     expect(withQualityHtml).toContain('role="slider"');
     expect(withQualityHtml).toContain('data-video-buffered="true"');
     expect(withQualityHtml).toContain('data-video-played="true"');
@@ -255,5 +271,39 @@ describe('MediaVideoPlayer states', () => {
     expect(errorHtml).toContain('data-video-control-bar="true"');
     expect(errorHtml).not.toContain('data-video-play-original');
     expect(errorHtml).not.toContain('播原画');
+  });
+});
+
+describe('dual-theme player design tokens', () => {
+  it('defines distinct Latte light and Mocha dark --ds-player-* palettes without --ds-player-scrim', () => {
+    const css = readFileSync(new URL('../../../../styles/tokens.css', import.meta.url), 'utf8');
+    const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const darkBlock = css.match(/\.dark\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+
+    expect(rootBlock).not.toContain('--ds-player-scrim');
+    expect(darkBlock).not.toContain('--ds-player-scrim');
+    expect(rootBlock).toContain('--ds-player-stage-bg: #e6e9ef;');
+    expect(rootBlock).toContain('--ds-player-fullscreen-bg: #0b0c12;');
+
+    const dualThemeTokens = [
+      '--ds-player-stage-bg',
+      '--ds-player-thumb-bg',
+      '--ds-player-bar-bg',
+      '--ds-player-glass-bg',
+      '--ds-player-glass-border',
+      '--ds-player-glass-shadow',
+      '--ds-player-fg',
+      '--ds-player-fg-muted',
+      '--ds-player-fg-soft',
+      '--ds-player-hover-bg',
+      '--ds-player-pill-bg',
+      '--ds-player-track-bg',
+      '--ds-player-buffer-bg',
+      '--ds-player-accent',
+    ];
+    for (const token of dualThemeTokens) {
+      expect(rootBlock).toContain(`${token}:`);
+      expect(darkBlock).toContain(`${token}:`);
+    }
   });
 });

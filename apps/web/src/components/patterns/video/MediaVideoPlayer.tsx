@@ -12,7 +12,7 @@ const GLASS_SURFACE =
 
 /**
  * Custom L2 video player with zero native `controls`, theme-aligned aspect-fitted stage,
- * unified dark frosted glass HUD, lightweight spinner for `preparing`/`loading`,
+ * dual-theme frosted glass HUD, lightweight spinner for `preparing`/`loading`,
  * and quality switching unified in `VideoControlBar`.
  */
 export function MediaVideoPlayer({
@@ -181,8 +181,8 @@ export function MediaVideoPlayer({
                   controller.play();
                 }}
                 className={cn(
-                  'absolute size-12 touch-manipulation rounded-full transition-transform hover:scale-105 hover:bg-[var(--ds-player-hover-bg)] hover:text-[var(--ds-player-fg)]',
                   GLASS_SURFACE,
+                  'absolute size-12 touch-manipulation rounded-full transition-transform hover:scale-105 hover:bg-[var(--ds-player-glass-bg)] hover:text-[var(--ds-player-fg)] hover:brightness-105',
                 )}
               >
                 <Play className="ml-0.5 size-5 fill-current" />
