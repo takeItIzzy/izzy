@@ -66,6 +66,19 @@ async function generateNoisyPng(dir: string): Promise<string> {
   return pngPath;
 }
 
+async function generateSharpNoisyPng(filePath: string, seedInit: number): Promise<void> {
+  const sharp = (await import('sharp')).default;
+  const width = 1000;
+  const height = 600;
+  const pixels = Buffer.allocUnsafe(width * height * 3);
+  let seed = seedInit;
+  for (let i = 0; i < pixels.length; i += 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    pixels[i] = (seed >>> 24) & 0xff;
+  }
+  await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toFile(filePath);
+}
+
 describe('image processor and turns ETag revalidation', () => {
   const tempDirs: string[] = [];
   const containers: DaemonContainer[] = [];
@@ -145,18 +158,8 @@ describe('image processor and turns ETag revalidation', () => {
     tempDirs.push(tmp);
     const mediaCache = createMediaCache({ rootDir: path.join(tmp, 'media') });
 
-    const sharpMod = await import('sharp');
-    const sharp = sharpMod.default;
     const pngPath = path.join(tmp, 'noisy.png');
-    const width = 1000;
-    const height = 600;
-    const pixels = Buffer.allocUnsafe(width * height * 3);
-    let seed = 0x51a7b3c1;
-    for (let i = 0; i < pixels.length; i += 1) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      pixels[i] = (seed >>> 24) & 0xff;
-    }
-    await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toFile(pngPath);
+    await generateSharpNoisyPng(pngPath, 0x51a7b3c1);
     const origStat = await fs.stat(pngPath);
 
     const processor = createImageProcessor({
@@ -183,14 +186,6 @@ describe('image processor and turns ETag revalidation', () => {
       expect(outBuf.byteLength).toBeLessThan(origStat.size);
 
       // Guard: if encoded output >= source size, return original
-      const solidPath = path.join(tmp, 'solid.png');
-      const paddedSolid = await sharp({
-        create: { width: 1200, height: 800, channels: 3, background: { r: 20, g: 40, b: 80 } },
-      })
-        .png({ compressionLevel: 9 })
-        .toBuffer();
-      await fs.writeFile(solidPath, paddedSolid);
-      // Force >32KB small-compressible image: create a sharp mock that emits oversized output
       const bigFile = path.join(tmp, 'bigger-guard.png');
       await fs.writeFile(bigFile, Buffer.alloc(40 * 1024, 1));
       const guardCache = createMediaCache({ rootDir: path.join(tmp, 'guard-media') });
@@ -351,18 +346,8 @@ describe('image processor and turns ETag revalidation', () => {
   it('does not return cached non-WebP PNG when requesting WebP with healthy sharp', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-thumb-no-collision-'));
     tempDirs.push(tmp);
-    const sharpMod = await import('sharp');
-    const sharp = sharpMod.default;
     const pngPath = path.join(tmp, 'photo.png');
-    const width = 1000;
-    const height = 600;
-    const pixels = Buffer.allocUnsafe(width * height * 3);
-    let seed = 0x2468ace1;
-    for (let i = 0; i < pixels.length; i += 1) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      pixels[i] = (seed >>> 24) & 0xff;
-    }
-    await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toFile(pngPath);
+    await generateSharpNoisyPng(pngPath, 0x2468ace1);
 
     const mediaCache = createMediaCache({ rootDir: path.join(tmp, 'media') });
     let sipsCalls = 0;

@@ -211,13 +211,93 @@ describe('resolvePackageArch', () => {
 });
 
 describe('copySharpRuntimeDeps', () => {
-  it('copies sharp and darwin-arm64 runtime deps from apps/daemon while skipping other platforms', async () => {
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-sharp-bundle-'));
+  it('copies sharp and darwin-arm64 deps from a mock pnpm symlink fixture while skipping other platforms', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-sharp-fixture-'));
+    const writePkg = async (dir, pkgJson, files = {}) => {
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify(pkgJson, null, 2));
+      for (const [relPath, content] of Object.entries(files)) {
+        const full = path.join(dir, relPath);
+        await fs.mkdir(path.dirname(full), { recursive: true });
+        await fs.writeFile(full, content);
+      }
+    };
     try {
-      const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-      const daemonDir = path.resolve(scriptDir, '../../../daemon');
-      const destNodeModulesDir = path.join(tmp, 'node_modules');
+      const storePkgsDir = path.join(tmp, 'store/pkgs');
+      const sharpHolderNm = path.join(tmp, 'store/sharp-pkg/node_modules');
+      const sharpPkgDir = path.join(sharpHolderNm, 'sharp');
+      await writePkg(
+        sharpPkgDir,
+        {
+          name: 'sharp',
+          version: '0.34.0',
+          main: 'index.js',
+          dependencies: { 'mock-color': '1.0.0' },
+          optionalDependencies: {
+            '@img/sharp-darwin-arm64': '1.0.0',
+            '@img/sharp-libvips-darwin-arm64': '1.0.0',
+            '@img/sharp-linux-x64': '1.0.0',
+            '@img/sharp-win32-x64': '1.0.0',
+            '@img/sharp-darwin-x64': '1.0.0',
+          },
+        },
+        {
+          'index.js': 'module.exports = {};\n',
+          'node_modules/nested-skip/index.js': 'module.exports = {};\n',
+        },
+      );
+      await writePkg(
+        path.join(sharpHolderNm, 'mock-color'),
+        { name: 'mock-color', version: '1.0.0', main: 'index.js' },
+        { 'index.js': 'module.exports = {};\n' },
+      );
 
+      const optionalSpecs = [
+        {
+          name: '@img/sharp-darwin-arm64',
+          os: ['darwin'],
+          cpu: ['arm64'],
+          files: { 'lib/sharp-darwin-arm64.node': 'mock-node' },
+        },
+        {
+          name: '@img/sharp-libvips-darwin-arm64',
+          os: ['darwin'],
+          cpu: ['arm64'],
+          files: { 'lib/libvips.dylib': 'mock-dylib', LICENSE: 'LGPL-3.0-or-later\n' },
+        },
+        {
+          name: '@img/sharp-linux-x64',
+          os: ['linux'],
+          cpu: ['x64'],
+          files: { 'lib/sharp-linux-x64.node': 'mock-linux' },
+        },
+        {
+          name: '@img/sharp-win32-x64',
+          os: ['win32'],
+          cpu: ['x64'],
+          files: { 'lib/sharp-win32-x64.node': 'mock-win' },
+        },
+        {
+          name: '@img/sharp-darwin-x64',
+          os: ['darwin'],
+          cpu: ['x64'],
+          files: { 'lib/sharp-darwin-x64.node': 'mock-darwin-x64' },
+        },
+      ];
+      await fs.mkdir(path.join(sharpHolderNm, '@img'), { recursive: true });
+      for (const spec of optionalSpecs) {
+        const slug = spec.name.replace('@img/', '');
+        const realDir = path.join(storePkgsDir, slug);
+        await writePkg(realDir, { name: spec.name, version: '1.0.0', os: spec.os, cpu: spec.cpu }, spec.files);
+        await fs.symlink(realDir, path.join(sharpHolderNm, '@img', slug), 'dir');
+      }
+
+      const daemonDir = path.join(tmp, 'daemon');
+      await writePkg(daemonDir, { name: 'mock-daemon', version: '1.0.0', dependencies: { sharp: '0.34.0' } });
+      await fs.mkdir(path.join(daemonDir, 'node_modules'), { recursive: true });
+      await fs.symlink(sharpPkgDir, path.join(daemonDir, 'node_modules/sharp'), 'dir');
+
+      const destNodeModulesDir = path.join(tmp, 'dest/node_modules');
       const copied = await copySharpRuntimeDeps({
         daemonDir,
         destNodeModulesDir,
@@ -226,17 +306,58 @@ describe('copySharpRuntimeDeps', () => {
       });
 
       assert.ok(copied.includes('sharp'));
+      assert.ok(copied.includes('mock-color'));
       assert.ok(copied.includes('@img/sharp-darwin-arm64'));
       assert.ok(copied.includes('@img/sharp-libvips-darwin-arm64'));
       assert.ok(!copied.some((name) => name.includes('linux') || name.includes('win32') || name.includes('x64')));
 
       await fs.access(path.join(destNodeModulesDir, 'sharp/package.json'));
-      await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/package.json'));
-      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/package.json'));
-      const stat = await fs.lstat(path.join(destNodeModulesDir, 'sharp'));
-      assert.equal(stat.isSymbolicLink(), false);
+      await fs.access(path.join(destNodeModulesDir, 'mock-color/package.json'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/lib/sharp-darwin-arm64.node'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/lib/libvips.dylib'));
+      await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/LICENSE'));
+
+      assert.equal((await fs.lstat(path.join(destNodeModulesDir, 'sharp'))).isSymbolicLink(), false);
+      assert.equal(
+        (await fs.lstat(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64'))).isSymbolicLink(),
+        false,
+      );
+      await assert.rejects(() => fs.access(path.join(destNodeModulesDir, 'sharp/node_modules')));
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it(
+    'copies real sharp and darwin-arm64 runtime deps from apps/daemon on Apple Silicon macOS',
+    { skip: !(process.platform === 'darwin' && process.arch === 'arm64') },
+    async () => {
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-sharp-bundle-'));
+      try {
+        const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+        const daemonDir = path.resolve(scriptDir, '../../../daemon');
+        const destNodeModulesDir = path.join(tmp, 'node_modules');
+
+        const copied = await copySharpRuntimeDeps({
+          daemonDir,
+          destNodeModulesDir,
+          arch: 'arm64',
+          platform: 'darwin',
+        });
+
+        assert.ok(copied.includes('sharp'));
+        assert.ok(copied.includes('@img/sharp-darwin-arm64'));
+        assert.ok(copied.includes('@img/sharp-libvips-darwin-arm64'));
+        assert.ok(!copied.some((name) => name.includes('linux') || name.includes('win32') || name.includes('x64')));
+
+        await fs.access(path.join(destNodeModulesDir, 'sharp/package.json'));
+        await fs.access(path.join(destNodeModulesDir, '@img/sharp-darwin-arm64/package.json'));
+        await fs.access(path.join(destNodeModulesDir, '@img/sharp-libvips-darwin-arm64/package.json'));
+        const stat = await fs.lstat(path.join(destNodeModulesDir, 'sharp'));
+        assert.equal(stat.isSymbolicLink(), false);
+      } finally {
+        await fs.rm(tmp, { recursive: true, force: true });
+      }
+    },
+  );
 });

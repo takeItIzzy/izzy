@@ -294,7 +294,7 @@ pnpm format     # 使用 oxfmt 自动格式化 apps/web
 工程分层与设计系统约束（L0–L3 + Q 门禁、单文件 `<= 500` 行等）详见 [AGENTS.md](AGENTS.md)；日常开发、本地狗粮与发版流程详见 [docs/releasing.md](docs/releasing.md)。
 
 欢迎提交 Issue 和 Pull Request，尤其欢迎：
-- Windows / Linux 跨平台打包与图片压缩适配（当前打包脚本及大图缩略图/视觉输入压缩依赖 macOS 内置工具）；
+- Windows / Linux 跨平台打包与更多编解码适配（当前桌面打包脚本仅面向 macOS Apple Silicon，大图缩略图已改为跨平台 `sharp` 优先，部分降级路径与视觉输入压缩仍依赖 macOS 内置工具）；
 - 更多遵循官方原生协议的 `ProviderAdapter` 接入；
 - 国际化（i18n）与无障碍体验改进。
 
@@ -303,6 +303,8 @@ pnpm format     # 使用 oxfmt 自动格式化 apps/web
 ## 开源协议与致谢
 
 本项目源代码基于 [MIT License](LICENSE) 开源。
+
+预编译的 macOS Apple Silicon DMG 随包分发 [`sharp`](https://github.com/lovell/sharp)（Apache-2.0）及 `@img/sharp-libvips-darwin-arm64`（包含 `libvips` 等动态库，LGPL-3.0-or-later，采用动态加载方式并保留随包上游许可证文件）。
 
 MIT 协议仅授权使用、修改与分发源代码，**不包含** `"Izzy"` 项目名称、品牌标识及应用图标（Logo）的商标使用权；如基于本项目发布衍生产品，请使用独立的名称与品牌标识，并明确标注与本仓库的关系。
 

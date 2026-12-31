@@ -117,6 +117,10 @@ describe('VideoProcessor & media HTTP routes', () => {
     const webmPath = path.join(dir, 'heavy.webm');
     await fsp.writeFile(webmPath, Buffer.alloc(200_000, 1));
     const mediaCache = createMediaCache({ rootDir: path.join(dir, 'media') });
+    let markTranscodeStarted!: () => void;
+    const transcodeStarted = new Promise<void>((resolve) => {
+      markTranscodeStarted = resolve;
+    });
     let releaseTranscode!: () => void;
     let ffmpegCalls = 0;
 
@@ -139,6 +143,7 @@ describe('VideoProcessor & media HTTP routes', () => {
           };
         }
         ffmpegCalls += 1;
+        markTranscodeStarted();
         await new Promise<void>((resolve) => {
           releaseTranscode = resolve;
         });
@@ -150,7 +155,7 @@ describe('VideoProcessor & media HTTP routes', () => {
     try {
       const p1 = videoProcessor.resolvePreviewVideo(webmPath, 'video/webm');
       const p2 = videoProcessor.resolvePreviewVideo(webmPath, 'video/webm');
-      await new Promise((r) => setTimeout(r, 20));
+      await transcodeStarted;
       const duringMeta = await videoProcessor.probeMediaMeta(webmPath, 'video/webm');
       expect(duringMeta.previewStatus).toBe('processing');
       releaseTranscode();
@@ -206,10 +211,14 @@ describe('VideoProcessor & media HTTP routes', () => {
   });
 
   it('extracts WebP posters and 720p faststart previews with real ffmpeg and serves media HTTP routes', async () => {
-    const hasFfmpeg = await execFileAsync('ffmpeg', ['-version'])
-      .then(() => true)
+    const canRunRealFfmpeg = await Promise.all([
+      execFileAsync('ffmpeg', ['-version']),
+      execFileAsync('ffprobe', ['-version']),
+      execFileAsync('ffmpeg', ['-hide_banner', '-encoders']),
+    ])
+      .then(([, , encoders]) => /\blibx264\b/.test(encoders.stdout))
       .catch(() => false);
-    if (!hasFfmpeg) return;
+    if (!canRunRealFfmpeg) return;
 
     const izzyHome = await makeDir();
     const token = 'tok-media-routes';
