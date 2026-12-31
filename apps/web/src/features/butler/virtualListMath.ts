@@ -1,5 +1,6 @@
 export interface VirtualLayoutItem {
   readonly key: string;
+  readonly estimatedHeight?: number;
 }
 
 export interface VirtualLayout {

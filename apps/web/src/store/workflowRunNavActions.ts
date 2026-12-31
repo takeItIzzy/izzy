@@ -30,6 +30,7 @@ export function createWorkflowRunNavActions(
       const currentRoot = s.workflowRunsById[rootRunId] ?? rootRun;
       return {
         mainView: 'workspace',
+        butlerPreviewArtifactId: null,
         activeWorkspaceId: workspaceId,
         ...(!isArchived
           ? {

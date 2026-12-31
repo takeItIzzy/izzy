@@ -256,6 +256,7 @@ export function MobileApp() {
             onOpenTasks={() => router.setTab('tasks')}
             onOpenWorkflows={() => router.setTab('workflows')}
             onOpenWorkflowRun={(wsId, runId) => handleOpenWorkflowRun(wsId, runId)}
+            onOpenArtifactPreview={handleOpenArtifactPreview}
           />
         ),
       };

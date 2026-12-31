@@ -1,3 +1,4 @@
+import type { Session } from '@izzy/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { SessionStatusCard } from '@/components/patterns/SessionStatusCard';
 import { resolveSessionCardViewModel } from '@/features/workspaces/sessionStatusCardSelector';
@@ -11,6 +12,40 @@ export interface InlineSessionCardProps {
   readonly compact?: boolean;
   readonly onOpenOriginSession?: (sessionId: string) => void;
   readonly onOpenSession?: (workspaceId: string, sessionId: string) => void;
+}
+
+export async function navigateToReferencedSession(opts: {
+  readonly sessionId: string;
+  readonly workspaceId: string;
+  readonly kind: Session['kind'];
+  readonly onOpenOriginSession?: (sessionId: string) => void;
+  readonly onOpenSession?: (workspaceId: string, sessionId: string) => void;
+}): Promise<void> {
+  if (opts.kind === 'side') {
+    opts.onOpenOriginSession?.(opts.sessionId);
+    return;
+  }
+  if (opts.onOpenSession) {
+    opts.onOpenSession(opts.workspaceId, opts.sessionId);
+    return;
+  }
+  const store = useWorkbenchStore.getState();
+  if (opts.kind === 'workflow_node') {
+    store.openWorkflowNodeSession(opts.sessionId);
+    return;
+  }
+  if (!store.workspacesById[opts.workspaceId]) return;
+  if (store.mainView !== 'workspace' || store.activeWorkspaceId !== opts.workspaceId) {
+    await store.selectWorkspace(opts.workspaceId);
+  }
+  const latest = useWorkbenchStore.getState();
+  const ses = latest.sessionsById[opts.sessionId];
+  const isArchived = latest.workspacesById[opts.workspaceId]?.status === 'archived';
+  if (ses?.closedAt !== undefined && !isArchived) {
+    await latest.reopenSessionTab(opts.sessionId);
+  } else {
+    await latest.selectSessionTab(opts.workspaceId, opts.sessionId);
+  }
 }
 
 export function InlineSessionCard({
@@ -44,14 +79,13 @@ export function InlineSessionCard({
   }
 
   const handleClick = () => {
-    if (data.kind === 'side') {
-      onOpenOriginSession?.(sessionId);
-      return;
-    }
-    if (onOpenSession) {
-      onOpenSession(data.workspaceId, sessionId);
-    }
-    // Desktop cross-workspace / workflow_node navigation is wired in n_fe_logic.
+    void navigateToReferencedSession({
+      sessionId,
+      workspaceId: data.workspaceId,
+      kind: data.kind,
+      onOpenOriginSession,
+      onOpenSession,
+    });
   };
 
   return (

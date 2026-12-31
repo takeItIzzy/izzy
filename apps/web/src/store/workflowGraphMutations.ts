@@ -341,6 +341,7 @@ export function createWorkflowTemplateAndGraphActions(
     useWorkflowTemplate: (templateId) =>
       set((s) => ({
         mainView: 'workspace',
+        butlerPreviewArtifactId: null,
         activeWorkspaceId: null,
         rightDrawerMode: 'closed',
         mainPaneCollapsed: false,

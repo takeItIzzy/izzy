@@ -392,7 +392,9 @@ export function updateRightDrawerPrefsForMode(
   }
 
   if (ctx.mainView === 'butler') {
-    if (ctx.nextMode === 'closed') return updateButlerRightDrawerPref(prefs, { mode: 'closed' });
+    if (ctx.nextMode === 'closed' && ctx.currentRightDrawerMode === 'butler') {
+      return updateButlerRightDrawerPref(prefs, { mode: 'closed' });
+    }
     if (ctx.nextMode === 'butler') {
       return updateButlerRightDrawerPref(prefs, { mode: 'butler', mainCollapsed: collapsed });
     }
@@ -423,74 +425,4 @@ export function updateRightDrawerPrefsForMainCollapsed(
   });
 }
 
-export function reconcileRightDrawerOnBootstrap(
-  state: {
-    readonly mainView: MainView;
-    readonly rightDrawerMode: RightDrawerMode;
-    readonly activeTaskId: string | null;
-    readonly rightDrawerPrefs: RightDrawerPreferences;
-  },
-  ctx: {
-    readonly wasReady: boolean;
-    readonly validActive: string | null;
-    readonly currentActive: string | null;
-    readonly validWorkspaceIds: ReadonlySet<string>;
-    readonly tasksById: Readonly<Record<string, unknown>>;
-    readonly hasWorkflowTemplates: boolean;
-  },
-): {
-  rightDrawerPrefs: RightDrawerPreferences;
-  rightDrawerMode?: RightDrawerMode;
-  mainPaneCollapsed?: boolean;
-  activeTaskId?: string | null;
-  stackedArtifactId?: null;
-  workflowTemplateInspectorTarget?: null;
-  workflowStackedArtifactId?: null;
-} {
-  const pruned = pruneRightDrawerPreferences(state.rightDrawerPrefs, {
-    validWorkspaceIds: ctx.validWorkspaceIds,
-    validTaskIds: new Set(Object.keys(ctx.tasksById)),
-    hasWorkflowTemplates: ctx.hasWorkflowTemplates,
-  });
-
-  if (!ctx.wasReady || (state.mainView === 'workspace' && ctx.validActive !== ctx.currentActive)) {
-    return {
-      rightDrawerPrefs: pruned,
-      ...resolveViewRightDrawerState(pruned, {
-        mainView: state.mainView,
-        activeWorkspaceId: ctx.validActive,
-        tasksById: ctx.tasksById,
-        hasWorkflowTemplates: ctx.hasWorkflowTemplates,
-      }),
-    };
-  }
-
-  if (
-    state.rightDrawerMode === 'task' &&
-    (!state.activeTaskId || !ctx.tasksById[state.activeTaskId])
-  ) {
-    return {
-      rightDrawerPrefs: pruned,
-      rightDrawerMode: 'closed',
-      mainPaneCollapsed: false,
-      activeTaskId: null,
-      stackedArtifactId: null,
-    };
-  }
-
-  if (
-    state.mainView === 'workflows' &&
-    state.rightDrawerMode === 'workflow' &&
-    !ctx.hasWorkflowTemplates
-  ) {
-    return {
-      rightDrawerPrefs: pruned,
-      rightDrawerMode: 'closed',
-      mainPaneCollapsed: false,
-      workflowTemplateInspectorTarget: null,
-      workflowStackedArtifactId: null,
-    };
-  }
-
-  return { rightDrawerPrefs: pruned };
-}
+export { reconcileRightDrawerOnBootstrap } from './rightDrawerBootstrap';

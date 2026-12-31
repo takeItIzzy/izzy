@@ -23,6 +23,7 @@ export interface MobileButlerScreenProps {
   readonly onOpenTasks: () => void;
   readonly onOpenWorkflows: () => void;
   readonly onOpenWorkflowRun: (workspaceId: string, runId: string) => void;
+  readonly onOpenArtifactPreview: (workspaceId: string, artifactId: string) => void;
 }
 
 export function MobileButlerScreen({
@@ -32,6 +33,7 @@ export function MobileButlerScreen({
   onOpenTasks,
   onOpenWorkflows,
   onOpenWorkflowRun,
+  onOpenArtifactPreview,
 }: MobileButlerScreenProps) {
   useVisualViewportInset(true);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -59,6 +61,19 @@ export function MobileButlerScreen({
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  const handleOpenArtifact = useCallback(
+    (artifactId: string) => {
+      const wb = useWorkbenchStore.getState();
+      const wsId = wb.artifactsById[artifactId]?.workspaceId;
+      if (wsId) {
+        onOpenArtifactPreview(wsId, artifactId);
+      } else {
+        notifyToast('info', '该产物已不存在');
+      }
+    },
+    [onOpenArtifactPreview],
+  );
 
   const handleOpenEntity = useCallback(
     (entity: ButlerEntityRef) => {
@@ -94,9 +109,25 @@ export function MobileButlerScreen({
         }
         return;
       }
+      if (entity.kind === 'artifact') {
+        const wsId = wb.artifactsById[entity.id]?.workspaceId ?? entity.workspaceId;
+        if (wsId && wb.artifactsById[entity.id]) {
+          onOpenArtifactPreview(wsId, entity.id);
+        } else {
+          notifyToast('info', '该产物已不存在');
+        }
+        return;
+      }
       onOpenWorkflows();
     },
-    [onOpenSession, onOpenTasks, onOpenWorkflowRun, onOpenWorkflows, onOpenWorkspace],
+    [
+      onOpenArtifactPreview,
+      onOpenSession,
+      onOpenTasks,
+      onOpenWorkflowRun,
+      onOpenWorkflows,
+      onOpenWorkspace,
+    ],
   );
 
   return (
@@ -162,6 +193,7 @@ export function MobileButlerScreen({
           onQuickPrompt={(prompt) => void sendMessage(prompt)}
           onResolveConfirmation={(id, decision) => void resolveConfirmation(id, decision)}
           onOpenEntity={handleOpenEntity}
+          onOpenArtifact={handleOpenArtifact}
         />
       </main>
 

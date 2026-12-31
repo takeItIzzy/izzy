@@ -82,6 +82,7 @@ describe('resolveSummaryAnchorItemId', () => {
           { id: 'a_second', seq: 5, type: 'assistant_text', text: '第二段总结' },
           { id: 'tsk1', seq: 6, type: 'task_ref', taskId: 'tsk_1', action: 'updated' },
           { id: 'wfr1', seq: 7, type: 'workflow_run_ref', runId: 'wfr_1' },
+          { id: 'sr1', seq: 8, type: 'session_ref', sessionId: 'ses_2' },
         ]),
       ),
     ).toBe('a_first');

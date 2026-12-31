@@ -21,8 +21,12 @@ const LOAD_OLDER_THRESHOLD_PX = 240;
 const FOLLOW_BOTTOM_THRESHOLD_PX = 96;
 const SHOW_BOTTOM_BTN_THRESHOLD_PX = 180;
 
-export function estimateVirtualItemHeight(item: { readonly key: string }): number {
-  return item.key.startsWith('day:') || item.key.startsWith('unread:') ? 28 : 112;
+export function estimateVirtualItemHeight(item: {
+  readonly key: string;
+  readonly estimatedHeight?: number;
+}): number {
+  if (item.key.startsWith('day:') || item.key.startsWith('unread:')) return 28;
+  return item.estimatedHeight && item.estimatedHeight > 0 ? item.estimatedHeight : 112;
 }
 
 export interface VirtualHeightSample {
@@ -33,7 +37,7 @@ export interface VirtualHeightSample {
 export function applyVirtualHeightEntries(input: {
   readonly samples: readonly VirtualHeightSample[];
   readonly heightsByKey: Map<string, number>;
-  readonly items: readonly { readonly key: string }[];
+  readonly items: readonly { readonly key: string; readonly estimatedHeight?: number }[];
   readonly offsets: readonly number[];
   readonly paddingTop: number;
   readonly followBottom: boolean;
@@ -46,18 +50,17 @@ export function applyVirtualHeightEntries(input: {
     if (!key || nextHeight <= 0) continue;
     const storedHeight = input.heightsByKey.get(key);
     if (storedHeight !== undefined && Math.abs(nextHeight - storedHeight) <= 0.5) continue;
-    const prevEffectiveHeight = storedHeight ?? estimateVirtualItemHeight({ key });
+    const idx = input.items.findIndex((it) => it.key === key);
+    const prevEffectiveHeight =
+      storedHeight ?? estimateVirtualItemHeight(idx >= 0 ? input.items[idx]! : { key });
     const delta = nextHeight - prevEffectiveHeight;
     input.heightsByKey.set(key, nextHeight);
     changed = true;
 
-    if (!input.followBottom) {
-      const idx = input.items.findIndex((it) => it.key === key);
-      if (idx >= 0) {
-        const top = (input.offsets[idx] ?? 0) + input.paddingTop;
-        if (top + prevEffectiveHeight <= input.scrollTop + 4) {
-          aboveDelta += delta;
-        }
+    if (!input.followBottom && idx >= 0) {
+      const top = (input.offsets[idx] ?? 0) + input.paddingTop;
+      if (top + prevEffectiveHeight <= input.scrollTop + 4) {
+        aboveDelta += delta;
       }
     }
   }

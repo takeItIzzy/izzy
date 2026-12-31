@@ -191,6 +191,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     mainPaneCollapsed: false,
     activeArtifactIdByWorkspace: {},
     ephemeralPreviewByWorkspace: {},
+    butlerPreviewArtifactId: null,
 
     browserByWorkspace: {},
     browserPoolLruOrder: [],
@@ -282,6 +283,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               currentActive,
               validWorkspaceIds,
               tasksById: hydratedTasks.tasksById,
+              artifactsById: nextBase.artifactsById,
               hasWorkflowTemplates: boot.workflowTemplates.length > 0,
             });
             return {
