@@ -1,7 +1,7 @@
 import { isValidElement, type ReactNode } from 'react';
 import type { ArtifactKind, ArtifactMediaMetaResponse } from '@izzy/shared';
 import type { LightboxItem } from '../MediaLightbox';
-import type { MediaPreviewKind } from '../MediaPreviewCard';
+import type { MediaPreviewKind, MediaPreviewOpenActionVariant } from '../MediaPreviewCard';
 
 export interface ResolvedMarkdownMedia {
   readonly kind: MediaPreviewKind;
@@ -46,6 +46,7 @@ export interface MarkdownMediaAdapter {
   readonly onOpenLocalTarget?: (rawTarget: string) => void;
   readonly onRevealArtifact?: (artifactId: string) => void;
   readonly onRevealLocalTarget?: (rawTarget: string) => void;
+  readonly openActionVariant?: MediaPreviewOpenActionVariant;
 }
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|svg)$/i;

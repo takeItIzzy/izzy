@@ -222,7 +222,7 @@ describe('MediaPreviewCard and ImageArtifactView framing and header alignment', 
         url="http://127.0.0.1:41931/api/artifacts/art_1/raw"
         sizeBytes={440934}
         status="ready"
-        onOpenInDrawer={vi.fn()}
+        onOpenPreview={vi.fn()}
         onPreview={vi.fn()}
       />,
     );
@@ -236,6 +236,38 @@ describe('MediaPreviewCard and ImageArtifactView framing and header alignment', 
     expect(cardHtml).toContain('aria-label="在右侧预览"');
     expect(cardHtml).toContain('lucide-panel-right');
     expect(cardHtml).not.toContain('lucide-panel-right-open');
+
+    const mobileCardHtml = renderToStaticMarkup(
+      <MediaPreviewCard
+        kind="image"
+        title="chart_4_exits_and_review_backlog.png"
+        url="http://127.0.0.1:41931/api/artifacts/art_1/raw"
+        sizeBytes={440934}
+        status="ready"
+        openActionVariant="preview"
+        onOpenPreview={vi.fn()}
+        onPreview={vi.fn()}
+      />,
+    );
+    expect(mobileCardHtml).toContain('aria-label="打开预览"');
+    expect(mobileCardHtml).toContain('title="打开预览"');
+    expect(mobileCardHtml).toContain('data-size="icon-sm"');
+    expect(mobileCardHtml).toContain('touch-manipulation');
+    expect(mobileCardHtml).toContain('lucide-chevron-right');
+    expect(mobileCardHtml).not.toContain('lucide-panel-right');
+
+    const previewAdapter: MarkdownMediaAdapter = {
+      ...createTestAdapter(),
+      openActionVariant: 'preview',
+    };
+    const mdPreviewHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <MarkdownProse content="![Shot](/tmp/shot.png)" mediaAdapter={previewAdapter} />
+      </TooltipProvider>,
+    );
+    expect(mdPreviewHtml).toContain('aria-label="打开预览"');
+    expect(mdPreviewHtml).toContain('lucide-chevron-right');
+    expect(mdPreviewHtml).not.toContain('lucide-panel-right');
 
     const standaloneHtml = renderToStaticMarkup(
       <ImageArtifactView

@@ -135,7 +135,11 @@ export function InlineArtifactCard({
                 </p>
               ) : null}
             </div>
-            <PanelRight className="size-3.5 shrink-0 text-muted-foreground" />
+            {isMobile ? (
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <PanelRight className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
           </Button>
         </LocalFileContextMenu>
       </div>
@@ -190,7 +194,8 @@ export function InlineArtifactCard({
         archivedHint={pathInfo.archivedHint}
         onRevealInFinder={handleReveal}
         onPreview={artifact.kind === 'image' ? setLightboxArtifact : undefined}
-        onOpenInDrawer={() => handleOpen(artifact.id)}
+        openActionVariant={isMobile ? 'preview' : 'drawer'}
+        onOpenPreview={() => handleOpen(artifact.id)}
       />
     );
   }

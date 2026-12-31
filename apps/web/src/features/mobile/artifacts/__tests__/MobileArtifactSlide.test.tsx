@@ -206,4 +206,51 @@ describe('MobileArtifactSlide image delivery UI', () => {
     expect(activeHtml).toContain('src="/preview/artifacts/tok123/art_html_1/ver_1/journey.html"');
     expect(activeHtml).not.toContain('data-html-slide-placeholder=');
   });
+
+  it('disables selection attributes and callout styles when annotatable is false on markdown slides', () => {
+    const markdownArtifact: ArtifactMeta = {
+      ...SAMPLE_IMAGE_ARTIFACT,
+      id: 'art_md_1',
+      kind: 'markdown',
+      title: 'notes.md',
+      mimeType: 'text/markdown; charset=utf-8',
+      sizeBytes: 256,
+      turnId: 'turn_1',
+      rawUrl: '/api/artifacts/art_md_1/raw',
+    };
+
+    const annotatableHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={markdownArtifact}
+        rawUrl={markdownArtifact.rawUrl}
+        isActive
+        theme="light"
+        content="# Hello"
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onPreviewImage={vi.fn()}
+      />,
+    );
+    expect(annotatableHtml).toContain('data-annotatable="true"');
+    expect(annotatableHtml).toContain('data-turn-id="turn_1"');
+    expect(annotatableHtml).toContain('data-item-id="art:art_md_1"');
+
+    const readOnlyHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={markdownArtifact}
+        rawUrl={markdownArtifact.rawUrl}
+        isActive
+        annotatable={false}
+        theme="light"
+        content="# Read only"
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onPreviewImage={vi.fn()}
+      />,
+    );
+    expect(readOnlyHtml).toContain('Read only');
+    expect(readOnlyHtml).not.toContain('data-annotatable');
+    expect(readOnlyHtml).not.toContain('data-turn-id');
+    expect(readOnlyHtml).not.toContain('data-item-id');
+  });
 });
