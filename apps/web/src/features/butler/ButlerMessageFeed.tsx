@@ -85,7 +85,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
       <div className="flex justify-end">
         <div
           className={cn(
-            'min-w-0 rounded-[16px] rounded-tr-none [background:var(--ds-butler-user-bg)] px-4 py-2.5 leading-relaxed [color:var(--ds-butler-user-fg)] shadow-card text-pretty',
+            'min-w-0 rounded-[16px] rounded-tr-none [background:var(--ds-butler-user-bg)] px-4 py-2.5 leading-relaxed [color:var(--ds-butler-user-fg)] shadow-card',
             mobile ? 'max-w-full text-[14.5px]' : 'max-w-[78%] text-[13.5px]',
           )}
         >
@@ -114,7 +114,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
           <div
             key={bubble.id}
             className={cn(
-              'min-w-0 w-fit border border-border/90 px-3.5 py-2.5 leading-relaxed text-foreground shadow-xs text-pretty',
+              'min-w-0 w-fit border border-border/90 px-3.5 py-2.5 leading-relaxed text-foreground shadow-xs',
               idx === 0 ? 'rounded-[16px] rounded-tl-none' : 'rounded-[16px]',
               mobile
                 ? 'max-w-full [background:var(--ds-mobile-glass-bg-elevated)] text-[14.5px] backdrop-blur-md'
@@ -151,12 +151,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
         ))}
 
         {entry.errorMessage && entry.status !== 'completed' ? (
-          <p
-            className={cn(
-              'text-[12px] text-destructive text-pretty',
-              mobile ? 'max-w-full' : 'max-w-[92%]',
-            )}
-          >
+          <p className={cn('text-[12px] text-destructive', mobile ? 'max-w-full' : 'max-w-[92%]')}>
             {entry.errorMessage}
           </p>
         ) : null}
@@ -304,7 +299,7 @@ export function ButlerMessageFeed({
                 mobile && 'min-h-11 [background:var(--ds-mobile-glass-bg)]',
               )}
             >
-              <span className="text-pretty">{prompt}</span>
+              <span>{prompt}</span>
               <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
             </Button>
           ))}

@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ButlerEntry, Task, Workspace } from '@izzy/shared';
+import type { ButlerEntry, ButlerMemory, Task, Workspace } from '@izzy/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/store/butlerStore', async (importOriginal) => {
@@ -28,6 +28,8 @@ vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
 
 import { useButlerStore } from '@/store/butlerStore';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import { ConfirmationBlock } from '../ButlerEntryCards';
+import { ButlerMemoryPanel } from '../ButlerMemoryPanel';
 import { ButlerMessageFeed } from '../ButlerMessageFeed';
 
 const noop = () => {};
@@ -153,6 +155,7 @@ describe('ButlerMessageFeed responsive bubble & card widths', () => {
     // workflow_run card
     expect(html.match(/max-w-\[min\(92%,360px\)\]/g)).toHaveLength(1);
     expect(html).not.toContain('max-w-[86%]');
+    expect(html).not.toContain('text-pretty');
   });
 
   it('uses max-w-full without desktop caps on mobile for all bubbles, status, confirmations, and entity cards', () => {
@@ -177,5 +180,48 @@ describe('ButlerMessageFeed responsive bubble & card widths', () => {
     // min-w-0 guards prevent wide prose inside bubbles from overflowing flex rows
     expect(html).toMatch(/min-w-0 rounded-\[16px\] rounded-tr-none/);
     expect(html).toMatch(/min-w-0 w-fit border border-border\/90/);
+    expect(html).not.toContain('text-pretty');
+  });
+
+  it('omits text-pretty on memory items and resolved confirmation notes', () => {
+    const memory: ButlerMemory = {
+      id: 'mem_1',
+      content: '默认使用中文回复，并保持排版紧凑',
+      source: 'user',
+      createdAt: 10,
+      updatedAt: 10,
+    };
+    const memoryHtml = renderToStaticMarkup(
+      <ButlerMemoryPanel
+        memories={[memory]}
+        mobile
+        onAddMemory={noop}
+        onUpdateMemory={noop}
+        onRemoveMemory={noop}
+      />,
+    );
+    expect(memoryHtml).toContain(memory.content);
+    expect(memoryHtml).not.toContain('text-pretty');
+
+    const confirmationHtml = renderToStaticMarkup(
+      <ConfirmationBlock
+        card={{
+          id: 'cf_done',
+          entryId: 'b_a1',
+          title: '确认创建任务',
+          summary: '确认摘要文本',
+          confirmLabel: '确认',
+          cancelLabel: '取消',
+          status: 'confirmed',
+          resolvedNote: '已完成执行并同步更新状态',
+          createdAt: 10,
+        }}
+        mobile
+        busy={false}
+        onResolve={noop}
+      />,
+    );
+    expect(confirmationHtml).toContain('已完成执行并同步更新状态');
+    expect(confirmationHtml).not.toContain('text-pretty');
   });
 });

@@ -168,9 +168,7 @@ export function ConfirmationBlock({
         </span>
       </div>
 
-      <p className="mt-2 text-[12.5px] leading-[1.6] text-secondary-foreground text-pretty">
-        {card.summary}
-      </p>
+      <p className="mt-2 text-[12.5px] leading-[1.6] text-secondary-foreground">{card.summary}</p>
 
       {isPending ? (
         <div className="mt-3.5 flex items-center justify-end gap-2">
@@ -206,7 +204,7 @@ export function ConfirmationBlock({
           {card.status === 'confirmed' ? (
             <Check className="size-3.5 shrink-0 text-success" />
           ) : null}
-          <span className="text-pretty">{card.resolvedNote}</span>
+          <span>{card.resolvedNote}</span>
         </div>
       ) : null}
     </DiffusedAuraCard>

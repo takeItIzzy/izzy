@@ -131,7 +131,7 @@ export function ButlerMemoryPanel({
                         }}
                         className="block w-full cursor-text rounded-md text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       >
-                        <p className="text-[13px] leading-relaxed text-foreground text-pretty break-words">
+                        <p className="text-[13px] leading-relaxed text-foreground break-words">
                           {item.content}
                         </p>
                       </div>
