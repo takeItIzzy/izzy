@@ -16,6 +16,7 @@ import {
   getCurrentDetailImageWidth,
   isRemoteMediaMode,
   resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
 import { useNearViewport } from '@/lib/useNearViewport';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -50,6 +51,7 @@ export function InlineArtifactCard({
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
   const workspace = useWorkbenchStore((s) => s.workspacesById[artifact.workspaceId]);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
   const contentCacheKey = pinnedVersion ? `${artifact.id}:${pinnedVersion.id}` : artifact.id;
   const cachedContent = useWorkbenchStore((s) => s.artifactContentById[contentCacheKey]);
   const pathInfo = resolveArtifactDisplayPath(artifact, workspace);
@@ -132,15 +134,28 @@ export function InlineArtifactCard({
   }
 
   if (artifact.kind === 'image' || artifact.kind === 'video') {
+    const isRemote = isRemoteMediaMode();
     const lightboxDetail =
       artifact.kind === 'image'
         ? resolveRemoteDetailImageUrl(
             effectiveRawUrl,
             (path, opts) => daemonClient.resolveAssetUrl(path, opts),
             {
-              isRemote: isRemoteMediaMode(),
+              isRemote,
               width: getCurrentDetailImageWidth(),
               mimeType: artifact.mimeType,
+            },
+          )
+        : undefined;
+    const videoDelivery =
+      artifact.kind === 'video'
+        ? resolveVideoDelivery(
+            effectiveRawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote,
+              mediaCapabilities,
+              getMediaMeta: (urlPath, signal) => daemonClient.getArtifactMediaMeta(urlPath, signal),
             },
           )
         : undefined;
@@ -155,6 +170,10 @@ export function InlineArtifactCard({
             : undefined
         }
         lightboxPreviewUrl={lightboxDetail?.previewUrl}
+        isRemote={videoDelivery?.isRemote}
+        posterUrl={videoDelivery?.posterUrl}
+        previewStreamUrl={videoDelivery?.previewStreamUrl}
+        fetchMediaMeta={videoDelivery?.fetchMediaMeta}
         sizeBytes={effectiveSizeBytes}
         status="ready"
         compact

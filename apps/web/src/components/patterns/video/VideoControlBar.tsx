@@ -93,16 +93,18 @@ export function VideoControlBar({
   const durationLabel = formatVideoTime(duration);
 
   const handleRateOpenChange = (open: boolean) => {
+    const nextQualityOpen = open ? false : qualityOpen;
     setRateOpen(open);
     if (open) setQualityOpen(false);
-    onMenuOpenChange?.(open || qualityOpen);
+    onMenuOpenChange?.(open || nextQualityOpen);
     onInteract();
   };
 
   const handleQualityOpenChange = (open: boolean) => {
+    const nextRateOpen = open ? false : rateOpen;
     setQualityOpen(open);
     if (open) setRateOpen(false);
-    onMenuOpenChange?.(rateOpen || open);
+    onMenuOpenChange?.(nextRateOpen || open);
     onInteract();
   };
 

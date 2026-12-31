@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { ArtifactMeta } from '@izzy/shared';
+import type { ArtifactMeta, MediaCapabilities } from '@izzy/shared';
 import { daemonClient } from '@/api/daemonClient';
 import { canRevealInFinder } from '@/api/desktopBridge';
 import {
@@ -13,6 +13,7 @@ import {
   getCurrentDetailImageWidth,
   isRemoteMediaMode,
   resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
@@ -42,6 +43,39 @@ function basenameOf(filePath: string): string {
 function cleanDisplayTitle(label: string | undefined, fallback: string): string {
   const trimmed = label?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : fallback;
+}
+
+function resolveAdapterMediaFields(
+  rawApiPath: string,
+  kind: 'image' | 'video',
+  mimeType: string | undefined,
+  mediaCapabilities: MediaCapabilities | null,
+) {
+  const isRemote = isRemoteMediaMode();
+  const resolveAsset = (path: string, opts?: Parameters<typeof daemonClient.resolveAssetUrl>[1]) =>
+    daemonClient.resolveAssetUrl(path, opts);
+  if (kind === 'image') {
+    const lightboxDetail = resolveRemoteDetailImageUrl(rawApiPath, resolveAsset, {
+      isRemote,
+      width: getCurrentDetailImageWidth(),
+      mimeType,
+    });
+    return {
+      previewUrl: resolveAsset(rawApiPath, { thumbWidth: 720, format: 'webp' }),
+      ...(lightboxDetail.previewUrl ? { lightboxPreviewUrl: lightboxDetail.previewUrl } : {}),
+    };
+  }
+  const videoDelivery = resolveVideoDelivery(rawApiPath, resolveAsset, {
+    isRemote,
+    mediaCapabilities,
+    getMediaMeta: (urlPath, signal) => daemonClient.getArtifactMediaMeta(urlPath, signal),
+  });
+  return {
+    isRemote: videoDelivery.isRemote,
+    ...(videoDelivery.posterUrl ? { posterUrl: videoDelivery.posterUrl } : {}),
+    ...(videoDelivery.previewStreamUrl ? { previewStreamUrl: videoDelivery.previewStreamUrl } : {}),
+    ...(videoDelivery.fetchMediaMeta ? { fetchMediaMeta: videoDelivery.fetchMediaMeta } : {}),
+  };
 }
 
 /**
@@ -159,6 +193,7 @@ export function useWorkspaceMediaAdapter(opts: {
     turnId ? s.turnArtifactVersionsByTurn[turnId] : undefined,
   );
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
   const openArtifactInDrawer = useWorkbenchStore((s) => s.openArtifactInDrawer);
   const openEphemeralPreview = useWorkbenchStore((s) => s.openEphemeralPreview);
 
@@ -229,6 +264,7 @@ export function useWorkspaceMediaAdapter(opts: {
             kind: mediaKind,
             title: cleanDisplayTitle(label, basenameOf(trimmed)),
             url: trimmed,
+            ...(mediaKind === 'video' ? { isRemote: isRemoteMediaMode() } : {}),
             status: 'ready',
           };
         }
@@ -238,33 +274,16 @@ export function useWorkspaceMediaAdapter(opts: {
           const pathInfo = resolveArtifactDisplayPath(artifact, workspace);
           const pinned = turnBindings?.[artifact.id];
           if (pinned) {
-            const lightboxDetail =
-              artifact.kind === 'image'
-                ? resolveRemoteDetailImageUrl(
-                    pinned.rawUrl,
-                    (path, opts) => daemonClient.resolveAssetUrl(path, opts),
-                    {
-                      isRemote: isRemoteMediaMode(),
-                      width: getCurrentDetailImageWidth(),
-                      mimeType: artifact.mimeType,
-                    },
-                  )
-                : undefined;
             return {
               kind: artifact.kind,
               title: cleanDisplayTitle(label, artifact.title),
               url: daemonClient.resolveAssetUrl(pinned.rawUrl),
-              ...(artifact.kind === 'image'
-                ? {
-                    previewUrl: daemonClient.resolveAssetUrl(pinned.rawUrl, {
-                      thumbWidth: 720,
-                      format: 'webp',
-                    }),
-                    ...(lightboxDetail?.previewUrl
-                      ? { lightboxPreviewUrl: lightboxDetail.previewUrl }
-                      : {}),
-                  }
-                : {}),
+              ...resolveAdapterMediaFields(
+                pinned.rawUrl,
+                artifact.kind,
+                artifact.mimeType,
+                mediaCapabilities,
+              ),
               sizeBytes: pinned.sizeBytes,
               artifactId: artifact.id,
               displayPath: pathInfo.displayPath,
@@ -286,33 +305,16 @@ export function useWorkspaceMediaAdapter(opts: {
               status: 'resolving',
             };
           }
-          const lightboxDetail =
-            artifact.kind === 'image'
-              ? resolveRemoteDetailImageUrl(
-                  artifact.rawUrl,
-                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
-                  {
-                    isRemote: isRemoteMediaMode(),
-                    width: getCurrentDetailImageWidth(),
-                    mimeType: artifact.mimeType,
-                  },
-                )
-              : undefined;
           return {
             kind: artifact.kind,
             title: cleanDisplayTitle(label, artifact.title),
             url: daemonClient.resolveAssetUrl(artifact.rawUrl),
-            ...(artifact.kind === 'image'
-              ? {
-                  previewUrl: daemonClient.resolveAssetUrl(artifact.rawUrl, {
-                    thumbWidth: 720,
-                    format: 'webp',
-                  }),
-                  ...(lightboxDetail?.previewUrl
-                    ? { lightboxPreviewUrl: lightboxDetail.previewUrl }
-                    : {}),
-                }
-              : {}),
+            ...resolveAdapterMediaFields(
+              artifact.rawUrl,
+              artifact.kind,
+              artifact.mimeType,
+              mediaCapabilities,
+            ),
             sizeBytes: artifact.sizeBytes,
             artifactId: artifact.id,
             displayPath: pathInfo.displayPath,
@@ -373,6 +375,7 @@ export function useWorkspaceMediaAdapter(opts: {
     [
       artifactIndex,
       isReadOnly,
+      mediaCapabilities,
       onOpenLocalTarget,
       onRevealArtifact,
       onRevealLocalTarget,

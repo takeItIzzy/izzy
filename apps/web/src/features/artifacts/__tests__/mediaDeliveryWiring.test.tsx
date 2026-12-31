@@ -53,6 +53,18 @@ const SVG_ARTIFACT: ArtifactMeta = {
   rawUrl: '/api/artifacts/art_svg_wire/raw',
 };
 
+const VIDEO_ARTIFACT: ArtifactMeta = {
+  ...IMAGE_ARTIFACT,
+  id: 'art_vid_wire',
+  kind: 'video',
+  title: 'demo.mp4',
+  sourcePath: 'demo.mp4',
+  mimeType: 'video/mp4',
+  sizeBytes: 12_582_912,
+  latestVersionId: 'ver_vid',
+  rawUrl: '/api/artifacts/art_vid_wire/versions/ver_vid/raw',
+};
+
 const IMAGE_ATTACHMENT: FileAttachment = {
   id: 'att_1',
   workspaceId: 'ws_wire',
@@ -194,5 +206,112 @@ describe('PR 4 media delivery wiring', () => {
       '/api/artifacts/art_img_wire/versions/ver_wire/raw?w=720&fmt=webp',
     );
     expect(localResolved?.lightboxPreviewUrl).toBeUndefined();
+  });
+
+  it('wires remote video delivery across ArtifactPreviewPane, InlineArtifactCard, and useWorkspaceMediaAdapter', () => {
+    useWorkbenchStore.setState({
+      artifactsById: { [VIDEO_ARTIFACT.id]: VIDEO_ARTIFACT },
+      artifactIdsByWorkspace: { [VIDEO_ARTIFACT.workspaceId]: [VIDEO_ARTIFACT.id] },
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+    });
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2 });
+    const remotePaneHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <ArtifactPreviewPane artifact={VIDEO_ARTIFACT} />
+      </TooltipProvider>,
+    );
+    expect(remotePaneHtml).toContain('data-media-video-player="true"');
+    expect(remotePaneHtml).toContain('data-player-quality="preview"');
+    expect(remotePaneHtml).toContain('preload="none"');
+    expect(remotePaneHtml).not.toContain('autoPlay');
+    expect(remotePaneHtml).toContain(
+      'src="/api/artifacts/art_vid_wire/versions/ver_vid/poster?w=480&amp;fmt=webp"',
+    );
+
+    const remoteInlineHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <InlineArtifactCard artifact={VIDEO_ARTIFACT} />
+      </TooltipProvider>,
+    );
+    expect(remoteInlineHtml).toContain('data-media-video-player="true"');
+    expect(remoteInlineHtml).toContain('data-player-quality="preview"');
+    expect(remoteInlineHtml).toContain('preload="none"');
+    expect(remoteInlineHtml).not.toContain('autoPlay');
+    expect(remoteInlineHtml).toContain(
+      'src="/api/artifacts/art_vid_wire/versions/ver_vid/poster?w=480&amp;fmt=webp"',
+    );
+
+    let capturedAdapter: MarkdownMediaAdapter | undefined;
+    function VideoProbe() {
+      capturedAdapter = useWorkspaceMediaAdapter({
+        workspaceId: VIDEO_ARTIFACT.workspaceId,
+        turnId: 'turn_1',
+      });
+      return null;
+    }
+
+    renderToStaticMarkup(<VideoProbe />);
+    const latestRemote = capturedAdapter?.resolveMedia('demo.mp4');
+    expect(latestRemote?.isRemote).toBe(true);
+    expect(latestRemote?.posterUrl).toBe(
+      '/api/artifacts/art_vid_wire/versions/ver_vid/poster?w=480&fmt=webp',
+    );
+    expect(latestRemote?.previewStreamUrl).toBe(
+      '/api/artifacts/art_vid_wire/versions/ver_vid/raw?quality=preview',
+    );
+    expect(latestRemote?.fetchMediaMeta).toBeTypeOf('function');
+
+    const externalRemote = capturedAdapter?.resolveMedia('https://cdn.example/clip.mp4');
+    expect(externalRemote?.isRemote).toBe(true);
+
+    useWorkbenchStore.setState({
+      turnArtifactVersionsByTurn: {
+        turn_1: {
+          [VIDEO_ARTIFACT.id]: {
+            id: 'ver_pinned',
+            artifactId: VIDEO_ARTIFACT.id,
+            versionNum: 1,
+            mimeType: 'video/mp4',
+            rawUrl: '/api/artifacts/art_vid_wire/versions/ver_pinned/raw',
+            sizeBytes: 9_000_000,
+            createdAt: 1,
+          },
+        },
+      },
+      mediaCapabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+    });
+    renderToStaticMarkup(<VideoProbe />);
+    const pinnedDegraded = capturedAdapter?.resolveMedia('demo.mp4');
+    expect(pinnedDegraded?.posterUrl).toBeUndefined();
+    expect(pinnedDegraded?.previewStreamUrl).toBeUndefined();
+    expect(pinnedDegraded?.fetchMediaMeta).toBeTypeOf('function');
+
+    const degradedPaneHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <ArtifactPreviewPane artifact={VIDEO_ARTIFACT} />
+      </TooltipProvider>,
+    );
+    expect(degradedPaneHtml).toContain('data-player-quality="original"');
+    expect(degradedPaneHtml).not.toContain('<img ');
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2, izzyDesktop: {} });
+    useWorkbenchStore.setState({
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+    });
+    const localPaneHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <ArtifactPreviewPane artifact={VIDEO_ARTIFACT} />
+      </TooltipProvider>,
+    );
+    expect(localPaneHtml).toContain('data-player-quality="original"');
+    expect(localPaneHtml).toContain('autoPlay=""');
+    expect(localPaneHtml).toContain('preload="auto"');
+
+    renderToStaticMarkup(<VideoProbe />);
+    const localPinned = capturedAdapter?.resolveMedia('demo.mp4');
+    expect(localPinned?.isRemote).toBe(false);
+    expect(localPinned?.previewStreamUrl).toBeUndefined();
+    expect(localPinned?.fetchMediaMeta).toBeUndefined();
   });
 });

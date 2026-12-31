@@ -13,6 +13,7 @@ import {
   isRemoteMediaMode,
   MOBILE_CAROUSEL_NEIGHBOR_WIDTH,
   resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
@@ -49,6 +50,7 @@ export function MobileArtifactPreviewScreen({
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
   const createAnnotation = useWorkbenchStore((s) => s.createAnnotation);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
 
   const trackRef = useRef<HTMLDivElement>(null);
   const slideRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -413,6 +415,19 @@ export function MobileArtifactPreviewScreen({
                   },
                 )
               : undefined;
+          const videoDelivery =
+            item.kind === 'video'
+              ? resolveVideoDelivery(
+                  item.rawUrl,
+                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                  {
+                    isRemote: remoteMedia,
+                    mediaCapabilities,
+                    getMediaMeta: (urlPath, signal) =>
+                      daemonClient.getArtifactMediaMeta(urlPath, signal),
+                  },
+                )
+              : undefined;
           return (
             <div
               key={item.id}
@@ -433,6 +448,10 @@ export function MobileArtifactPreviewScreen({
                   previewUrl={itemPreviewUrl}
                   imageDisplayUrl={imageDelivery?.previewUrl}
                   allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
+                  isRemote={videoDelivery?.isRemote}
+                  posterUrl={videoDelivery?.posterUrl}
+                  previewStreamUrl={videoDelivery?.previewStreamUrl}
+                  fetchMediaMeta={videoDelivery?.fetchMediaMeta}
                   isActive={isActiveSlide}
                   theme={theme}
                   content={artifactContentById[item.id]}

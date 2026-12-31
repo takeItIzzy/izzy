@@ -65,6 +65,8 @@ export function MediaVideoPlayer({
       data-player-status={controller.status}
       data-player-quality={controller.quality}
       onPointerMove={controller.revealControls}
+      onPointerDown={controller.handleSurfacePointerDown}
+      onFocusCapture={controller.revealControls}
       onKeyDown={controller.handleKeyDown}
       onClick={controller.handleSurfaceClick}
       className={cn(
@@ -87,6 +89,7 @@ export function MediaVideoPlayer({
         onLoadedMetadata={controller.videoEvents.onLoadedMetadata}
         onDurationChange={controller.videoEvents.onDurationChange}
         onTimeUpdate={controller.videoEvents.onTimeUpdate}
+        onSeeked={controller.videoEvents.onSeeked}
         onProgress={controller.videoEvents.onProgress}
         onPlay={controller.videoEvents.onPlay}
         onPause={controller.videoEvents.onPause}

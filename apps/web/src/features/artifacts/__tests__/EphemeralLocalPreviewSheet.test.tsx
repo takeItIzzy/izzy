@@ -12,6 +12,7 @@ vi.mock('@/api/daemonClient', () => ({
     requestJson: vi.fn(() =>
       Promise.resolve({ content: '# Hi', mimeType: 'text/markdown', sizeBytes: 4, updatedAt: 1 }),
     ),
+    getArtifactMediaMeta: vi.fn(),
   },
 }));
 
@@ -100,6 +101,7 @@ describe('EphemeralLocalPreviewSheet', () => {
     expect(localImgHtml).not.toContain('fmt=webp');
     expect(localImgHtml).not.toContain('data-original-image-button="true"');
 
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2 });
     const videoPreview: LocalFilePreviewDescriptor = {
       kind: 'video',
       title: 'clip.mp4',
@@ -119,5 +121,21 @@ describe('EphemeralLocalPreviewSheet', () => {
     expect(videoHtml).not.toContain('max-h-[520px]');
     expect(videoHtml).not.toContain('rounded-xl border border-border');
     expect(videoHtml).not.toContain('shadow-card');
+    expect(videoHtml).toContain('data-player-quality="preview"');
+    expect(videoHtml).toContain('preload="none"');
+    expect(videoHtml).not.toContain('autoPlay');
+    expect(videoHtml).toContain(
+      'src="http://127.0.0.1:41931/api/local-preview/lp_vid/poster?w=480&amp;fmt=webp&amp;token=t"',
+    );
+
+    vi.stubGlobal('window', { innerWidth: 1440, devicePixelRatio: 2, izzyDesktop: {} });
+    const localVideoHtml = renderToStaticMarkup(
+      <TooltipProvider>
+        <EphemeralLocalPreviewSheet workspaceId="ws_1" preview={videoPreview} onBack={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(localVideoHtml).toContain('data-player-quality="original"');
+    expect(localVideoHtml).toContain('autoPlay=""');
+    expect(localVideoHtml).toContain('preload="auto"');
   });
 });

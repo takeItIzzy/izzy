@@ -8,6 +8,7 @@ import {
   isRemoteMediaMode,
   resolveDetailImageWidth,
   resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
   resolveVideoPosterAssetUrl,
 } from '../mediaDelivery';
 
@@ -151,5 +152,88 @@ describe('mediaDelivery', () => {
       }),
     ).toBeUndefined();
     expect(resolveVideoPosterAssetUrl('/api/attachments/att1/raw', resolver, null)).toBeUndefined();
+  });
+
+  it('resolves video delivery across remote, local Electron, degraded capabilities, external URLs, and meta errors', async () => {
+    const resolver = (path: string, opts?: Parameters<typeof formatResolvedAssetUrl>[3]) =>
+      formatResolvedAssetUrl('https://izzy.example', 'tok', path, opts);
+    const sampleMeta = {
+      durationSec: 45,
+      width: 1280,
+      height: 720,
+      sizeBytes: 10_000_000,
+      previewStatus: 'ready' as const,
+      previewSizeBytes: 2_000_000,
+    };
+    const getMediaMeta = vi.fn(async () => sampleMeta);
+
+    const remoteArtifact = resolveVideoDelivery('/api/artifacts/v1/versions/ver1/raw', resolver, {
+      isRemote: true,
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+      getMediaMeta,
+    });
+    expect(remoteArtifact.isRemote).toBe(true);
+    expect(remoteArtifact.rawUrl).toBe(
+      'https://izzy.example/api/artifacts/v1/versions/ver1/raw?token=tok',
+    );
+    expect(remoteArtifact.posterUrl).toBe(
+      'https://izzy.example/api/artifacts/v1/versions/ver1/poster?w=480&fmt=webp&token=tok',
+    );
+    expect(remoteArtifact.previewStreamUrl).toBe(
+      'https://izzy.example/api/artifacts/v1/versions/ver1/raw?quality=preview&token=tok',
+    );
+    expect(remoteArtifact.fetchMediaMeta).toBeTypeOf('function');
+    const ac = new AbortController();
+    expect(await remoteArtifact.fetchMediaMeta!(ac.signal)).toEqual(sampleMeta);
+    expect(getMediaMeta).toHaveBeenCalledWith(
+      '/api/artifacts/v1/versions/ver1/media-meta',
+      ac.signal,
+    );
+
+    const remoteLocalPreview = resolveVideoDelivery('/api/local-preview/lp1/raw', resolver, {
+      isRemote: true,
+      mediaCapabilities: null,
+      getMediaMeta: vi.fn(async () => {
+        throw new Error('network error');
+      }),
+    });
+    expect(remoteLocalPreview.posterUrl).toBe(
+      'https://izzy.example/api/local-preview/lp1/poster?w=480&fmt=webp&token=tok',
+    );
+    expect(remoteLocalPreview.previewStreamUrl).toBe(
+      'https://izzy.example/api/local-preview/lp1/raw?quality=preview&token=tok',
+    );
+    expect(await remoteLocalPreview.fetchMediaMeta!(ac.signal)).toBeNull();
+
+    const degraded = resolveVideoDelivery('/api/artifacts/v1/raw', resolver, {
+      isRemote: true,
+      mediaCapabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+      getMediaMeta,
+    });
+    expect(degraded.posterUrl).toBeUndefined();
+    expect(degraded.previewStreamUrl).toBeUndefined();
+    expect(degraded.fetchMediaMeta).toBeTypeOf('function');
+
+    const localElectron = resolveVideoDelivery('/api/artifacts/v1/versions/ver1/raw', resolver, {
+      isRemote: false,
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+      getMediaMeta,
+    });
+    expect(localElectron.isRemote).toBe(false);
+    expect(localElectron.posterUrl).toBe(
+      'https://izzy.example/api/artifacts/v1/versions/ver1/poster?w=480&fmt=webp&token=tok',
+    );
+    expect(localElectron.previewStreamUrl).toBeUndefined();
+    expect(localElectron.fetchMediaMeta).toBeUndefined();
+
+    const external = resolveVideoDelivery('https://cdn.example/demo.mp4', resolver, {
+      isRemote: true,
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+      getMediaMeta,
+    });
+    expect(external).toEqual({
+      isRemote: true,
+      rawUrl: 'https://cdn.example/demo.mp4',
+    });
   });
 });

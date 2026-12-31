@@ -17,6 +17,7 @@ import {
   getCurrentDetailImageWidth,
   isRemoteMediaMode,
   resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { useWorkspaceMediaAdapter } from './useWorkspaceMediaAdapter';
@@ -49,6 +50,7 @@ export function ArtifactPreviewPane({ artifact, isActive = true }: ArtifactPrevi
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
   const openUrlInBrowser = useWorkbenchStore((s) => s.openUrlInBrowser);
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
   const [bodyReady, setBodyReady] = useState(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return true;
@@ -115,6 +117,21 @@ export function ArtifactPreviewPane({ artifact, isActive = true }: ArtifactPrevi
           )
         : undefined,
     [artifact.kind, artifact.mimeType, artifact.rawUrl],
+  );
+  const videoDelivery = useMemo(
+    () =>
+      artifact.kind === 'video'
+        ? resolveVideoDelivery(
+            artifact.rawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: isRemoteMediaMode(),
+              mediaCapabilities,
+              getMediaMeta: (urlPath, signal) => daemonClient.getArtifactMediaMeta(urlPath, signal),
+            },
+          )
+        : undefined,
+    [artifact.kind, artifact.rawUrl, mediaCapabilities],
   );
   const htmlSource = useMemo(
     () => ({
@@ -273,10 +290,15 @@ export function ArtifactPreviewPane({ artifact, isActive = true }: ArtifactPrevi
       ) : resolved.kind === 'video' ? (
         <VideoArtifactView
           artifact={resolved}
+          isRemote={videoDelivery?.isRemote}
+          posterUrl={videoDelivery?.posterUrl}
+          previewStreamUrl={videoDelivery?.previewStreamUrl}
+          sizeBytes={artifact.sizeBytes}
+          fetchMediaMeta={videoDelivery?.fetchMediaMeta}
           fillHeight
           framed={false}
           active={isActive}
-          autoPlay
+          autoPlay={!videoDelivery?.isRemote}
         />
       ) : null}
     </div>

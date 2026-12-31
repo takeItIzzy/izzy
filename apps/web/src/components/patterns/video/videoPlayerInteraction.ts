@@ -1,0 +1,251 @@
+import { clampVideoTime, type VideoPlaybackRate, type VideoPlayerStatus } from './videoPlayerTypes';
+
+export const DOUBLE_TAP_WINDOW_MS = 280;
+
+export interface PendingPlaybackIntent {
+  readonly targetSrc: string;
+  readonly resumeTime: number | null;
+  readonly shouldPlay: boolean;
+  readonly playbackRate: VideoPlaybackRate;
+  readonly muted: boolean;
+}
+
+export interface PlaybackResumeVideoElement {
+  currentTime: number;
+  readonly duration: number;
+  playbackRate: number;
+  muted: boolean;
+  play(): Promise<void> | void;
+  pause(): void;
+}
+
+export interface FullscreenCapableContainer {
+  requestFullscreen?: () => Promise<void> | void;
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+export interface WebkitFullscreenVideoElement {
+  readonly webkitDisplayingFullscreen?: boolean;
+  webkitEnterFullscreen?: () => void;
+  webkitExitFullscreen?: () => void;
+}
+
+export interface FullscreenCapableDocument {
+  readonly fullscreenElement?: Element | null;
+  readonly webkitFullscreenElement?: Element | null;
+  exitFullscreen?: () => Promise<void> | void;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+export type ToggleFullscreenResult = 'container' | 'video' | 'exited' | 'unsupported';
+
+export type PlayerKeyboardAction = 'seek_backward' | 'seek_forward' | 'toggle_play';
+
+export interface SurfaceTapRecord {
+  readonly time: number;
+  readonly side: 'left' | 'right';
+}
+
+export type TapTransitionResult =
+  | {
+      readonly kind: 'double_tap';
+      readonly deltaSec: -5 | 5;
+      readonly nextRecord: SurfaceTapRecord;
+    }
+  | {
+      readonly kind: 'single_pending';
+      readonly nextRecord: SurfaceTapRecord;
+    };
+
+export function isAbortLikeError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { readonly name?: unknown }).name === 'AbortError'
+  );
+}
+
+export function accumulateSeekTarget(opts: {
+  readonly pendingTarget: number | null;
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly deltaSec: number;
+}): number {
+  const base = opts.pendingTarget ?? opts.currentTime;
+  return clampVideoTime(base + opts.deltaSec, opts.duration);
+}
+
+export function applyPendingPlaybackResume(
+  video: PlaybackResumeVideoElement,
+  intent: PendingPlaybackIntent,
+  onTimeSync: (timeSec: number) => void,
+  onPlayBlocked: () => void,
+): void {
+  video.playbackRate = intent.playbackRate;
+  video.muted = intent.muted;
+  if (intent.resumeTime !== null) {
+    const clamped = clampVideoTime(intent.resumeTime, video.duration);
+    try {
+      video.currentTime = clamped;
+    } catch {
+      /* ignore seek before metadata loaded */
+    }
+    onTimeSync(clamped);
+  }
+  if (intent.shouldPlay) {
+    const result = video.play();
+    if (result && typeof result.catch === 'function') {
+      void result.catch((err: unknown) => {
+        if (!isAbortLikeError(err)) {
+          onPlayBlocked();
+        }
+      });
+    }
+  } else {
+    video.pause();
+    onPlayBlocked();
+  }
+}
+
+export function isIphoneUserAgent(userAgent: string): boolean {
+  return /iPhone|iPod/i.test(userAgent);
+}
+
+export function isPlayerInFullscreen(
+  container: Element | null,
+  video: WebkitFullscreenVideoElement | null,
+  doc: FullscreenCapableDocument | null,
+): boolean {
+  return Boolean(
+    (container &&
+      (doc?.fullscreenElement === container || doc?.webkitFullscreenElement === container)) ||
+    video?.webkitDisplayingFullscreen,
+  );
+}
+
+function swallowPromiseRejection(result: Promise<void> | void): void {
+  if (result && typeof result.catch === 'function') {
+    void result.catch(() => {});
+  }
+}
+
+export function togglePlayerFullscreen(
+  container: (Element & FullscreenCapableContainer) | null,
+  video: WebkitFullscreenVideoElement | null,
+  doc: FullscreenCapableDocument | null,
+  userAgent: string,
+): ToggleFullscreenResult {
+  if (
+    container &&
+    doc &&
+    (doc.fullscreenElement === container || doc.webkitFullscreenElement === container)
+  ) {
+    if (typeof doc.exitFullscreen === 'function') {
+      swallowPromiseRejection(doc.exitFullscreen());
+    } else if (typeof doc.webkitExitFullscreen === 'function') {
+      swallowPromiseRejection(doc.webkitExitFullscreen());
+    }
+    return 'exited';
+  }
+  if (video?.webkitDisplayingFullscreen) {
+    video.webkitExitFullscreen?.();
+    return 'exited';
+  }
+  if (!isIphoneUserAgent(userAgent)) {
+    if (container && typeof container.requestFullscreen === 'function') {
+      swallowPromiseRejection(container.requestFullscreen());
+      return 'container';
+    }
+    if (container && typeof container.webkitRequestFullscreen === 'function') {
+      swallowPromiseRejection(container.webkitRequestFullscreen());
+      return 'container';
+    }
+  }
+  if (video && typeof video.webkitEnterFullscreen === 'function') {
+    video.webkitEnterFullscreen();
+    return 'video';
+  }
+  return 'unsupported';
+}
+
+const KEYBOARD_EXCLUDED_SELECTOR =
+  '[data-slot="popover-content"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="dialog"], input, textarea, select';
+
+const SURFACE_IGNORE_SELECTOR =
+  'button, a, [role="slider"], [role="menu"], [role="menuitem"], [data-slot="popover-content"], [data-video-control-bar="true"]';
+
+function asClosestElement(target: EventTarget | null): {
+  closest: (selector: string) => Element | null;
+  isContentEditable?: boolean;
+} | null {
+  if (!target || typeof target !== 'object') return null;
+  if ('closest' in target && typeof target.closest === 'function') {
+    return target as {
+      closest: (selector: string) => Element | null;
+      isContentEditable?: boolean;
+    };
+  }
+  return null;
+}
+
+export function resolvePlayerKeyboardAction(
+  event: {
+    readonly key: string;
+    readonly code?: string;
+    readonly metaKey?: boolean;
+    readonly ctrlKey?: boolean;
+    readonly altKey?: boolean;
+    readonly target: EventTarget | null;
+  },
+  status: VideoPlayerStatus,
+): PlayerKeyboardAction | null {
+  if (event.metaKey || event.ctrlKey || event.altKey || status === 'preparing') {
+    return null;
+  }
+  const el = asClosestElement(event.target);
+  if (el?.isContentEditable || el?.closest(KEYBOARD_EXCLUDED_SELECTOR)) {
+    return null;
+  }
+  const isSpace = event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space';
+  if (isSpace) {
+    if (el?.closest('button, a, [role="button"]')) {
+      return null;
+    }
+    return 'toggle_play';
+  }
+  if (event.key === 'ArrowLeft') {
+    return status === 'idle' ? null : 'seek_backward';
+  }
+  if (event.key === 'ArrowRight') {
+    return status === 'idle' ? null : 'seek_forward';
+  }
+  return null;
+}
+
+export function shouldIgnoreSurfaceTap(target: EventTarget | null): boolean {
+  const el = asClosestElement(target);
+  return Boolean(el?.closest(SURFACE_IGNORE_SELECTOR));
+}
+
+export function resolveTapHalfZone(
+  clientX: number,
+  rect: Pick<DOMRect, 'left' | 'width'>,
+): 'left' | 'right' {
+  return clientX - rect.left < rect.width / 2 ? 'left' : 'right';
+}
+
+export function classifyTapTransition(
+  lastTap: SurfaceTapRecord | null,
+  nextTap: SurfaceTapRecord,
+  windowMs = DOUBLE_TAP_WINDOW_MS,
+): TapTransitionResult {
+  if (lastTap && lastTap.side === nextTap.side && nextTap.time - lastTap.time <= windowMs) {
+    return {
+      kind: 'double_tap',
+      deltaSec: nextTap.side === 'left' ? -5 : 5,
+      nextRecord: nextTap,
+    };
+  }
+  return { kind: 'single_pending', nextRecord: nextTap };
+}

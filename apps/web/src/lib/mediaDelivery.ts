@@ -1,4 +1,4 @@
-import type { MediaCapabilities } from '@izzy/shared';
+import type { ArtifactMediaMetaResponse, MediaCapabilities } from '@izzy/shared';
 import { getDesktopBridge } from '@/api/desktopBridge';
 import { MOBILE_MAX_WIDTH } from './viewportMode';
 
@@ -143,6 +143,21 @@ export function resolveRemoteDetailImageUrl(
   return { rawUrl, previewUrl, allowLoadOriginal: true };
 }
 
+export type GetMediaMetaFn = (
+  urlPath: string,
+  signal?: AbortSignal,
+) => Promise<ArtifactMediaMetaResponse>;
+
+export type FetchMediaMetaFn = (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
+
+export interface ResolvedVideoDelivery {
+  readonly isRemote: boolean;
+  readonly rawUrl: string;
+  readonly posterUrl?: string;
+  readonly previewStreamUrl?: string;
+  readonly fetchMediaMeta?: FetchMediaMetaFn;
+}
+
 export function resolveVideoPosterAssetUrl(
   rawUrl: string,
   resolveAssetUrl: ResolveAssetUrlFn,
@@ -155,4 +170,55 @@ export function resolveVideoPosterAssetUrl(
   const posterPath = buildVideoPosterPath(rawUrl, thumbWidth);
   if (!posterPath) return undefined;
   return resolveAssetUrl(posterPath, { format: 'webp' });
+}
+
+export function resolveVideoDelivery(
+  rawApiPath: string,
+  resolveAssetUrl: ResolveAssetUrlFn,
+  opts: {
+    readonly isRemote: boolean;
+    readonly mediaCapabilities?: MediaCapabilities | null;
+    readonly getMediaMeta?: GetMediaMetaFn;
+    readonly posterWidth?: number;
+  },
+): ResolvedVideoDelivery {
+  const rawUrl = resolveAssetUrl(rawApiPath);
+  const posterUrl = resolveVideoPosterAssetUrl(
+    rawApiPath,
+    resolveAssetUrl,
+    opts.mediaCapabilities,
+    opts.posterWidth,
+  );
+  if (!opts.isRemote) {
+    return {
+      isRemote: false,
+      rawUrl,
+      ...(posterUrl ? { posterUrl } : {}),
+    };
+  }
+  const metaPath = buildMediaMetaPath(rawApiPath);
+  const candidatePreviewUrl =
+    metaPath !== null && opts.mediaCapabilities?.videoPreview !== false
+      ? resolveAssetUrl(rawApiPath, { quality: 'preview' })
+      : undefined;
+  const previewStreamUrl =
+    candidatePreviewUrl && candidatePreviewUrl !== rawUrl ? candidatePreviewUrl : undefined;
+  const getMediaMeta = opts.getMediaMeta;
+  const fetchMediaMeta: FetchMediaMetaFn | undefined =
+    metaPath && getMediaMeta
+      ? async (signal) => {
+          try {
+            return await getMediaMeta(metaPath, signal);
+          } catch {
+            return null;
+          }
+        }
+      : undefined;
+  return {
+    isRemote: true,
+    rawUrl,
+    ...(posterUrl ? { posterUrl } : {}),
+    ...(previewStreamUrl ? { previewStreamUrl } : {}),
+    ...(fetchMediaMeta ? { fetchMediaMeta } : {}),
+  };
 }

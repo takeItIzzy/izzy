@@ -174,6 +174,37 @@ describe('Mobile artifact screens immutable versioned URLs', () => {
     expect(localPreviewHtml).toContain('src="/api/artifacts/art_img/versions/ver_42/raw"');
     expect(localPreviewHtml).not.toContain('fmt=webp');
     expect(localPreviewHtml).not.toContain('data-original-image-button="true"');
+
+    vi.stubGlobal('window', { innerWidth: 390, devicePixelRatio: 2 });
+    const remoteVideoPreviewHtml = renderToStaticMarkup(
+      <MobileArtifactPreviewScreen
+        workspaceId="ws_art"
+        artifactId="art_vid"
+        onBack={() => {}}
+        onSelectArtifact={() => {}}
+        onJumpSession={() => {}}
+      />,
+    );
+    expect(remoteVideoPreviewHtml).toContain('data-media-video-player="true"');
+    expect(remoteVideoPreviewHtml).not.toContain('controls=""');
+    expect(remoteVideoPreviewHtml).toContain('preload="none"');
+    expect(remoteVideoPreviewHtml).toContain('data-player-quality="preview"');
+    expect(remoteVideoPreviewHtml).toContain(
+      'src="/api/artifacts/art_vid/versions/ver_7/poster?w=480&amp;fmt=webp"',
+    );
+
+    vi.stubGlobal('window', { innerWidth: 390, devicePixelRatio: 2, izzyDesktop: {} });
+    const localVideoPreviewHtml = renderToStaticMarkup(
+      <MobileArtifactPreviewScreen
+        workspaceId="ws_art"
+        artifactId="art_vid"
+        onBack={() => {}}
+        onSelectArtifact={() => {}}
+        onJumpSession={() => {}}
+      />,
+    );
+    expect(localVideoPreviewHtml).toContain('data-media-video-player="true"');
+    expect(localVideoPreviewHtml).toContain('data-player-quality="original"');
   });
 
   it('renders HTML artifacts via immutable previewUrl without falling back to srcDoc', () => {

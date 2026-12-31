@@ -1,4 +1,10 @@
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject, SyntheticEvent } from 'react';
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+  SyntheticEvent,
+} from 'react';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
 import { formatFileSize } from '@/lib/attachments';
 
@@ -111,12 +117,14 @@ export interface VideoPlayerController {
   readonly toggleFullscreen: () => void;
   readonly revealControls: () => void;
   readonly setControlsPinned: (pinned: boolean) => void;
-  readonly handleSurfaceClick: () => void;
+  readonly handleSurfacePointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly handleSurfaceClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
   readonly handleKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   readonly videoEvents: {
     readonly onLoadedMetadata: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onDurationChange: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onTimeUpdate: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onSeeked: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onProgress: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onPlay: () => void;
     readonly onPause: () => void;
