@@ -449,21 +449,103 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
       now,
     );
 
-    // Query artifacts list filtered by workspace, session, and kind
+    // Query artifacts list filtered by workspace, session, and kind (with titles & pagination)
     const listAll = (await handler.executeTool('izzy_query', {
       scope: 'artifacts',
       workspaceId: ws.id,
-    })) as { artifacts: Array<{ id: string; kind: string }>; totalCount: number };
+    })) as {
+      artifacts: Array<{ id: string; kind: string; workspaceTitle?: string; sessionTitle?: string }>;
+      totalCount: number;
+      hasMore: boolean;
+      nextCursor?: string;
+    };
     expect(listAll.totalCount).toBe(2);
+    expect(listAll.hasMore).toBe(false);
+    expect(listAll.nextCursor).toBeUndefined();
     expect(listAll.artifacts.map((a) => a.id)).toEqual(['art_html_1', 'art_md_1']);
+    expect(listAll.artifacts[0]?.workspaceTitle).toBe('产物巡检工作区');
+    expect(listAll.artifacts[0]?.sessionTitle).toBeTruthy();
 
     const listHtml = (await handler.executeTool('izzy_query', {
       scope: 'artifacts',
       id: ws.primarySessionId,
       filter: { kind: 'html', limit: 200 },
-    })) as { artifacts: Array<{ id: string }>; totalCount: number };
+    })) as { artifacts: Array<{ id: string }>; totalCount: number; hasMore: boolean };
     expect(listHtml.totalCount).toBe(1);
+    expect(listHtml.hasMore).toBe(false);
     expect(listHtml.artifacts[0]?.id).toBe('art_html_1');
+
+    // Cross-workspace artifacts pagination & scope-aware cursor validation via MCP handler
+    const ws2 = (await handler.executeTool('izzy_execute', {
+      action: 'create_workspace',
+      payload: { title: '第二巡检工作区', initialPrompt: 'init ws2' },
+    })) as { id: string; primarySessionId: string };
+    await container.orchestrator.waitForIdle(ws2.primarySessionId);
+    container.artifactRepo.upsert({
+      id: 'art_ws2_1',
+      workspaceId: ws2.id,
+      sessionId: ws2.primarySessionId,
+      kind: 'markdown',
+      title: '第二工作区文档',
+      sourcePath: mdPath,
+      snapshotPath: mdPath,
+      mimeType: 'text/markdown',
+      sizeBytes: 12,
+      rawUrl: '/api/artifacts/art_ws2_1/raw',
+      contentUrl: '/api/artifacts/art_ws2_1/content',
+      createdAt: now - 5,
+      updatedAt: now - 5,
+    });
+
+    const page1 = (await handler.executeTool('izzy_query', {
+      scope: 'artifacts',
+      filter: { limit: 2 },
+    })) as {
+      artifacts: Array<{ id: string; workspaceTitle?: string }>;
+      totalCount: number;
+      hasMore: boolean;
+      nextCursor?: string;
+    };
+    expect(page1.totalCount).toBe(3);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.artifacts.map((a) => `${a.id}:${a.workspaceTitle}`)).toEqual([
+      'art_html_1:产物巡检工作区',
+      'art_ws2_1:第二巡检工作区',
+    ]);
+    expect(page1.nextCursor).toBe(`${now - 5}:art_ws2_1`);
+
+    const page2 = (await handler.executeTool('izzy_query', {
+      scope: 'artifacts',
+      cursor: page1.nextCursor,
+      filter: { limit: 2 },
+    })) as {
+      artifacts: Array<{ id: string; workspaceTitle?: string }>;
+      totalCount: number;
+      hasMore: boolean;
+      nextCursor?: string;
+    };
+    expect(page2.totalCount).toBe(3);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeUndefined();
+    expect(page2.artifacts.map((a) => `${a.id}:${a.workspaceTitle}`)).toEqual([
+      'art_md_1:产物巡检工作区',
+    ]);
+
+    await expect(
+      handler.executeTool('izzy_query', { scope: 'artifacts', cursor: 1 }),
+    ).rejects.toThrow(/updatedAt/);
+    await expect(
+      handler.executeTool('izzy_query', { scope: 'artifacts', cursor: 'bad' }),
+    ).rejects.toThrow(/updatedAt/);
+    await expect(
+      handler.executeTool('izzy_query', { scope: 'butler_history', cursor: '100:art_1' }),
+    ).rejects.toThrow(/positive safe integer/);
+    const turnsWithStrCursor = (await handler.executeTool('izzy_query', {
+      scope: 'session_turns',
+      id: ws.primarySessionId,
+      cursor: '2',
+    })) as { turns: Array<{ seq: number }> };
+    expect(turnsWithStrCursor.turns.every((t) => t.seq < 2)).toBe(true);
 
     // Bounded markdown pagination clamped to 16000 chars
     const mdPage1 = (await handler.executeTool('izzy_query', {

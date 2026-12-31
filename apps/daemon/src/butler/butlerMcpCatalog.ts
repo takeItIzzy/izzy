@@ -18,6 +18,28 @@ export const BUTLER_MCP_TOOL_NAMES = [
 
 const POSITIVE_INT_STRING_RE = /^\d+$/;
 
+export interface ArtifactListCursor {
+  readonly updatedAt: number;
+  readonly id: string;
+}
+
+export function formatArtifactListCursor(cursor: ArtifactListCursor): string {
+  return `${cursor.updatedAt}:${cursor.id}`;
+}
+
+export function parseArtifactListCursor(raw: unknown): ArtifactListCursor | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const sepIdx = trimmed.indexOf(':');
+  if (sepIdx <= 0) return null;
+  const tsPart = trimmed.slice(0, sepIdx);
+  const idPart = trimmed.slice(sepIdx + 1).trim();
+  if (!POSITIVE_INT_STRING_RE.test(tsPart) || !idPart) return null;
+  const updatedAt = Number(tsPart);
+  if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) return null;
+  return { updatedAt, id: idPart };
+}
+
 export const PositiveIntCursorSchema = z.preprocess((value) => {
   if (typeof value === 'string') {
     const trimmed = value.trim();
@@ -55,10 +77,31 @@ export const IzzyQueryArgsSchema = z
     id: z.string().trim().min(1).optional(),
     workspaceId: z.string().trim().min(1).optional(),
     filter: z.record(z.string(), z.unknown()).optional(),
-    cursor: PositiveIntCursorSchema.optional(),
+    cursor: z.union([z.number(), z.string()]).optional(),
     topic: z.enum(['workspace', 'session', 'task', 'workflow', 'watch']).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.cursor === undefined) return;
+    if (data.scope === 'artifacts') {
+      if (!parseArtifactListCursor(data.cursor)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['cursor'],
+          message:
+            'Artifacts cursor must be a "<updatedAt>:<artifactId>" string returned as nextCursor',
+        });
+      }
+      return;
+    }
+    if (!PositiveIntCursorSchema.safeParse(data.cursor).success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cursor'],
+        message: 'Cursor must be a positive safe integer (or numeric string)',
+      });
+    }
+  });
 
 export const IzzyExecuteArgsSchema = z
   .object({
@@ -151,7 +194,11 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
         id: { type: 'string' },
         workspaceId: { type: 'string' },
         filter: { type: 'object' },
-        cursor: { type: 'integer', minimum: 1 },
+        cursor: {
+          type: ['integer', 'string'],
+          description:
+            'Pagination cursor: positive integer seq for session_turns/butler_history, or nextCursor string ("<updatedAt>:<artifactId>") for artifacts.',
+        },
         topic: { type: 'string', enum: ['workspace', 'session', 'task', 'workflow', 'watch'] },
       },
       required: ['scope'],

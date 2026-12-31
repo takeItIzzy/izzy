@@ -41,6 +41,7 @@ import {
   ButlerPresentArgsSchema,
   IzzyExecuteArgsSchema,
   IzzyQueryArgsSchema,
+  PositiveIntCursorSchema,
 } from './butlerMcpCatalog';
 import { listButlerHistory, readButlerHistoryDetail } from './butlerHistoryReader';
 import type { ButlerMemoryService } from './butlerMemoryService';
@@ -361,7 +362,7 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
         if (!args.id) throw new Error('izzy_query(scope="session_turns") requires id (ses_*)');
         return listProductSessionTurns(readerDeps, {
           sessionId: args.id,
-          beforeSeq: args.cursor,
+          beforeSeq: args.cursor !== undefined ? PositiveIntCursorSchema.parse(args.cursor) : undefined,
           limit: typeof args.filter?.limit === 'number' ? args.filter.limit : 20,
         });
       case 'session_detail': {
@@ -390,7 +391,12 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
             workspaceRepo: this.deps.workspaceRepo,
             sessionRepo: this.deps.sessionRepo,
           },
-          { workspaceId: args.workspaceId, id: args.id, filter: args.filter },
+          {
+            workspaceId: args.workspaceId,
+            id: args.id,
+            cursor: args.cursor,
+            filter: args.filter,
+          },
         );
       }
       case 'artifact': {

@@ -113,6 +113,20 @@ export class SessionRepo {
     return row ? mapSession(row) : null;
   }
 
+  findByIds(ids: readonly string[]): Map<string, Session> {
+    const result = new Map<string, Session>();
+    if (ids.length === 0) return result;
+    const unique = [...new Set(ids)];
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = this.db.sqlite
+      .prepare(`SELECT ${SELECT_COLS} FROM sessions WHERE id IN (${placeholders})`)
+      .all(...unique) as unknown as SessionRow[];
+    for (const row of rows) {
+      result.set(row.id, mapSession(row));
+    }
+    return result;
+  }
+
   findPrimaryByWorkspace(workspaceId: string): Session | null {
     const row = this.db.sqlite
       .prepare(`SELECT ${SELECT_COLS} FROM sessions WHERE workspace_id = ? AND kind = 'primary' LIMIT 1`)

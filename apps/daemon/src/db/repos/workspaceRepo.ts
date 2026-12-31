@@ -68,6 +68,20 @@ export class WorkspaceRepo {
     return row ? mapWorkspace(row) : null;
   }
 
+  findByIds(ids: readonly string[]): Map<string, Workspace> {
+    const result = new Map<string, Workspace>();
+    if (ids.length === 0) return result;
+    const unique = [...new Set(ids)];
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = this.db.sqlite
+      .prepare(`SELECT ${SELECT_COLS} FROM workspaces WHERE id IN (${placeholders})`)
+      .all(...unique) as unknown as WorkspaceRow[];
+    for (const row of rows) {
+      result.set(row.id, mapWorkspace(row));
+    }
+    return result;
+  }
+
   countActiveInDirectory(directoryId: string): number {
     const row = this.db.sqlite
       .prepare(

@@ -16,6 +16,7 @@ import type { TaskService } from '../services/taskService';
 import type { SessionOrchestrator } from '../sessions/sessionOrchestrator';
 import type { WorkflowRunService } from '../workflows/workflowRunService';
 import type { WorkflowTemplateService } from '../workflows/workflowTemplateService';
+import { formatArtifactListCursor, parseArtifactListCursor } from './butlerMcpCatalog';
 
 export const ARTIFACTS_DEFAULT_LIMIT = 30;
 export const ARTIFACTS_MAX_LIMIT = 100;
@@ -66,7 +67,9 @@ export interface ButlerPresentDeps {
 export interface ButlerArtifactSummary {
   readonly id: string;
   readonly workspaceId: string;
+  readonly workspaceTitle?: string;
   readonly sessionId: string;
+  readonly sessionTitle?: string;
   readonly turnId?: string;
   readonly kind: ArtifactKind;
   readonly title: string;
@@ -75,16 +78,28 @@ export interface ButlerArtifactSummary {
   readonly updatedAt: number;
 }
 
+export interface ButlerArtifactListResult {
+  readonly artifacts: ButlerArtifactSummary[];
+  readonly totalCount: number;
+  readonly hasMore: boolean;
+  readonly nextCursor?: string;
+}
+
 export function buildArtifactSubtitle(art: StoredArtifact, workspace?: Workspace | null): string {
   const kindLabel = ARTIFACT_KIND_LABEL[art.kind] ?? art.kind;
   return workspace ? `${kindLabel} · ${workspace.title}` : kindLabel;
 }
 
-export function toArtifactSummary(art: StoredArtifact): ButlerArtifactSummary {
+export function toArtifactSummary(
+  art: StoredArtifact,
+  meta?: { readonly workspaceTitle?: string; readonly sessionTitle?: string },
+): ButlerArtifactSummary {
   return {
     id: art.id,
     workspaceId: art.workspaceId,
+    ...(meta?.workspaceTitle !== undefined ? { workspaceTitle: meta.workspaceTitle } : {}),
     sessionId: art.sessionId,
+    ...(meta?.sessionTitle !== undefined ? { sessionTitle: meta.sessionTitle } : {}),
     ...(art.turnId ? { turnId: art.turnId } : {}),
     kind: art.kind,
     title: art.title,
@@ -118,9 +133,10 @@ export function queryButlerArtifacts(
   args: {
     readonly workspaceId?: string;
     readonly id?: string;
+    readonly cursor?: string | number;
     readonly filter?: Record<string, unknown>;
   },
-): { readonly artifacts: ButlerArtifactSummary[]; readonly totalCount: number } {
+): ButlerArtifactListResult {
   const kindParsed =
     typeof args.filter?.kind === 'string'
       ? ArtifactKindSchema.safeParse(args.filter.kind)
@@ -128,22 +144,39 @@ export function queryButlerArtifacts(
   const filterKind = kindParsed?.success ? kindParsed.data : undefined;
   const limit = clampInt(args.filter?.limit, ARTIFACTS_DEFAULT_LIMIT, 1, ARTIFACTS_MAX_LIMIT);
 
-  let items: StoredArtifact[];
-  if (args.id) {
-    items = deps.artifactRepo.listBySession(args.id);
-    if (args.workspaceId) {
-      items = items.filter((a) => a.workspaceId === args.workspaceId);
+  let parsedCursor: { readonly updatedAt: number; readonly id: string } | undefined;
+  if (args.cursor !== undefined) {
+    const parsed = parseArtifactListCursor(args.cursor);
+    if (!parsed) {
+      throw new Error(
+        'Invalid cursor for izzy_query(scope="artifacts"): expected "<updatedAt>:<artifactId>" string returned as nextCursor.',
+      );
     }
-  } else if (args.workspaceId) {
-    items = deps.artifactRepo.listByWorkspace(args.workspaceId);
-  } else {
-    items = deps.artifactRepo.listAll();
+    parsedCursor = parsed;
   }
 
-  const filtered = filterKind ? items.filter((a) => a.kind === filterKind) : items;
+  const page = deps.artifactRepo.listPage({
+    workspaceId: args.workspaceId,
+    sessionId: args.id,
+    kind: filterKind,
+    cursor: parsedCursor,
+    limit,
+  });
+  const workspaceMap = deps.workspaceRepo.findByIds(page.items.map((a) => a.workspaceId));
+  const sessionMap = deps.sessionRepo.findByIds(page.items.map((a) => a.sessionId));
+  const artifacts = page.items.map((art) =>
+    toArtifactSummary(art, {
+      workspaceTitle: workspaceMap.get(art.workspaceId)?.title,
+      sessionTitle: sessionMap.get(art.sessionId)?.title,
+    }),
+  );
+  const tail = page.items[page.items.length - 1];
+  const nextCursor = page.hasMore && tail ? formatArtifactListCursor(tail) : undefined;
   return {
-    artifacts: filtered.slice(0, limit).map(toArtifactSummary),
-    totalCount: filtered.length,
+    artifacts,
+    totalCount: page.totalCount,
+    hasMore: page.hasMore,
+    ...(nextCursor ? { nextCursor } : {}),
   };
 }
 
@@ -161,11 +194,12 @@ export async function queryButlerArtifactDetail(
   const workspace = deps.workspaceRepo.findById(art.workspaceId);
   const session = deps.sessionRepo.findById(art.sessionId);
   const artifact = {
-    ...toArtifactSummary(art),
+    ...toArtifactSummary(art, {
+      workspaceTitle: workspace?.title,
+      sessionTitle: session?.title,
+    }),
     mimeType: art.mimeType,
     createdAt: art.createdAt,
-    ...(workspace ? { workspaceTitle: workspace.title } : {}),
-    ...(session ? { sessionTitle: session.title } : {}),
   };
 
   if (art.kind !== 'markdown' || args.filter?.includeContent === false) {

@@ -1,5 +1,6 @@
 import type {
   ArtifactCanvasLayoutUpdateItem,
+  ArtifactKind,
   TurnArtifactBinding,
 } from '@izzy/shared';
 import type { ArtifactPreviewSigner } from '../../artifacts/artifactPreviewSigner';
@@ -39,6 +40,20 @@ const VERSION_SELECT_COLS = `av.id, av.artifact_id, av.workspace_id, av.version_
   av.mime_type, av.size_bytes, av.source_mtime_ms, av.bundle_root, av.bundle_entry_rel,
   av.bundle_deps_json, av.created_at, a.kind, a.source_path`;
 
+export interface ArtifactListPageOptions {
+  readonly workspaceId?: string;
+  readonly sessionId?: string;
+  readonly kind?: ArtifactKind;
+  readonly cursor?: { readonly updatedAt: number; readonly id: string };
+  readonly limit: number;
+}
+
+export interface ArtifactListPageResult {
+  readonly items: StoredArtifact[];
+  readonly totalCount: number;
+  readonly hasMore: boolean;
+}
+
 export class ArtifactRepo {
   constructor(
     private readonly db: DaemonDatabase,
@@ -64,6 +79,48 @@ export class ArtifactRepo {
       .prepare(`${ARTIFACT_JOINED_SELECT} WHERE a.session_id = ? ORDER BY a.updated_at DESC`)
       .all(sessionId) as unknown as ArtifactRow[];
     return rows.map((row) => mapArtifact(row, this.previewSigner));
+  }
+
+  listPage(opts: ArtifactListPageOptions): ArtifactListPageResult {
+    const filterClauses: string[] = [];
+    const filterParams: (string | number)[] = [];
+    if (opts.workspaceId) {
+      filterClauses.push('a.workspace_id = ?');
+      filterParams.push(opts.workspaceId);
+    }
+    if (opts.sessionId) {
+      filterClauses.push('a.session_id = ?');
+      filterParams.push(opts.sessionId);
+    }
+    if (opts.kind) {
+      filterClauses.push('a.kind = ?');
+      filterParams.push(opts.kind);
+    }
+    const countWhere = filterClauses.length > 0 ? `WHERE ${filterClauses.join(' AND ')}` : '';
+    const countRow = this.db.sqlite
+      .prepare(`SELECT COUNT(*) AS cnt FROM artifacts a ${countWhere}`)
+      .get(...filterParams) as { cnt: number };
+
+    const pageClauses = [...filterClauses];
+    const pageParams = [...filterParams];
+    if (opts.cursor) {
+      pageClauses.push('(a.updated_at, a.id) < (?, ?)');
+      pageParams.push(opts.cursor.updatedAt, opts.cursor.id);
+    }
+    const pageWhere = pageClauses.length > 0 ? `WHERE ${pageClauses.join(' AND ')}` : '';
+    const rows = this.db.sqlite
+      .prepare(
+        `${ARTIFACT_JOINED_SELECT} ${pageWhere} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?`,
+      )
+      .all(...pageParams, opts.limit + 1) as unknown as ArtifactRow[];
+
+    const hasMore = rows.length > opts.limit;
+    const pageRows = hasMore ? rows.slice(0, opts.limit) : rows;
+    return {
+      items: pageRows.map((row) => mapArtifact(row, this.previewSigner)),
+      totalCount: countRow.cnt,
+      hasMore,
+    };
   }
 
   findByIds(ids: readonly string[]): Map<string, StoredArtifact> {
