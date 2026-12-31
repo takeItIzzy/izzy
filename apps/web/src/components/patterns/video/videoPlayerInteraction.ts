@@ -18,6 +18,7 @@ export interface PendingPlaybackIntent {
 export interface PlaybackResumeVideoElement {
   currentTime: number;
   readonly duration: number;
+  readonly error?: { readonly code: number } | null;
   playbackRate: number;
   muted: boolean;
   play(): Promise<void> | void;
@@ -57,18 +58,49 @@ export type TapTransitionResult =
       readonly deltaSec: -5 | 5;
       readonly nextRecord: SurfaceTapRecord;
     }
-  | {
-      readonly kind: 'single_pending';
-      readonly nextRecord: SurfaceTapRecord;
-    };
+  | { readonly kind: 'single_pending'; readonly nextRecord: SurfaceTapRecord };
+
+export type PlayRejectionOutcome = 'ignore' | 'error' | 'paused';
+
+function getErrorName(error: unknown): string | undefined {
+  return error && typeof error === 'object' && 'name' in error && typeof error.name === 'string'
+    ? error.name
+    : undefined;
+}
 
 export function isAbortLikeError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    (error as { readonly name?: unknown }).name === 'AbortError'
-  );
+  return getErrorName(error) === 'AbortError';
+}
+
+export function classifyPlayRejection(
+  error: unknown,
+  video?: { readonly error?: { readonly code: number } | null } | null,
+  currentStatus?: VideoPlayerStatus,
+): PlayRejectionOutcome {
+  const name = getErrorName(error);
+  if (name === 'AbortError') return 'ignore';
+  return name === 'NotSupportedError' || video?.error != null || currentStatus === 'error'
+    ? 'error'
+    : 'paused';
+}
+
+function invokeVideoPlay(
+  video: { readonly error?: { readonly code: number } | null; play(): Promise<void> | void },
+  onPlayBlocked: (nextStatus: 'paused' | 'error') => void,
+  getStatus?: () => VideoPlayerStatus,
+): boolean {
+  const handleErr = (err: unknown) => {
+    const outcome = classifyPlayRejection(err, video, getStatus?.());
+    if (outcome !== 'ignore') onPlayBlocked(outcome);
+  };
+  try {
+    const result = video.play();
+    if (result && typeof result.catch === 'function') void result.catch(handleErr);
+    return true;
+  } catch (err) {
+    handleErr(err);
+    return false;
+  }
 }
 
 export interface ResettableVideoElement {
@@ -82,6 +114,7 @@ export interface ResettableVideoElement {
 }
 
 export interface GesturePlayVideoElement {
+  readonly error?: { readonly code: number } | null;
   playbackRate: number;
   muted: boolean;
   getAttribute(name: string): string | null;
@@ -203,7 +236,8 @@ export function startVideoPlaybackFromGesture(
     readonly playbackRate: VideoPlaybackRate;
     readonly muted: boolean;
     readonly reloadOnSameSrc?: boolean;
-    readonly onPlayBlocked: () => void;
+    readonly onPlayBlocked: (nextStatus: 'paused' | 'error') => void;
+    readonly getStatus?: () => VideoPlayerStatus;
   },
 ): boolean {
   if (!video) return false;
@@ -215,20 +249,7 @@ export function startVideoPlaybackFromGesture(
   }
   video.playbackRate = opts.playbackRate;
   video.muted = opts.muted;
-  try {
-    const result = video.play();
-    if (result && typeof result.catch === 'function') {
-      void result.catch((err: unknown) => {
-        if (!isAbortLikeError(err)) {
-          opts.onPlayBlocked();
-        }
-      });
-    }
-    return true;
-  } catch {
-    opts.onPlayBlocked();
-    return false;
-  }
+  return invokeVideoPlay(video, opts.onPlayBlocked, opts.getStatus);
 }
 
 export function runGestureVideoPlay(opts: {
@@ -238,7 +259,8 @@ export function runGestureVideoPlay(opts: {
   readonly muted: boolean;
   readonly isErrorStatus: boolean;
   readonly commitSync: (alreadyStarted: boolean) => void;
-  readonly onPlayBlocked: () => void;
+  readonly onPlayBlocked: (nextStatus: 'paused' | 'error') => void;
+  readonly getStatus?: () => VideoPlayerStatus;
   readonly onFallbackIntent: (intent: PendingPlaybackIntent) => void;
 }): boolean {
   const video = opts.getVideo();
@@ -254,13 +276,15 @@ export function runGestureVideoPlay(opts: {
     return false;
   }
   const hadSameSrc = video.getAttribute('src') === opts.targetSrc;
+  const shouldReload = (opts.isErrorStatus || video.error != null) && hadSameSrc;
   opts.commitSync(true);
   return startVideoPlaybackFromGesture(opts.getVideo(), {
     targetSrc: opts.targetSrc,
     playbackRate: opts.playbackRate,
     muted: opts.muted,
-    reloadOnSameSrc: opts.isErrorStatus && hadSameSrc,
+    reloadOnSameSrc: shouldReload,
     onPlayBlocked: opts.onPlayBlocked,
+    getStatus: opts.getStatus,
   });
 }
 
@@ -286,7 +310,8 @@ export function applyPendingPlaybackResume(
   video: PlaybackResumeVideoElement,
   intent: PendingPlaybackIntent,
   onTimeSync: (timeSec: number) => void,
-  onPlayBlocked: () => void,
+  onPlayBlocked: (nextStatus: 'paused' | 'error') => void,
+  getStatus?: () => VideoPlayerStatus,
 ): void {
   video.playbackRate = intent.playbackRate;
   video.muted = intent.muted;
@@ -300,17 +325,10 @@ export function applyPendingPlaybackResume(
     onTimeSync(clamped);
   }
   if (intent.shouldPlay) {
-    const result = video.play();
-    if (result && typeof result.catch === 'function') {
-      void result.catch((err: unknown) => {
-        if (!isAbortLikeError(err)) {
-          onPlayBlocked();
-        }
-      });
-    }
+    invokeVideoPlay(video, onPlayBlocked, getStatus);
   } else {
     video.pause();
-    onPlayBlocked();
+    if (getStatus?.() !== 'error') onPlayBlocked('paused');
   }
 }
 
@@ -323,17 +341,12 @@ export function isPlayerInFullscreen(
   video: WebkitFullscreenVideoElement | null,
   doc: FullscreenCapableDocument | null,
 ): boolean {
-  return Boolean(
-    (container &&
-      (doc?.fullscreenElement === container || doc?.webkitFullscreenElement === container)) ||
-    video?.webkitDisplayingFullscreen,
-  );
+  const fsEl = doc?.fullscreenElement ?? doc?.webkitFullscreenElement;
+  return Boolean((container && fsEl === container) || video?.webkitDisplayingFullscreen);
 }
 
 function swallowPromiseRejection(result: Promise<void> | void): void {
-  if (result && typeof result.catch === 'function') {
-    void result.catch(() => {});
-  }
+  if (result && typeof result.catch === 'function') void result.catch(() => {});
 }
 
 export function togglePlayerFullscreen(
@@ -418,22 +431,11 @@ export function resolvePlayerKeyboardAction(
     return null;
   }
   const el = asClosestElement(event.target);
-  if (el?.isContentEditable || el?.closest(KEYBOARD_EXCLUDED_SELECTOR)) {
-    return null;
-  }
+  if (el?.isContentEditable || el?.closest(KEYBOARD_EXCLUDED_SELECTOR)) return null;
   const isSpace = event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space';
-  if (isSpace) {
-    if (el?.closest('button, a, [role="button"]')) {
-      return null;
-    }
-    return 'toggle_play';
-  }
-  if (event.key === 'ArrowLeft') {
-    return status === 'idle' ? null : 'seek_backward';
-  }
-  if (event.key === 'ArrowRight') {
-    return status === 'idle' ? null : 'seek_forward';
-  }
+  if (isSpace) return el?.closest('button, a, [role="button"]') ? null : 'toggle_play';
+  if (event.key === 'ArrowLeft') return status === 'idle' ? null : 'seek_backward';
+  if (event.key === 'ArrowRight') return status === 'idle' ? null : 'seek_forward';
   return null;
 }
 
@@ -471,12 +473,9 @@ export function resolveSurfaceSingleTapAction(opts: {
   readonly controlsVisible: boolean;
   readonly isTouch: boolean;
 }): SurfaceSingleTapAction {
-  if (opts.status === 'idle' || opts.status === 'paused') {
-    return 'play';
-  }
-  if (opts.status === 'playing') {
+  if (opts.status === 'idle' || opts.status === 'paused') return 'play';
+  if (opts.status === 'playing')
     return opts.isTouch && !opts.controlsVisible ? 'reveal_controls' : 'pause';
-  }
   return 'none';
 }
 

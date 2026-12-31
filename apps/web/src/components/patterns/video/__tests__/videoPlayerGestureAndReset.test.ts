@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyPendingPlaybackResume,
+  classifyPlayRejection,
   hasActiveVideoSource,
   resetVideoElementSource,
   resolveSetQualityAction,
@@ -295,67 +297,57 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
       isNegotiating: false,
       isPreviewReadyOrDirect: false,
     };
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'original',
-        currentQuality: 'preview',
-        status: 'preparing',
-      }),
-    ).toBe('switch_original_from_gesture');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'original',
-        currentQuality: 'original',
-        status: 'playing',
-        hasPreparingResume: true,
-        isNegotiating: true,
-      }),
-    ).toBe('switch_original_from_gesture');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'preview',
-        currentQuality: 'original',
-        status: 'preparing',
-      }),
-    ).toBe('noop');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'preview',
-        currentQuality: 'original',
-        status: 'playing',
-        hasPreparingResume: true,
-        isNegotiating: true,
-      }),
-    ).toBe('noop');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'original',
-        currentQuality: 'preview',
-        status: 'error',
-      }),
-    ).toBe('switch_original_from_gesture');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'preview',
-        currentQuality: 'original',
-        status: 'playing',
-      }),
-    ).toBe('start_preview_negotiation');
-    expect(
-      resolveSetQualityAction({
-        ...base,
-        nextQuality: 'preview',
-        currentQuality: 'original',
-        status: 'playing',
-        isPreviewReadyOrDirect: true,
-      }),
-    ).toBe('commit_preview');
+    const cases: Array<[Partial<Parameters<typeof resolveSetQualityAction>[0]>, string]> = [
+      [
+        { nextQuality: 'original', currentQuality: 'preview', status: 'preparing' },
+        'switch_original_from_gesture',
+      ],
+      [
+        {
+          nextQuality: 'original',
+          currentQuality: 'original',
+          status: 'playing',
+          hasPreparingResume: true,
+          isNegotiating: true,
+        },
+        'switch_original_from_gesture',
+      ],
+      [{ nextQuality: 'preview', currentQuality: 'original', status: 'preparing' }, 'noop'],
+      [
+        {
+          nextQuality: 'preview',
+          currentQuality: 'original',
+          status: 'playing',
+          hasPreparingResume: true,
+          isNegotiating: true,
+        },
+        'noop',
+      ],
+      [
+        { nextQuality: 'original', currentQuality: 'preview', status: 'error' },
+        'switch_original_from_gesture',
+      ],
+      [
+        { nextQuality: 'preview', currentQuality: 'original', status: 'playing' },
+        'start_preview_negotiation',
+      ],
+      [
+        {
+          nextQuality: 'preview',
+          currentQuality: 'original',
+          status: 'playing',
+          isPreviewReadyOrDirect: true,
+        },
+        'commit_preview',
+      ],
+    ];
+    for (const [overrides, expected] of cases) {
+      expect(
+        resolveSetQualityAction({ ...base, ...overrides } as Parameters<
+          typeof resolveSetQualityAction
+        >[0]),
+      ).toBe(expected);
+    }
   });
 
   it('catches synchronous InvalidStateError from webkitEnterFullscreen and exit errors', () => {
@@ -390,46 +382,23 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
   });
 
   it('resolves surface single-tap actions across idle, mouse hidden controls, and touch hidden controls', () => {
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: false, isTouch: false }),
-    ).toBe('play');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: false, isTouch: true }),
-    ).toBe('play');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: true, isTouch: true }),
-    ).toBe('play');
-
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: false, isTouch: false }),
-    ).toBe('pause');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: true, isTouch: false }),
-    ).toBe('pause');
-
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: false, isTouch: true }),
-    ).toBe('reveal_controls');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: true, isTouch: true }),
-    ).toBe('pause');
-
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'paused', controlsVisible: true, isTouch: false }),
-    ).toBe('play');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'paused', controlsVisible: true, isTouch: true }),
-    ).toBe('play');
-
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'preparing', controlsVisible: true, isTouch: false }),
-    ).toBe('none');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'loading', controlsVisible: true, isTouch: true }),
-    ).toBe('none');
-    expect(
-      resolveSurfaceSingleTapAction({ status: 'error', controlsVisible: true, isTouch: false }),
-    ).toBe('none');
+    const tap = (
+      status: Parameters<typeof resolveSurfaceSingleTapAction>[0]['status'],
+      controlsVisible: boolean,
+      isTouch: boolean,
+    ) => resolveSurfaceSingleTapAction({ status, controlsVisible, isTouch });
+    expect(tap('idle', false, false)).toBe('play');
+    expect(tap('idle', false, true)).toBe('play');
+    expect(tap('idle', true, true)).toBe('play');
+    expect(tap('playing', false, false)).toBe('pause');
+    expect(tap('playing', true, false)).toBe('pause');
+    expect(tap('playing', false, true)).toBe('reveal_controls');
+    expect(tap('playing', true, true)).toBe('pause');
+    expect(tap('paused', true, false)).toBe('play');
+    expect(tap('paused', true, true)).toBe('play');
+    expect(tap('preparing', true, false)).toBe('none');
+    expect(tap('loading', true, true)).toBe('none');
+    expect(tap('error', true, false)).toBe('none');
   });
 
   it('reveals controls on mouse pointermove only and ignores touch/pen pointermove jitter', () => {
@@ -437,5 +406,90 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
     expect(shouldRevealControlsOnPointerMove('')).toBe(true);
     expect(shouldRevealControlsOnPointerMove('touch')).toBe(false);
     expect(shouldRevealControlsOnPointerMove('pen')).toBe(false);
+  });
+
+  it('preserves error state on NotSupportedError or media error and reloads on retry', async () => {
+    const abortErr = Object.assign(new Error('abort'), { name: 'AbortError' });
+    const blockedErr = Object.assign(new Error('blocked'), { name: 'NotAllowedError' });
+    const unsupportedErr = Object.assign(new Error('unsupported'), { name: 'NotSupportedError' });
+    expect(classifyPlayRejection(abortErr)).toBe('ignore');
+    expect(classifyPlayRejection(blockedErr, { error: null }, 'loading')).toBe('paused');
+    expect(classifyPlayRejection(unsupportedErr, { error: null }, 'loading')).toBe('error');
+    expect(classifyPlayRejection(blockedErr, { error: { code: 4 } }, 'loading')).toBe('error');
+    expect(classifyPlayRejection(blockedErr, { error: null }, 'error')).toBe('error');
+
+    const attrs = new Map<string, string>([['src', '/api/artifacts/v1/raw']]);
+    let status: 'idle' | 'loading' | 'paused' | 'error' = 'error';
+    const mediaError = { code: 4 };
+    const load = vi.fn();
+    const play = vi
+      .fn<GesturePlayVideoElement['play']>()
+      .mockImplementationOnce(() => Promise.reject(unsupportedErr))
+      .mockImplementationOnce(() => Promise.resolve());
+    const video: GesturePlayVideoElement = {
+      error: mediaError,
+      playbackRate: 1,
+      muted: false,
+      getAttribute: (name) => attrs.get(name) ?? null,
+      setAttribute: (name, value) => void attrs.set(name, value),
+      load,
+      play,
+    };
+    const onPlayBlocked = vi.fn((next: 'paused' | 'error') => {
+      status = next;
+    });
+    startVideoPlaybackFromGesture(video, {
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      onPlayBlocked,
+      getStatus: () => status,
+    });
+    await Promise.resolve();
+    expect(status).toBe('error');
+    expect(onPlayBlocked).toHaveBeenCalledWith('error');
+
+    runGestureVideoPlay({
+      getVideo: () => video,
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      isErrorStatus: false,
+      commitSync: vi.fn(),
+      onPlayBlocked,
+      getStatus: () => status,
+      onFallbackIntent: vi.fn(),
+    });
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalledTimes(2);
+
+    const resumeBlocked = vi.fn();
+    const mkResume = (error: { code: number } | null) => ({
+      currentTime: 0,
+      duration: 10,
+      error,
+      playbackRate: 1,
+      muted: false,
+      play: () => Promise.reject(blockedErr),
+      pause: vi.fn(),
+    });
+    const intent = {
+      targetSrc: '/raw',
+      resumeTime: null,
+      shouldPlay: true,
+      playbackRate: 1 as const,
+      muted: false,
+    };
+    applyPendingPlaybackResume(
+      mkResume({ code: 4 }),
+      intent,
+      vi.fn(),
+      resumeBlocked,
+      () => 'loading',
+    );
+    applyPendingPlaybackResume(mkResume(null), intent, vi.fn(), resumeBlocked, () => 'loading');
+    await Promise.resolve();
+    expect(resumeBlocked.mock.calls).toEqual([['error'], ['paused']]);
   });
 });

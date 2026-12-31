@@ -239,7 +239,8 @@ export function useVideoQualityNegotiation({
         isErrorStatus: statusRef.current === 'error',
         commitSync: (alreadyStarted) =>
           flushSync(() => commitQualityIntent('original', src, null, true, { alreadyStarted })),
-        onPlayBlocked: () => notifyStatus('paused'),
+        onPlayBlocked: notifyStatus,
+        getStatus: () => statusRef.current,
         onFallbackIntent: (intent) => {
           pendingIntentRef.current = intent;
         },
