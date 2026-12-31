@@ -14,6 +14,7 @@ const QUERY_SCOPE_LABELS: Record<string, string> = {
   task: '查看任务详情',
   workflows: '查看工作流列表',
   workflow_run: '查看工作流运行详情',
+  watches: '查看关注列表',
   memories: '读取长期记忆',
   butler_history: '检索管家历史对话',
   butler_history_detail: '回看历史消息全文',

@@ -56,7 +56,10 @@ export interface ButlerActionExecutorDeps {
   ) => Promise<ButlerEntry | undefined> | ButlerEntry | undefined;
   readonly getActiveSegmentId: () => string | null;
   readonly attachEntityRefsToActiveTurn: (refs: readonly ButlerEntityRef[]) => void;
-  readonly watchService?: Pick<ButlerWatchService, 'watch' | 'unwatchWorkflowRun'>;
+  readonly watchService?: Pick<
+    ButlerWatchService,
+    'watch' | 'unwatch' | 'unwatchWorkflowRun' | 'clearSessionWatchTurnId'
+  >;
   readonly onNotifiableEntry?: (entrySeq: number) => number;
 }
 
@@ -329,6 +332,14 @@ export class ButlerActionExecutor {
         const out = await executeButlerAction(actionDeps, spec.action, spec.payload);
         if (out.unwatchWorkflowRunId) {
           this.deps.watchService?.unwatchWorkflowRun(out.unwatchWorkflowRunId);
+        }
+        if (out.unwatchTargets) {
+          for (const t of out.unwatchTargets) {
+            this.deps.watchService?.unwatch(t.kind, t.id);
+          }
+        }
+        if (out.clearSessionWatchTurnId) {
+          this.deps.watchService?.clearSessionWatchTurnId(out.clearSessionWatchTurnId);
         }
         if (out.watchTargets && out.watchTargets.length > 0) {
           this.deps.watchService?.watch(out.watchTargets);

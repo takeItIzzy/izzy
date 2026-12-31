@@ -9,8 +9,10 @@ import type {
 } from '@izzy/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDaemonContainer, type DaemonContainer } from '../app';
-import { buildButlerSystemPrompt } from '../butler/butlerContextBuilder';
+import { buildButlerSystemPrompt, buildHandoffCapsule } from '../butler/butlerContextBuilder';
 import { ButlerMcpHandler } from '../butler/butlerMcpHandler';
+import { ButlerWatchService } from '../butler/butlerWatchService';
+import { ButlerWatchRepo } from '../butler/repos/butlerWatchRepo';
 import { ButlerConfirmationRepo } from '../butler/repos/butlerConfirmationRepo';
 import { ButlerEntryRepo } from '../butler/repos/butlerEntryRepo';
 import { ButlerSegmentRepo } from '../butler/repos/butlerSegmentRepo';
@@ -818,5 +820,337 @@ describe('Butler MCP reliability and delegated completion callbacks', () => {
     expect(inheritedRow?.provider).toBe('antigravity');
     expect(inheritedRow?.modelId).toBe('gemini-2.5-pro');
     expect(inheritedRow?.thinkingLevel).toBe('medium');
+  });
+
+  it('persists butler_watches across restart, wakes on user_input_updated, preserves async continuation, inherits nested workflows, and prevents duplicate workflow_node watches', async () => {
+    const { container, handler } = await setup();
+
+    // Create a workspace and session
+    const ws = (await handler.executeTool('izzy_execute', {
+      action: 'create_workspace',
+      payload: { title: '持久关注工作区', initialPrompt: '准备' },
+    })) as { id: string; primarySessionId: string };
+    await container.orchestrator.waitForIdle(ws.primarySessionId);
+
+    // 1. watch_target (delegate + guidance), query scope="watches", overview activeWatches, unwatch_target
+    const watchRes = (await handler.executeTool('izzy_execute', {
+      action: 'watch_target',
+      payload: {
+        kind: 'session',
+        id: ws.primarySessionId,
+        mode: 'delegate',
+        guidance: '常规选项直接代答，删库请先问我',
+      },
+    })) as { watched: boolean; mode: string; guidance: string };
+    expect(watchRes.watched).toBe(true);
+    expect(watchRes.mode).toBe('delegate');
+
+    const listed = (await handler.executeTool('izzy_query', { scope: 'watches' })) as {
+      watches: Array<{ kind: string; id: string; mode: string; guidance?: string }>;
+    };
+    expect(listed.watches).toHaveLength(1);
+    expect(listed.watches[0]).toMatchObject({
+      kind: 'session',
+      id: ws.primarySessionId,
+      mode: 'delegate',
+      guidance: '常规选项直接代答，删库请先问我',
+    });
+
+    const ov = (await handler.executeTool('izzy_query', { scope: 'overview' })) as {
+      activeWatches: Array<{ kind: string; id: string; mode: string }>;
+    };
+    expect(ov.activeWatches[0]).toMatchObject({
+      kind: 'session',
+      id: ws.primarySessionId,
+      mode: 'delegate',
+    });
+
+    // Handoff capsule preserves mode and guidance
+    const capsule = buildHandoffCapsule({
+      memories: [],
+      rollingSummary: '',
+      recentEntries: [],
+      pendingConfirmations: [],
+      activeWatches: container.butlerWatchService.listActiveWatches(),
+    });
+    expect(capsule).toContain('### 进行中的异步任务（完成后会自动回流）');
+    expect(capsule).toContain('mode=delegate');
+    expect(capsule).toContain('常规选项直接代答，删库请先问我');
+
+    // 2. Restart hydration & last_notified_key dedupe persistence on a workflow run
+    const simpleGraph: WorkflowGraph = {
+      nodes: [
+        {
+          id: 'n1',
+          title: '人工评审',
+          reentry: 'reuse',
+          kind: 'agent',
+          mode: 'manual',
+          provider: 'antigravity',
+          modelId: 'gemini-2.5-pro',
+          thinkingLevel: 'high',
+          sop: 'review',
+        },
+      ],
+      edges: [],
+    };
+    const parentRun = container.workflowRunRepo.insert({
+      workspaceId: ws.id,
+      templateId: null,
+      seedSessionId: null,
+      name: '父工作流',
+      goal: 'goal',
+      status: 'waiting_input',
+      currentNodeId: 'n1',
+      graph: simpleGraph,
+      edgeTraversals: {},
+      lastTraversedEdgeId: null,
+      nodeStates: {
+        n1: { status: 'waiting_input', round: 1, summary: '等待拍板', artifactIds: [], sessionIds: [] },
+      },
+      limitEdgeId: null,
+      errorMessage: null,
+      pendingQuestionPrompt: '请确认继续',
+      tabOpen: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      completedAt: null,
+    });
+    const childRun = container.workflowRunRepo.insert({
+      workspaceId: ws.id,
+      templateId: null,
+      seedSessionId: null,
+      parentRunId: parentRun.id,
+      parentNodeId: 'n1',
+      depth: 1,
+      name: '嵌套子工作流',
+      goal: 'sub',
+      status: 'running',
+      currentNodeId: 'n1',
+      graph: simpleGraph,
+      edgeTraversals: {},
+      lastTraversedEdgeId: null,
+      nodeStates: {
+        n1: { status: 'running', round: 1, summary: '运行中', artifactIds: [], sessionIds: [] },
+      },
+      limitEdgeId: null,
+      errorMessage: null,
+      pendingQuestionPrompt: null,
+      tabOpen: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      completedAt: null,
+    });
+
+    const wfWatchRepo = new ButlerWatchRepo(container.db);
+    const callbacks: string[] = [];
+    const svc1 = new ButlerWatchService({
+      eventBus: container.eventBus,
+      isButlerRunning: () => false,
+      triggerCallbackTurn: (prompt) => {
+        callbacks.push(prompt);
+      },
+      watchRepo: wfWatchRepo,
+      sessionRepo: container.sessionRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      artifactRepo: container.artifactRepo,
+    });
+    svc1.watch([
+      {
+        kind: 'workflow_run',
+        runId: parentRun.id,
+        workspaceId: ws.id,
+        name: parentRun.name,
+        mode: 'delegate',
+        guidance: '子流卡住按授权处理',
+      },
+    ]);
+    // Emit parent waiting_input -> triggers once and persists last_notified_key
+    container.eventBus.publish({ type: 'workflow_run_upserted', run: parentRun });
+    await new Promise((r) => setImmediate(r));
+    expect(callbacks).toHaveLength(1);
+    expect(wfWatchRepo.find('workflow_run', parentRun.id)?.lastNotifiedKey).toBeTruthy();
+    svc1.dispose();
+
+    // Restarted service hydrates watch and deduplicates identical waiting_input state
+    const callbacksAfterRestart: string[] = [];
+    const svc2 = new ButlerWatchService({
+      eventBus: container.eventBus,
+      isButlerRunning: () => false,
+      triggerCallbackTurn: (prompt) => {
+        callbacksAfterRestart.push(prompt);
+      },
+      watchRepo: wfWatchRepo,
+      sessionRepo: container.sessionRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      artifactRepo: container.artifactRepo,
+    });
+    container.eventBus.publish({ type: 'workflow_run_upserted', run: parentRun });
+    await new Promise((r) => setImmediate(r));
+    expect(callbacksAfterRestart).toHaveLength(0);
+
+    // Nested child workflow waiting_input inherits parent watch mode & guidance; child completed keeps parent watch
+    container.eventBus.publish({
+      type: 'workflow_run_upserted',
+      run: { ...childRun, status: 'waiting_input', pendingQuestionPrompt: '子流需确认' },
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(callbacksAfterRestart).toHaveLength(1);
+    expect(callbacksAfterRestart[0]).toContain('parentWatchRunId=' + parentRun.id);
+    expect(callbacksAfterRestart[0]).toContain('子流卡住按授权处理');
+    expect(callbacksAfterRestart[0]).toContain('mode=delegate');
+
+    container.eventBus.publish({
+      type: 'workflow_run_upserted',
+      run: { ...childRun, status: 'completed', pendingQuestionPrompt: null, completedAt: Date.now() },
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(callbacksAfterRestart).toHaveLength(1);
+    expect(svc2.listActiveWatches().some((w) => w.kind === 'workflow_run' && w.id === parentRun.id)).toBe(true);
+
+    // 3. Ordinary session user_input_updated wakeup & async continuation preserves watch
+    const sesWatchCallbacks: string[] = [];
+    let pendingForSes: {
+      requestId: string;
+      sessionId: string;
+      turnId: string;
+      provider: 'antigravity';
+      origin: 'codex_async_questions';
+      questions: Array<{
+        id: string;
+        question: string;
+        kind: 'single_select';
+        required: boolean;
+        allowCustomInput: boolean;
+        options: Array<{ id: string; label: string }>;
+      }>;
+      createdAt: number;
+    } | null = {
+      requestId: 'req_async_1',
+      sessionId: ws.primarySessionId,
+      turnId: 'trn_async_1',
+      provider: 'antigravity',
+      origin: 'codex_async_questions',
+      questions: [
+        {
+          id: 'q1',
+          question: '选哪个方案？',
+          kind: 'single_select',
+          required: true,
+          allowCustomInput: false,
+          options: [{ id: 'a', label: 'A' }],
+        },
+      ],
+      createdAt: Date.now(),
+    };
+    const svc3 = new ButlerWatchService({
+      eventBus: container.eventBus,
+      isButlerRunning: () => false,
+      triggerCallbackTurn: (prompt) => {
+        sesWatchCallbacks.push(prompt);
+      },
+      watchRepo: wfWatchRepo,
+      sessionRepo: container.sessionRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      artifactRepo: container.artifactRepo,
+      getPendingUserInput: (sid) => (sid === ws.primarySessionId ? pendingForSes : null),
+    });
+    svc3.watch([
+      {
+        kind: 'session',
+        sessionId: ws.primarySessionId,
+        workspaceId: ws.id,
+        title: '异步提问会话',
+        turnId: 'trn_async_1',
+        mode: 'notify',
+      },
+    ]);
+    container.eventBus.publish({
+      type: 'user_input_updated',
+      sessionId: ws.primarySessionId,
+      pending: pendingForSes,
+    });
+    // Duplicate same requestId is ignored
+    container.eventBus.publish({
+      type: 'user_input_updated',
+      sessionId: ws.primarySessionId,
+      pending: pendingForSes,
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(sesWatchCallbacks).toHaveLength(1);
+    expect(sesWatchCallbacks[0]).toContain('req_async_1');
+    expect(sesWatchCallbacks[0]).toContain('mode=notify');
+
+    // Settling the turn while pending user input exists preserves the watch and clears turnId
+    svc3.onSessionTurnSettled({
+      workspaceId: ws.id,
+      sessionId: ws.primarySessionId,
+      turnId: 'trn_async_1',
+      finalStatus: 'completed',
+      replySummary: '请回答问题',
+      artifactIds: [],
+    });
+    expect(wfWatchRepo.find('session', ws.primarySessionId)).not.toBeNull();
+    expect(wfWatchRepo.find('session', ws.primarySessionId)?.turnId).toBeUndefined();
+
+    // Once user input clears and continuation turn settles, watch finishes and cleans up
+    pendingForSes = null;
+    svc3.onSessionTurnSettled({
+      workspaceId: ws.id,
+      sessionId: ws.primarySessionId,
+      turnId: 'trn_async_2',
+      finalStatus: 'completed',
+      replySummary: '已继续完成',
+      artifactIds: [],
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(wfWatchRepo.find('session', ws.primarySessionId)).toBeNull();
+    expect(sesWatchCallbacks).toHaveLength(2);
+    expect(sesWatchCallbacks[1]).toContain('已继续完成');
+
+    // 4. Duplicate watch prevention for workflow_node session covered by parent watch
+    const nowTs = Date.now();
+    const nodeSes = container.sessionRepo.insert({
+      id: 'ses_wf_node_dup',
+      workspaceId: ws.id,
+      kind: 'workflow_node',
+      title: '节点会话',
+      provider: 'antigravity',
+      providerLocked: true,
+      modelId: 'gemini-2.5-pro',
+      thinkingLevel: 'high',
+      workflowNodeRunId: `${childRun.id}:n1`,
+      status: 'idle',
+      turnCount: 0,
+      openedAt: nowTs,
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    });
+    container.butlerWatchService.watch([
+      { kind: 'workflow_run', runId: parentRun.id, workspaceId: ws.id, name: parentRun.name, mode: 'delegate' },
+    ]);
+    const nodeWatchRes = (await handler.executeTool('izzy_execute', {
+      action: 'watch_target',
+      payload: { kind: 'session', id: nodeSes.id, mode: 'notify' },
+    })) as { alreadyCoveredByWorkflowRunId?: string };
+    expect(nodeWatchRes.alreadyCoveredByWorkflowRunId).toBe(parentRun.id);
+    expect(container.butlerWatchService.listActiveWatches().some((w) => w.kind === 'session' && w.id === nodeSes.id)).toBe(false);
+
+    // send_to_session against a workflow_node session covered by parent workflow watch must not add duplicate session watch
+    await handler.executeTool('izzy_execute', {
+      action: 'send_to_session',
+      payload: { targetSessionId: nodeSes.id, message: '补充上下文' },
+    });
+    await container.orchestrator.waitForIdle(nodeSes.id);
+    expect(container.butlerWatchService.listActiveWatches().some((w) => w.kind === 'session' && w.id === nodeSes.id)).toBe(false);
+
+    await handler.executeTool('izzy_execute', {
+      action: 'unwatch_target',
+      payload: { kind: 'workflow_run', id: parentRun.id },
+    });
+    expect(container.butlerWatchService.listActiveWatches().some((w) => w.id === parentRun.id)).toBe(false);
+
+    svc2.dispose();
+    svc3.dispose();
   });
 });

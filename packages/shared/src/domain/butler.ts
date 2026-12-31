@@ -23,6 +23,12 @@ export const ButlerEntityRefSchema = z.object({
 });
 export type ButlerEntityRef = z.infer<typeof ButlerEntityRefSchema>;
 
+export const ButlerWatchModeSchema = z.enum(['notify', 'delegate']);
+export type ButlerWatchMode = z.infer<typeof ButlerWatchModeSchema>;
+
+export const ButlerWatchTargetKindSchema = z.enum(['session', 'workflow_run']);
+export type ButlerWatchTargetKind = z.infer<typeof ButlerWatchTargetKindSchema>;
+
 export const ButlerActivityStepStatusSchema = z.enum(['running', 'done', 'error']);
 export type ButlerActivityStepStatus = z.infer<typeof ButlerActivityStepStatusSchema>;
 

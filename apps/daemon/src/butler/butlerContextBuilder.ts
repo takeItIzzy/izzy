@@ -208,11 +208,14 @@ export function buildHandoffCapsule(input: BuildHandoffCapsuleInput): string {
   }
 
   if (input.activeWatches && input.activeWatches.length > 0) {
-    const watchLines = input.activeWatches.map((w) =>
-      w.kind === 'session'
-        ? `- 会话「${truncateSingleLine(w.title, 80)}」（sessionId=${w.id}, workspaceId=${w.workspaceId}）`
-        : `- 工作流「${truncateSingleLine(w.title, 80)}」（runId=${w.id}, workspaceId=${w.workspaceId}）`,
-    );
+    const watchLines = input.activeWatches.map((w) => {
+      const guidanceSuffix = w.guidance?.trim()
+        ? `, guidance="${truncateSingleLine(w.guidance, 160)}"`
+        : '';
+      return w.kind === 'session'
+        ? `- 会话「${truncateSingleLine(w.title, 80)}」（sessionId=${w.id}, workspaceId=${w.workspaceId}, mode=${w.mode}${guidanceSuffix}）`
+        : `- 工作流「${truncateSingleLine(w.title, 80)}」（runId=${w.id}, workspaceId=${w.workspaceId}, mode=${w.mode}${guidanceSuffix}）`;
+    });
     const budgeted = trimLinesToBudget(watchLines, MAX_HANDOFF_WATCHES_CHARS);
     if (budgeted) {
       sections.push(`### 进行中的异步任务（完成后会自动回流）\n${budgeted}`);

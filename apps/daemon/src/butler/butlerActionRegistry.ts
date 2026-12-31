@@ -1,6 +1,7 @@
 import {
   type ButlerEntityRef,
   type ButlerModelConfig,
+  type ButlerWatchTargetKind,
   ProviderIdSchema,
   TaskDueDateSchema,
   TaskPrioritySchema,
@@ -8,7 +9,9 @@ import {
   ThinkingLevelSchema,
 } from '@izzy/shared';
 import { z } from 'zod';
+import type { ArtifactRepo } from '../db/repos/artifactRepo';
 import type { SessionRepo } from '../db/repos/sessionRepo';
+import type { WorkflowRunRepo } from '../db/repos/workflowRunRepo';
 import type { WorkspaceRepo } from '../db/repos/workspaceRepo';
 import type { McpCallGuard } from '../mcp/guard';
 import { executeSendToProductSession } from '../mcp/mcpSessionReaders';
@@ -21,10 +24,11 @@ import type { WorkflowRunService } from '../workflows/workflowRunService';
 import type { WorkflowTemplateService } from '../workflows/workflowTemplateService';
 import type { WorktreeService } from '../worktree/worktreeService';
 import { resolveActionModel } from './butlerModelPolicy';
-import type { ButlerWatchTarget } from './butlerWatchService';
+import { BUTLER_WATCH_ACTIONS } from './butlerWatchActions';
+import type { ButlerWatchService, ButlerWatchTarget } from './butlerWatchService';
 import { BUTLER_WORKFLOW_ACTIONS } from './butlerWorkflowActions';
 
-export type ButlerActionTopic = 'workspace' | 'session' | 'task' | 'workflow';
+export type ButlerActionTopic = 'workspace' | 'session' | 'task' | 'workflow' | 'watch';
 
 export interface ButlerActionDeps {
   readonly workspaceRepo: WorkspaceRepo;
@@ -37,6 +41,9 @@ export interface ButlerActionDeps {
   readonly workflowRunService: WorkflowRunService;
   readonly modelCatalogService: ModelCatalogService;
   readonly mcpGuard: McpCallGuard;
+  readonly artifactRepo?: ArtifactRepo;
+  readonly workflowRunRepo?: WorkflowRunRepo;
+  readonly watchService?: Pick<ButlerWatchService, 'isSessionCoveredByWorkflowWatch'>;
   readonly getDispatchModel?: () => ButlerModelConfig | null;
 }
 
@@ -45,6 +52,11 @@ export interface ButlerActionResult {
   readonly entityRefs?: readonly ButlerEntityRef[];
   readonly watchTargets?: readonly ButlerWatchTarget[];
   readonly unwatchWorkflowRunId?: string;
+  readonly unwatchTargets?: ReadonlyArray<{
+    readonly kind: ButlerWatchTargetKind;
+    readonly id: string;
+  }>;
+  readonly clearSessionWatchTurnId?: string;
 }
 
 export interface ButlerActionDefinition<TArgs = unknown> {
@@ -310,7 +322,11 @@ const CORE_ACTIONS: readonly ButlerActionDefinition<unknown>[] = [
       const session = deps.sessionRepo.findById(args.targetSessionId);
       const workspace = session ? deps.workspaceRepo.findById(session.workspaceId) : null;
       let watchTargets: ButlerWatchTarget[] | undefined;
-      if (session) {
+      const coveredByWorkflow =
+        session?.kind === 'workflow_node'
+          ? Boolean(deps.watchService?.isSessionCoveredByWorkflowWatch(session.id))
+          : false;
+      if (session && !coveredByWorkflow) {
         if (result.delivery === 'started') {
           watchTargets = [
             {
@@ -405,6 +421,7 @@ const CORE_ACTIONS: readonly ButlerActionDefinition<unknown>[] = [
     },
   }),
   ...BUTLER_WORKFLOW_ACTIONS,
+  ...BUTLER_WATCH_ACTIONS,
 ];
 
 export const BUTLER_ACTION_REGISTRY: ReadonlyMap<string, ButlerActionDefinition<unknown>> = new Map(

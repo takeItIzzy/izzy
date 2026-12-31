@@ -6,6 +6,8 @@ import {
   ButlerEntityRefSchema,
   ButlerMemorySchema,
   ButlerStateSnapshotSchema,
+  ButlerWatchModeSchema,
+  ButlerWatchTargetKindSchema,
   ClientWsMessageSchema,
   CreateButlerMemoryRequestSchema,
   ListButlerEntriesQuerySchema,
@@ -298,5 +300,15 @@ describe('Butler shared contracts', () => {
         artifactKind: 'pdf',
       }).success,
     ).toBe(false);
+  });
+
+  it('validates butler watch mode and target kind enums', () => {
+    expect(ButlerWatchModeSchema.parse('notify')).toBe('notify');
+    expect(ButlerWatchModeSchema.parse('delegate')).toBe('delegate');
+    expect(ButlerWatchModeSchema.safeParse('auto').success).toBe(false);
+
+    expect(ButlerWatchTargetKindSchema.parse('session')).toBe('session');
+    expect(ButlerWatchTargetKindSchema.parse('workflow_run')).toBe('workflow_run');
+    expect(ButlerWatchTargetKindSchema.safeParse('task').success).toBe(false);
   });
 });

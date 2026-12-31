@@ -76,7 +76,15 @@ export interface ButlerMcpHandlerDeps {
   readonly getActionExecutor?: () => ButlerActionExecutor | null;
   readonly getActiveSink: () => ActiveButlerMcpSink | null;
   readonly getDispatchModel?: () => ButlerModelConfig | null;
-  readonly watchService?: Pick<ButlerWatchService, 'watch' | 'unwatchWorkflowRun'>;
+  readonly watchService?: Pick<
+    ButlerWatchService,
+    | 'watch'
+    | 'unwatch'
+    | 'unwatchWorkflowRun'
+    | 'clearSessionWatchTurnId'
+    | 'isSessionCoveredByWorkflowWatch'
+    | 'listActiveWatches'
+  >;
 }
 
 export class ButlerMcpHandler implements McpPrincipalHandler {
@@ -121,6 +129,9 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
       workflowRunService: this.deps.workflowRunService,
       modelCatalogService: this.deps.modelCatalogService,
       mcpGuard: this.deps.mcpGuard,
+      artifactRepo: this.deps.artifactRepo,
+      workflowRunRepo: this.deps.workflowRunRepo,
+      watchService: this.deps.watchService,
       getDispatchModel: this.deps.getDispatchModel,
     };
   }
@@ -159,6 +170,14 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
       const out = await executeButlerAction(this.actionDeps(), args.action, args.payload);
       if (out.unwatchWorkflowRunId) {
         this.deps.watchService?.unwatchWorkflowRun(out.unwatchWorkflowRunId);
+      }
+      if (out.unwatchTargets) {
+        for (const t of out.unwatchTargets) {
+          this.deps.watchService?.unwatch(t.kind, t.id);
+        }
+      }
+      if (out.clearSessionWatchTurnId) {
+        this.deps.watchService?.clearSessionWatchTurnId(out.clearSessionWatchTurnId);
       }
       if (out.watchTargets && out.watchTargets.length > 0) {
         this.deps.watchService?.watch(out.watchTargets);
@@ -281,7 +300,13 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
           .listRuns()
           .slice(0, 10)
           .map((r) => ({ id: r.id, workspaceId: r.workspaceId, name: r.name, status: r.status }));
-        return { directories, workspaces, tasks, workflowTemplates, workflowRuns };
+        const activeWatches = (this.deps.watchService?.listActiveWatches() ?? []).map((w) => ({
+          kind: w.kind,
+          id: w.id,
+          title: w.title,
+          mode: w.mode,
+        }));
+        return { directories, workspaces, tasks, workflowTemplates, workflowRuns, activeWatches };
       }
       case 'directories':
         return {
@@ -428,6 +453,8 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
       case 'workflow_run':
         if (!args.id) throw new Error('izzy_query(scope="workflow_run") requires id (wfr_*)');
         return { run: this.deps.workflowRunService.getRunOrThrow(args.id) };
+      case 'watches':
+        return { watches: this.deps.watchService?.listActiveWatches() ?? [] };
       case 'memories':
         return { memories: this.deps.memoryService.list() };
       case 'butler_history':

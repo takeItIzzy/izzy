@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureArtifactBundleMigrations } from './artifactMigrations';
 import { ensureButlerConfigMigrations } from './butlerConfigMigrations';
+import { ensureButlerWatchMigrations } from './butlerWatchMigrations';
 import { ensureReadWatermarkMigrations } from './readWatermarkMigrations';
 import { ensureShareMigrations } from './shareMigrations';
 import { ensureTurnItemsMigrations } from './turnItemsMigrations';
@@ -332,6 +333,7 @@ export class DaemonDatabase {
     ensureArtifactBundleMigrations(this.sqlite);
     ensureReadWatermarkMigrations(this.sqlite);
     ensureButlerConfigMigrations(this.sqlite);
+    ensureButlerWatchMigrations(this.sqlite);
     ensureWorkflowHierarchyMigrations(this.sqlite);
     ensureShareMigrations(this.sqlite);
   }

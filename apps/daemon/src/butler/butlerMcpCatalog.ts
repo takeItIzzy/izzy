@@ -45,6 +45,7 @@ export const IzzyQueryArgsSchema = z
         'task',
         'workflows',
         'workflow_run',
+        'watches',
         'memories',
         'butler_history',
         'butler_history_detail',
@@ -55,7 +56,7 @@ export const IzzyQueryArgsSchema = z
     workspaceId: z.string().trim().min(1).optional(),
     filter: z.record(z.string(), z.unknown()).optional(),
     cursor: PositiveIntCursorSchema.optional(),
-    topic: z.enum(['workspace', 'session', 'task', 'workflow']).optional(),
+    topic: z.enum(['workspace', 'session', 'task', 'workflow', 'watch']).optional(),
   })
   .strict();
 
@@ -140,6 +141,7 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
             'task',
             'workflows',
             'workflow_run',
+            'watches',
             'memories',
             'butler_history',
             'butler_history_detail',
@@ -150,7 +152,7 @@ export const BUTLER_MCP_TOOLS: readonly McpToolDefinition[] = [
         workspaceId: { type: 'string' },
         filter: { type: 'object' },
         cursor: { type: 'integer', minimum: 1 },
-        topic: { type: 'string', enum: ['workspace', 'session', 'task', 'workflow'] },
+        topic: { type: 'string', enum: ['workspace', 'session', 'task', 'workflow', 'watch'] },
       },
       required: ['scope'],
     },
