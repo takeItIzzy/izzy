@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ArtifactMeta } from '@izzy/shared';
+import { useRef, useState } from 'react';
+import type { ArtifactMediaMetaResponse, ArtifactMeta } from '@izzy/shared';
 import { ImageOff, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { LightboxItem } from './MediaLightbox';
 import { OriginalImageButton } from './OriginalImageButton';
 import { useOnDemandOriginalImage, type OriginalImageStatus } from './useOnDemandOriginalImage';
+import { MediaVideoPlayer, type VideoPlayerUiStateOverride } from './video';
 
 export interface ImageArtifactViewProps {
   artifact: Pick<ArtifactMeta, 'title' | 'rawUrl'> & { readonly sizeBytes?: number };
@@ -176,16 +177,27 @@ export function syncVideoPlayback(
 }
 
 export interface VideoArtifactViewProps {
-  artifact: Pick<ArtifactMeta, 'rawUrl'>;
+  artifact: Pick<ArtifactMeta, 'rawUrl'> & {
+    readonly title?: string;
+    readonly sizeBytes?: number;
+  };
   compact?: boolean;
   framed?: boolean;
   fillHeight?: boolean;
   active?: boolean;
   autoPlay?: boolean;
+  isRemote?: boolean;
+  posterUrl?: string;
+  previewStreamUrl?: string;
+  sizeBytes?: number;
+  durationSec?: number;
+  previewSizeBytes?: number;
+  fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
+  uiStateOverride?: VideoPlayerUiStateOverride;
 }
 
 /**
- * Video artifact player wrapped in a media frame.
+ * Video artifact player wrapped in a media frame, delegating playback UI to `MediaVideoPlayer`.
  */
 export function VideoArtifactView({
   artifact,
@@ -194,18 +206,17 @@ export function VideoArtifactView({
   fillHeight = false,
   active,
   autoPlay = false,
+  isRemote = false,
+  posterUrl,
+  previewStreamUrl,
+  sizeBytes,
+  durationSec,
+  previewSizeBytes,
+  fetchMediaMeta,
+  uiStateOverride,
 }: VideoArtifactViewProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const shouldAutoPlay = Boolean(autoPlay && active);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    syncVideoPlayback(video, { active, autoPlay });
-    return () => {
-      video.pause();
-    };
-  }, [active, autoPlay, artifact.rawUrl]);
+  const effectiveSizeBytes = sizeBytes ?? artifact.sizeBytes;
+  const effectiveAutoPlay = isRemote ? false : autoPlay;
 
   return (
     <div
@@ -216,22 +227,22 @@ export function VideoArtifactView({
         framed && 'rounded-xl border border-border',
       )}
     >
-      <video
-        ref={videoRef}
-        key={artifact.rawUrl}
+      <MediaVideoPlayer
         src={artifact.rawUrl}
-        controls
-        autoPlay={shouldAutoPlay}
-        playsInline
-        preload={shouldAutoPlay ? 'auto' : compact ? 'none' : 'metadata'}
-        width={compact ? 640 : undefined}
-        height={compact ? 360 : undefined}
-        className={cn(
-          'block',
-          fillHeight
-            ? 'h-auto max-h-full w-auto max-w-full min-h-0 min-w-0 rounded-lg bg-media-scrim object-contain'
-            : cn('w-full', compact ? 'max-h-[320px]' : 'max-h-[520px]'),
-        )}
+        title={artifact.title}
+        posterUrl={posterUrl}
+        previewStreamUrl={previewStreamUrl}
+        isRemote={isRemote}
+        sizeBytes={effectiveSizeBytes}
+        durationSec={durationSec}
+        previewSizeBytes={previewSizeBytes}
+        active={active}
+        autoPlay={effectiveAutoPlay}
+        compact={compact}
+        fillHeight={fillHeight}
+        fetchMediaMeta={fetchMediaMeta}
+        uiStateOverride={uiStateOverride}
+        className={fillHeight ? 'rounded-lg' : undefined}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { isValidElement, type ReactNode } from 'react';
-import type { ArtifactKind } from '@izzy/shared';
+import type { ArtifactKind, ArtifactMediaMetaResponse } from '@izzy/shared';
 import type { LightboxItem } from '../MediaLightbox';
 import type { MediaPreviewKind } from '../MediaPreviewCard';
 
@@ -10,6 +10,12 @@ export interface ResolvedMarkdownMedia {
   readonly previewUrl?: string;
   readonly lightboxPreviewUrl?: string;
   readonly sizeBytes?: number;
+  readonly isRemote?: boolean;
+  readonly posterUrl?: string;
+  readonly previewStreamUrl?: string;
+  readonly durationSec?: number;
+  readonly previewSizeBytes?: number;
+  readonly fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
   readonly artifactId?: string;
   readonly displayPath?: string;
   readonly archivedHint?: string;

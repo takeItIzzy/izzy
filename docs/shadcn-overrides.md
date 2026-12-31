@@ -39,6 +39,7 @@ When upgrading with `shadcn add --overwrite`, preserve these documented deviatio
    - Aligned `DialogTitle` (`leading-6`) with the default `DialogContent` close button (`absolute top-3.5 right-3 text-muted-foreground hover:text-foreground`, `size="icon-sm"`) so title and close button share the exact `28px` vertical center on `p-4` dialogs; added optional `closeButtonClassName` prop on `DialogContent` for custom-padded dialogs.
 5. **`popover.tsx`**
    - Upgraded `PopoverContent` container to `rounded-2xl border border-border bg-popover text-popover-foreground shadow-popover`, defaulted `collisionPadding = 12`, and clamped height to `max-h-(--radix-popover-content-available-height) overflow-hidden`.
+   - Added optional `container?: HTMLElement | null` prop forwarded to `PopoverPrimitive.Portal` so popovers mounted inside Fullscreen containers stay visible in the browser top layer.
 6. **`badge.tsx`**
    - Added semantic `soft` and `warning` variants.
 7. **`sonner.tsx`**

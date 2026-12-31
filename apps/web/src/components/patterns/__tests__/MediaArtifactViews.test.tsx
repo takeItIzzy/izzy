@@ -95,6 +95,24 @@ describe('VideoArtifactView', () => {
     expect(html).toContain('height="360"');
   });
 
+  it('omits native controls and forces preload="none" without autoPlay in remote mode', () => {
+    const html = renderToStaticMarkup(
+      <VideoArtifactView
+        artifact={{ rawUrl: '/api/artifacts/v1/raw', title: 'demo.mp4', sizeBytes: 4_096 }}
+        posterUrl="/api/artifacts/v1/poster?w=480&fmt=webp"
+        isRemote
+        active
+        autoPlay
+      />,
+    );
+    expect(html).not.toContain('controls=""');
+    expect(html).not.toContain('autoPlay');
+    expect(html).toContain('preload="none"');
+    expect(html).toContain('data-media-video-player="true"');
+    expect(html).toContain('data-player-status="idle"');
+    expect(html).toContain('src="/api/artifacts/v1/poster?w=480&amp;fmt=webp"');
+  });
+
   it('renders previewUrl thumbnail with lazy async decoding in ImageArtifactView', () => {
     const html = renderToStaticMarkup(
       <ImageArtifactView

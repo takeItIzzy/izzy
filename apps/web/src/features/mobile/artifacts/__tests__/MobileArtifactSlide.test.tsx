@@ -91,4 +91,62 @@ describe('MobileArtifactSlide image delivery UI', () => {
     expect(loadedHtml).toContain('src="/api/artifacts/art_img_1/versions/ver_1/raw"');
     expect(loadedHtml).not.toContain('data-original-image-button="true"');
   });
+
+  it('renders MediaVideoPlayer without native controls for remote video slides', () => {
+    const videoArtifact: ArtifactMeta = {
+      ...SAMPLE_IMAGE_ARTIFACT,
+      id: 'art_vid_1',
+      kind: 'video',
+      title: 'demo.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: 13_002_342,
+      rawUrl: '/api/artifacts/art_vid_1/versions/ver_1/raw',
+    };
+
+    const idleHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={videoArtifact}
+        rawUrl={videoArtifact.rawUrl}
+        posterUrl="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&fmt=webp"
+        previewStreamUrl="/api/artifacts/art_vid_1/versions/ver_1/raw?quality=preview"
+        isRemote
+        durationSec={84}
+        isActive
+        theme="light"
+        content={undefined}
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onJumpSession={vi.fn()}
+        onPreviewImage={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+      />,
+    );
+    expect(idleHtml).toContain('data-media-video-player="true"');
+    expect(idleHtml).not.toContain('controls=""');
+    expect(idleHtml).toContain('preload="none"');
+    expect(idleHtml).toContain(
+      'src="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&amp;fmt=webp"',
+    );
+    expect(idleHtml).toContain('01:24 · 12.4 MB');
+
+    const preparingHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={videoArtifact}
+        rawUrl={videoArtifact.rawUrl}
+        previewStreamUrl="/api/artifacts/art_vid_1/versions/ver_1/raw?quality=preview"
+        isRemote
+        videoUiStateOverride={{ status: 'preparing' }}
+        isActive
+        theme="dark"
+        content={undefined}
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onJumpSession={vi.fn()}
+        onPreviewImage={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+      />,
+    );
+    expect(preparingHtml).toContain('正在优化流畅版…');
+    expect(preparingHtml).toContain('播原画');
+  });
 });

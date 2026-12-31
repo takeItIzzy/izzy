@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ArtifactMeta, TextQuoteAnchor } from '@izzy/shared';
+import type { ArtifactMediaMetaResponse, ArtifactMeta, TextQuoteAnchor } from '@izzy/shared';
 import { ImageOff } from 'lucide-react';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { MarkdownProse, type MarkdownMediaAdapter } from '@/components/patterns/MarkdownProse';
@@ -11,6 +11,7 @@ import {
   useOnDemandOriginalImage,
   type OriginalImageStatus,
 } from '@/components/patterns/useOnDemandOriginalImage';
+import { MediaVideoPlayer, type VideoPlayerUiStateOverride } from '@/components/patterns/video';
 import { highlightRegistry } from '@/features/chat/annotations/highlightRegistry';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import type { AnchorRectSnapshot } from '@/store/storeTypes';
@@ -26,6 +27,13 @@ export interface MobileArtifactSlideProps {
   readonly allowLoadOriginal?: boolean;
   readonly originalState?: OriginalImageStatus;
   readonly onRequestOriginal?: () => void;
+  readonly isRemote?: boolean;
+  readonly posterUrl?: string;
+  readonly previewStreamUrl?: string;
+  readonly durationSec?: number;
+  readonly previewSizeBytes?: number;
+  readonly fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
+  readonly videoUiStateOverride?: VideoPlayerUiStateOverride;
   readonly isActive: boolean;
   readonly theme: 'light' | 'dark';
   readonly content: string | undefined;
@@ -48,6 +56,13 @@ export function MobileArtifactSlide({
   allowLoadOriginal = false,
   originalState,
   onRequestOriginal,
+  isRemote = false,
+  posterUrl,
+  previewStreamUrl,
+  durationSec,
+  previewSizeBytes,
+  fetchMediaMeta,
+  videoUiStateOverride,
   isActive,
   theme,
   content,
@@ -57,7 +72,6 @@ export function MobileArtifactSlide({
   onCreateAnnotation,
 }: MobileArtifactSlideProps) {
   const mdHostRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [failedImgUrl, setFailedImgUrl] = useState<string | null>(null);
 
@@ -77,7 +91,6 @@ export function MobileArtifactSlide({
   useEffect(() => {
     if (!isActive) {
       highlightRegistry.setMobileSelectionRange(null);
-      videoRef.current?.pause();
     }
   }, [isActive]);
 
@@ -200,14 +213,22 @@ export function MobileArtifactSlide({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-media-scrim p-2 shadow-card">
-      <video
-        ref={videoRef}
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-border bg-media-scrim shadow-card">
+      <MediaVideoPlayer
         src={rawUrl}
-        playsInline
-        controls
-        preload="metadata"
-        className="max-h-full max-w-full rounded-xl"
+        title={artifact.title}
+        posterUrl={posterUrl}
+        previewStreamUrl={previewStreamUrl}
+        isRemote={isRemote}
+        sizeBytes={artifact.sizeBytes}
+        durationSec={durationSec}
+        previewSizeBytes={previewSizeBytes}
+        active={isActive}
+        autoPlay={false}
+        fillHeight
+        fetchMediaMeta={fetchMediaMeta}
+        uiStateOverride={videoUiStateOverride}
+        className="rounded-none"
       />
     </div>
   );
