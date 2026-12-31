@@ -32,6 +32,7 @@ import { useButlerStore } from '@/store/butlerStore';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ButlerMessageFeed } from '../ButlerMessageFeed';
 import { ButlerView } from '../ButlerView';
+import { MobileButlerScreen } from '@/features/mobile/butler/MobileButlerScreen';
 import {
   makeAssistantEntry,
   makeTestArtifact,
@@ -400,5 +401,22 @@ describe('ButlerMessageFeed markdown, cards, and artifact/workflow upgrades', ()
     const mobileHtml = renderFeed('mobile');
     expect(mobileHtml).toContain('overscroll-contain px-3"');
     expect(mobileHtml).toContain('class="mx-auto w-full max-w-3xl"');
+  });
+
+  it('mounts ScrollToBottomButton inside MobileButlerScreen main container', () => {
+    useButlerStore.setState({ hydrated: true, entryOrder: [], entriesById: {} });
+    const html = renderToStaticMarkup(
+      <MobileButlerScreen
+        onBack={noop}
+        onOpenWorkspace={noop}
+        onOpenSession={noop}
+        onOpenTasks={noop}
+        onOpenWorkflows={noop}
+        onOpenWorkflowRun={noop}
+        onOpenArtifactPreview={noop}
+      />,
+    );
+    expect(html).toContain('relative flex min-h-0 flex-1 flex-col overflow-hidden');
+    expect(html).toContain('data-scroll-to-bottom="true"');
   });
 });

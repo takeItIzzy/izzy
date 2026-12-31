@@ -12,14 +12,21 @@ import {
   buildVirtualLayout,
   computePrependScrollTop,
   computeVisibleRange,
+  resolveButlerScrollMetrics,
+  SHOW_BOTTOM_BTN_THRESHOLD_PX,
+  type ButlerScrollMetricsInput,
+  type ButlerScrollMetricsResult,
 } from './virtualListMath';
+
+export {
+  resolveButlerScrollMetrics,
+  type ButlerScrollMetricsInput,
+  type ButlerScrollMetricsResult,
+};
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const OVERSCAN = 6;
-const LOAD_OLDER_THRESHOLD_PX = 240;
-const FOLLOW_BOTTOM_THRESHOLD_PX = 96;
-const SHOW_BOTTOM_BTN_THRESHOLD_PX = 180;
 
 export function estimateVirtualItemHeight(item: {
   readonly key: string;
@@ -104,12 +111,19 @@ export function useButlerVirtualFeed({
   const followBottomRef = useRef(true);
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(600);
+  const programmaticScrollTopRef = useRef<number | null>(null);
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
+  const smoothScrollingRef = useRef(false);
+  const smoothTimerRef = useRef<number | null>(null);
+  const scrollEndCleanupRef = useRef<(() => void) | null>(null);
   const initialPositionedRef = useRef(false);
   const pendingPrependAnchorRef = useRef<{
     readonly key: string;
     readonly offsetInViewport: number;
   } | null>(null);
   const prevFirstKeyRef = useRef<string | null>(items[0]?.key ?? null);
+  const hasItems = items.length > 0;
 
   const [heightsByKey, setHeightsByKey] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 600 });
@@ -127,24 +141,77 @@ export function useButlerVirtualFeed({
     itemsRef.current = items;
   });
 
+  const clearSmoothScroll = useCallback(() => {
+    smoothScrollingRef.current = false;
+    if (smoothTimerRef.current !== null) {
+      window.clearTimeout(smoothTimerRef.current);
+      smoothTimerRef.current = null;
+    }
+    if (scrollEndCleanupRef.current) {
+      scrollEndCleanupRef.current();
+      scrollEndCleanupRef.current = null;
+    }
+  }, []);
+
+  const pinToBottomNow = useCallback((el: HTMLDivElement) => {
+    const nextHeight = el.clientHeight || 600;
+    const target = Math.max(0, el.scrollHeight - nextHeight);
+    const prevTop = el.scrollTop;
+    if (Math.abs(prevTop - target) >= 1) {
+      el.scrollTop = target;
+    }
+    const actualTop = el.scrollTop;
+    if (Math.abs(actualTop - prevTop) >= 0.5) {
+      programmaticScrollTopRef.current = actualTop;
+    }
+    scrollTopRef.current = actualTop;
+    viewportHeightRef.current = nextHeight;
+    lastScrollTopRef.current = actualTop;
+    lastScrollHeightRef.current = el.scrollHeight;
+    setShowScrollBottom((prev) => (prev ? false : prev));
+    setScrollState((prev) =>
+      Math.abs(prev.scrollTop - actualTop) < 1 && Math.abs(prev.viewportHeight - nextHeight) < 1
+        ? prev
+        : { scrollTop: actualTop, viewportHeight: nextHeight },
+    );
+  }, []);
+
   const syncScrollMetrics = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     const nextScrollTop = el.scrollTop;
     const nextHeight = el.clientHeight || 600;
-    const distanceFromBottom = el.scrollHeight - nextScrollTop - el.clientHeight;
+    const res = resolveButlerScrollMetrics({
+      followBottom: followBottomRef.current,
+      smoothScrolling: smoothScrollingRef.current,
+      programmaticScrollTop: programmaticScrollTopRef.current,
+      prevScrollTop: lastScrollTopRef.current,
+      prevScrollHeight: lastScrollHeightRef.current,
+      scrollTop: nextScrollTop,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    });
+    followBottomRef.current = res.nextFollowBottom;
+    programmaticScrollTopRef.current = res.nextProgrammaticScrollTop;
+    if (!res.nextSmoothScrolling && smoothScrollingRef.current) {
+      clearSmoothScroll();
+    }
+    if (res.shouldRepinToBottom) {
+      pinToBottomNow(el);
+      return;
+    }
     scrollTopRef.current = nextScrollTop;
     viewportHeightRef.current = nextHeight;
-    followBottomRef.current = distanceFromBottom <= FOLLOW_BOTTOM_THRESHOLD_PX;
-    const nextShow = distanceFromBottom > SHOW_BOTTOM_BTN_THRESHOLD_PX;
-    setShowScrollBottom((prev) => (prev === nextShow ? prev : nextShow));
+    lastScrollTopRef.current = nextScrollTop;
+    lastScrollHeightRef.current = el.scrollHeight;
+    setShowScrollBottom((prev) => (prev === res.showScrollBottom ? prev : res.showScrollBottom));
     setScrollState((prev) =>
       Math.abs(prev.scrollTop - nextScrollTop) < 1 && Math.abs(prev.viewportHeight - nextHeight) < 1
         ? prev
         : { scrollTop: nextScrollTop, viewportHeight: nextHeight },
     );
 
-    if (hasMore && !loadingOlder && nextScrollTop < LOAD_OLDER_THRESHOLD_PX) {
+    if (res.shouldCheckLoadOlder && hasMore && !loadingOlder) {
       const currentItems = itemsRef.current;
       const currentLayout = layoutRef.current;
       if (currentItems.length > 0 && currentLayout.offsets.length > 0) {
@@ -167,7 +234,21 @@ export function useButlerVirtualFeed({
       }
       onLoadOlder();
     }
-  }, [hasMore, loadingOlder, onLoadOlder, paddingTop, scrollRef]);
+  }, [
+    clearSmoothScroll,
+    hasMore,
+    loadingOlder,
+    onLoadOlder,
+    paddingTop,
+    pinToBottomNow,
+    scrollRef,
+  ]);
+
+  const handleUserScrollIntent = useCallback(() => {
+    if (!smoothScrollingRef.current) return;
+    clearSmoothScroll();
+    followBottomRef.current = false;
+  }, [clearSmoothScroll]);
 
   const handleScroll = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -179,20 +260,30 @@ export function useButlerVirtualFeed({
 
   useEffect(() => {
     return () => {
+      clearSmoothScroll();
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
     };
-  }, []);
+  }, [clearSmoothScroll]);
 
   // Measure viewport resizes
   useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const measureViewport = () => {
+      if (followBottomRef.current && !smoothScrollingRef.current) {
+        pinToBottomNow(el);
+        return;
+      }
       const nextHeight = el.clientHeight || 600;
+      const nextShow =
+        Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight) >
+        SHOW_BOTTOM_BTN_THRESHOLD_PX;
       viewportHeightRef.current = nextHeight;
+      lastScrollHeightRef.current = el.scrollHeight;
+      setShowScrollBottom((prev) => (prev === nextShow ? prev : nextShow));
       setScrollState((prev) =>
         Math.abs(prev.viewportHeight - nextHeight) < 1
           ? prev
@@ -204,7 +295,7 @@ export function useButlerVirtualFeed({
     const ro = new ResizeObserver(measureViewport);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [scrollRef]);
+  }, [scrollRef, hasItems, pinToBottomNow]);
 
   // Single shared ResizeObserver for all mounted virtual rows
   useIsomorphicLayoutEffect(() => {
@@ -235,8 +326,17 @@ export function useButlerVirtualFeed({
 
       if (changed) {
         if (aboveDelta !== 0 && scrollEl) {
-          scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + aboveDelta);
-          scrollTopRef.current = scrollEl.scrollTop;
+          const prevTop = scrollEl.scrollTop;
+          scrollEl.scrollTop = Math.max(0, prevTop + aboveDelta);
+          const actualTop = scrollEl.scrollTop;
+          if (Math.abs(actualTop - prevTop) >= 0.5) {
+            programmaticScrollTopRef.current = actualTop;
+          }
+          scrollTopRef.current = actualTop;
+          lastScrollTopRef.current = actualTop;
+          setScrollState((prev) =>
+            Math.abs(prev.scrollTop - actualTop) < 1 ? prev : { ...prev, scrollTop: actualTop },
+          );
         }
         setHeightsByKey(new Map(heightsByKeyRef.current));
       }
@@ -278,9 +378,21 @@ export function useButlerVirtualFeed({
       if (anchorIdx >= 0) {
         const nextAnchorTop = (layout.offsets[anchorIdx] ?? 0) + paddingTop;
         const targetTop = computePrependScrollTop(anchor.offsetInViewport, nextAnchorTop);
+        const prevTop = el.scrollTop;
         el.scrollTop = targetTop;
-        scrollTopRef.current = targetTop;
-        setScrollState((prev) => ({ ...prev, scrollTop: targetTop }));
+        const actualTop = el.scrollTop;
+        if (Math.abs(actualTop - prevTop) >= 0.5) {
+          programmaticScrollTopRef.current = actualTop;
+        }
+        scrollTopRef.current = actualTop;
+        lastScrollTopRef.current = actualTop;
+        lastScrollHeightRef.current = el.scrollHeight;
+        const nextShow =
+          Math.max(0, el.scrollHeight - actualTop - el.clientHeight) > SHOW_BOTTOM_BTN_THRESHOLD_PX;
+        setShowScrollBottom((prev) => (prev === nextShow ? prev : nextShow));
+        setScrollState((prev) =>
+          Math.abs(prev.scrollTop - actualTop) < 1 ? prev : { ...prev, scrollTop: actualTop },
+        );
         return;
       }
     }
@@ -289,19 +401,30 @@ export function useButlerVirtualFeed({
 
     if (!initialPositionedRef.current) {
       initialPositionedRef.current = true;
-      const target = Math.max(0, el.scrollHeight - el.clientHeight);
-      el.scrollTop = target;
-      scrollTopRef.current = target;
-      setScrollState({ scrollTop: target, viewportHeight: el.clientHeight || 600 });
+      pinToBottomNow(el);
       return;
     }
 
     if (followBottomRef.current) {
-      const target = Math.max(0, el.scrollHeight - el.clientHeight);
-      el.scrollTop = target;
-      scrollTopRef.current = target;
+      if (!smoothScrollingRef.current) {
+        pinToBottomNow(el);
+      }
+    } else {
+      lastScrollHeightRef.current = el.scrollHeight;
+      const nextShow =
+        Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight) >
+        SHOW_BOTTOM_BTN_THRESHOLD_PX;
+      setShowScrollBottom((prev) => (prev === nextShow ? prev : nextShow));
     }
-  }, [items, layout.totalHeight, paddingTop, scrollRef, tailSignature]);
+  }, [
+    items,
+    layout.totalHeight,
+    paddingBottom,
+    paddingTop,
+    pinToBottomNow,
+    scrollRef,
+    tailSignature,
+  ]);
 
   const scrollToBottom = useCallback(
     (behavior: ScrollBehavior = 'smooth') => {
@@ -309,9 +432,28 @@ export function useButlerVirtualFeed({
       if (!el) return;
       followBottomRef.current = true;
       setShowScrollBottom(false);
+      clearSmoothScroll();
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion || behavior !== 'smooth') {
+        pinToBottomNow(el);
+        return;
+      }
+      smoothScrollingRef.current = true;
+      const finishSmooth = () => {
+        clearSmoothScroll();
+        if (followBottomRef.current) {
+          pinToBottomNow(el);
+        }
+      };
+      el.addEventListener('scrollend', finishSmooth, { once: true });
+      scrollEndCleanupRef.current = () => el.removeEventListener('scrollend', finishSmooth);
+      smoothTimerRef.current = window.setTimeout(finishSmooth, 700);
       el.scrollTo({ top: el.scrollHeight, behavior });
     },
-    [scrollRef],
+    [clearSmoothScroll, pinToBottomNow, scrollRef],
   );
 
   const visibleItems = useMemo<VirtualPositionedItem[]>(() => {
@@ -340,6 +482,7 @@ export function useButlerVirtualFeed({
     totalContainerHeight,
     showScrollBottom,
     handleScroll,
+    handleUserScrollIntent,
     registerItemNode,
     scrollToBottom,
   };
