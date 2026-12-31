@@ -1,9 +1,11 @@
 import type { ProviderId } from '@izzy/shared';
 import type { DaemonConfig } from '../config';
 import type { DaemonDatabase } from '../db/database';
+import type { ArtifactRepo } from '../db/repos/artifactRepo';
 import type { DirectoryRepo } from '../db/repos/directoryRepo';
 import type { SessionRepo } from '../db/repos/sessionRepo';
 import type { TurnRepo } from '../db/repos/turnRepo';
+import type { WorkflowRunRepo } from '../db/repos/workflowRunRepo';
 import type { WorkspaceRepo } from '../db/repos/workspaceRepo';
 import type { EventBus } from '../http/wsHub';
 import type { McpBridgeServer } from '../mcp/mcpBridgeServer';
@@ -34,6 +36,8 @@ export interface CreateButlerModuleDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly sessionRepo: SessionRepo;
   readonly turnRepo: TurnRepo;
+  readonly artifactRepo: ArtifactRepo;
+  readonly workflowRunRepo: WorkflowRunRepo;
   readonly workspaceService: WorkspaceService;
   readonly worktreeService: WorktreeService;
   readonly orchestrator: SessionOrchestrator;
@@ -123,6 +127,8 @@ export function createButlerModule(deps: CreateButlerModuleDeps): ButlerModule {
     workspaceRepo: deps.workspaceRepo,
     sessionRepo: deps.sessionRepo,
     turnRepo: deps.turnRepo,
+    artifactRepo: deps.artifactRepo,
+    workflowRunRepo: deps.workflowRunRepo,
     workspaceService: deps.workspaceService,
     worktreeService: deps.worktreeService,
     orchestrator: deps.orchestrator,

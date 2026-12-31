@@ -248,6 +248,7 @@ CREATE INDEX IF NOT EXISTS idx_turns_session_seq             ON turns(session_id
 CREATE INDEX IF NOT EXISTS idx_turns_created_at              ON turns(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_items_turn_seq           ON turn_items(turn_id, seq ASC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_workspace_updated   ON artifacts(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artifacts_session_updated     ON artifacts(session_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_workspace_source    ON artifacts(workspace_id, source_path) WHERE source_path IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact      ON artifact_versions(artifact_id, version_num DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_artifact_versions_workspace ON turn_artifact_versions(workspace_id, turn_id);

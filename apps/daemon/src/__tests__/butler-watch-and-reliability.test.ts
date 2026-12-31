@@ -169,6 +169,8 @@ describe('Butler MCP reliability and delegated completion callbacks', () => {
       workspaceRepo: container.workspaceRepo,
       sessionRepo: container.sessionRepo,
       turnRepo: container.turnRepo,
+      artifactRepo: container.artifactRepo,
+      workflowRunRepo: container.workflowRunRepo,
       workspaceService: container.workspaceService,
       worktreeService: container.worktreeService,
       orchestrator: container.orchestrator,

@@ -318,6 +318,8 @@ export function createDaemonContainer(
     workspaceRepo,
     sessionRepo,
     turnRepo,
+    artifactRepo,
+    workflowRunRepo,
     workspaceService,
     worktreeService,
     orchestrator,

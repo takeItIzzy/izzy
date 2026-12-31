@@ -1,7 +1,9 @@
 import type { ButlerEntityRef, ButlerModelConfig } from '@izzy/shared';
+import type { ArtifactRepo } from '../db/repos/artifactRepo';
 import type { DirectoryRepo } from '../db/repos/directoryRepo';
 import type { SessionRepo } from '../db/repos/sessionRepo';
 import type { TurnRepo } from '../db/repos/turnRepo';
+import type { WorkflowRunRepo } from '../db/repos/workflowRunRepo';
 import type { WorkspaceRepo } from '../db/repos/workspaceRepo';
 import type { McpCallGuard } from '../mcp/guard';
 import type { McpPrincipalHandler } from '../mcp/mcpBridgeServer';
@@ -24,11 +26,19 @@ import {
   executeButlerAction,
 } from './butlerActionRegistry';
 import {
+  enrichSessionDetailForButler,
+  queryButlerArtifactDetail,
+  queryButlerArtifacts,
+  resolveButlerPresentRefs,
+  summarizePendingQuestion,
+} from './butlerArtifactQueries';
+import {
   BUTLER_MCP_INSTRUCTIONS,
   BUTLER_MCP_TOOL_NAMES,
   BUTLER_MCP_TOOLS,
   ButlerConfirmArgsSchema,
   ButlerMemoryArgsSchema,
+  ButlerPresentArgsSchema,
   IzzyExecuteArgsSchema,
   IzzyQueryArgsSchema,
 } from './butlerMcpCatalog';
@@ -51,6 +61,8 @@ export interface ButlerMcpHandlerDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly sessionRepo: SessionRepo;
   readonly turnRepo: TurnRepo;
+  readonly artifactRepo?: ArtifactRepo;
+  readonly workflowRunRepo?: WorkflowRunRepo;
   readonly workspaceService: WorkspaceService;
   readonly worktreeService: WorktreeService;
   readonly orchestrator: SessionOrchestrator;
@@ -157,6 +169,38 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
       return out.result;
     }
 
+    if (toolName === 'butler_present') {
+      if (!sink) {
+        throw new Error('butler_present requires an active Butler turn');
+      }
+      const parsed = ButlerPresentArgsSchema.safeParse(rawArgs ?? {});
+      if (!parsed.success) {
+        const detail = parsed.error.issues
+          .slice(0, 4)
+          .map((i) => `${i.path.join('.') || 'args'}: ${i.message}`)
+          .join('; ');
+        throw new Error(
+          `Invalid arguments for butler_present: ${detail}. Expected { refs: [{ kind, id }] } (1-8 items).`,
+        );
+      }
+      const { validRefs, skipped } = resolveButlerPresentRefs(
+        {
+          artifactRepo: this.deps.artifactRepo,
+          workspaceRepo: this.deps.workspaceRepo,
+          sessionRepo: this.deps.sessionRepo,
+          taskService: this.deps.taskService,
+          workflowTemplateService: this.deps.workflowTemplateService,
+          workflowRunService: this.deps.workflowRunService,
+          workflowRunRepo: this.deps.workflowRunRepo,
+        },
+        parsed.data.refs,
+      );
+      if (validRefs.length > 0) {
+        sink.onEntityRefs(validRefs);
+      }
+      return { presented: validRefs, skipped };
+    }
+
     if (toolName === 'butler_memory') {
       const args = ButlerMemoryArgsSchema.parse(rawArgs ?? {});
       if (args.op === 'add') return { memory: this.deps.memoryService.add(args.content, 'butler') };
@@ -199,10 +243,14 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
           name: d.name,
           kind: d.kind,
         }));
+        const allSessions = this.deps.sessionRepo.listAll();
+        const pendingBySession = this.deps.orchestrator.listPendingUserInputs();
         const runningWs = new Set(
-          this.deps.sessionRepo
-            .listAll()
-            .filter((s) => s.status === 'running')
+          allSessions.filter((s) => s.status === 'running').map((s) => s.workspaceId),
+        );
+        const waitingWs = new Set(
+          allSessions
+            .filter((s) => Boolean(pendingBySession[s.id]))
             .map((s) => s.workspaceId),
         );
         const workspaces = this.deps.workspaceRepo
@@ -215,6 +263,7 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
             kind: w.kind,
             directoryId: w.directoryId,
             running: runningWs.has(w.id),
+            waitingUserInput: waitingWs.has(w.id),
           }));
         const tasks = this.deps.taskService
           .listTasks({ archived: 'active' })
@@ -265,11 +314,23 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
             })),
         };
       }
-      case 'sessions':
-        return listProductSessions(readerDeps, {
+      case 'sessions': {
+        const listed = listProductSessions(readerDeps, {
           workspaceId: args.workspaceId,
           includeArchived: args.filter?.includeArchived === true,
         });
+        const pendingBySession = this.deps.orchestrator.listPendingUserInputs();
+        return {
+          sessions: listed.sessions.map((s) => {
+            const pending = pendingBySession[s.id];
+            return {
+              ...s,
+              waitingUserInput: Boolean(pending),
+              ...(pending ? { pendingQuestionSummary: summarizePendingQuestion(pending) } : {}),
+            };
+          }),
+        };
+      }
       case 'session_turns':
         if (!args.id) throw new Error('izzy_query(scope="session_turns") requires id (ses_*)');
         return listProductSessionTurns(readerDeps, {
@@ -277,9 +338,9 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
           beforeSeq: args.cursor,
           limit: typeof args.filter?.limit === 'number' ? args.filter.limit : 20,
         });
-      case 'session_detail':
+      case 'session_detail': {
         if (!args.id) throw new Error('izzy_query(scope="session_detail") requires id (ses_*)');
-        return readProductSessionTurns(readerDeps, {
+        const detail = readProductSessionTurns(readerDeps, {
           sessionId: args.id,
           tailTurns: typeof args.filter?.tailTurns === 'number' ? args.filter.tailTurns : 5,
           turnSeqs: Array.isArray(args.filter?.turnSeqs) ? args.filter.turnSeqs : undefined,
@@ -290,6 +351,34 @@ export class ButlerMcpHandler implements McpPrincipalHandler {
           charOffset:
             typeof args.filter?.charOffset === 'number' ? args.filter.charOffset : undefined,
         });
+        return enrichSessionDetailForButler(detail, {
+          artifactRepo: this.deps.artifactRepo,
+          orchestrator: this.deps.orchestrator,
+        });
+      }
+      case 'artifacts': {
+        if (!this.deps.artifactRepo) throw new Error('Artifact repository is unavailable');
+        return queryButlerArtifacts(
+          {
+            artifactRepo: this.deps.artifactRepo,
+            workspaceRepo: this.deps.workspaceRepo,
+            sessionRepo: this.deps.sessionRepo,
+          },
+          { workspaceId: args.workspaceId, id: args.id, filter: args.filter },
+        );
+      }
+      case 'artifact': {
+        if (!args.id) throw new Error('izzy_query(scope="artifact") requires id (art_*)');
+        if (!this.deps.artifactRepo) throw new Error('Artifact repository is unavailable');
+        return queryButlerArtifactDetail(
+          {
+            artifactRepo: this.deps.artifactRepo,
+            workspaceRepo: this.deps.workspaceRepo,
+            sessionRepo: this.deps.sessionRepo,
+          },
+          { id: args.id, filter: args.filter },
+        );
+      }
       case 'tasks': {
         const status =
           typeof args.filter?.status === 'string'

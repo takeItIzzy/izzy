@@ -97,6 +97,8 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
       workspaceRepo: container.workspaceRepo,
       sessionRepo: container.sessionRepo,
       turnRepo: container.turnRepo,
+      artifactRepo: container.artifactRepo,
+      workflowRunRepo: container.workflowRunRepo,
       workspaceService: container.workspaceService,
       worktreeService: container.worktreeService,
       orchestrator: container.orchestrator,
@@ -120,7 +122,7 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
       }),
     });
 
-    return { container, handler, events, collectedRefs, steps, butlerEntryRepo };
+    return { container, handler, events, collectedRefs, steps, butlerEntryRepo, dir };
   }
 
   it('supports progressive help schema disclosure and schema-hint errors on invalid payloads', async () => {
@@ -382,5 +384,236 @@ describe('Butler full orchestration MCP actions and progressive disclosure', () 
       cursor: '5',
     })) as { turns: unknown[] };
     expect(turnsStr.turns).toEqual(turnsNum.turns);
+  });
+
+  it('supports artifacts/artifact queries, pendingUserInput summaries, and butler_present validation', async () => {
+    const { container, handler, collectedRefs, dir } = await setup();
+    const ws = (await handler.executeTool('izzy_execute', {
+      action: 'create_workspace',
+      payload: { title: '产物巡检工作区', initialPrompt: '生成产物' },
+    })) as { id: string; primarySessionId: string };
+    await container.orchestrator.waitForIdle(ws.primarySessionId);
+    const turns = container.turnRepo.listBySessionCursor(ws.primarySessionId, undefined, 5).turns;
+    const turnId = turns[0]!.id;
+
+    // Seed markdown & html artifacts directly on disk and in artifactRepo
+    const mdText = `${'设计文档正文'.repeat(1800)}\nTAIL_MARKER`;
+    const mdPath = path.join(dir, 'design.md');
+    const htmlPath = path.join(dir, 'preview.html');
+    await fs.writeFile(mdPath, mdText, 'utf8');
+    await fs.writeFile(htmlPath, '<html><body>SECRET_HTML_SOURCE</body></html>', 'utf8');
+    const now = Date.now();
+    container.artifactRepo.upsert({
+      id: 'art_md_1',
+      workspaceId: ws.id,
+      sessionId: ws.primarySessionId,
+      turnId,
+      kind: 'markdown',
+      title: '架构文档',
+      sourcePath: mdPath,
+      snapshotPath: mdPath,
+      mimeType: 'text/markdown',
+      sizeBytes: Buffer.byteLength(mdText, 'utf8'),
+      rawUrl: '/api/artifacts/art_md_1/raw',
+      contentUrl: '/api/artifacts/art_md_1/content',
+      createdAt: now - 10,
+      updatedAt: now - 10,
+    });
+    container.artifactRepo.upsert({
+      id: 'art_html_1',
+      workspaceId: ws.id,
+      sessionId: ws.primarySessionId,
+      turnId,
+      kind: 'html',
+      title: '交互原型',
+      sourcePath: htmlPath,
+      snapshotPath: htmlPath,
+      mimeType: 'text/html',
+      sizeBytes: 42,
+      rawUrl: '/api/artifacts/art_html_1/raw',
+      contentUrl: '/api/artifacts/art_html_1/content',
+      createdAt: now,
+      updatedAt: now,
+    });
+    container.turnRepo.appendTurnItem(
+      turnId,
+      { id: 'ref_md_1', seq: 90, type: 'artifact_ref', artifactId: 'art_md_1' },
+      now,
+    );
+    container.turnRepo.appendTurnItem(
+      turnId,
+      { id: 'ref_html_1', seq: 91, type: 'artifact_ref', artifactId: 'art_html_1' },
+      now,
+    );
+
+    // Query artifacts list filtered by workspace, session, and kind
+    const listAll = (await handler.executeTool('izzy_query', {
+      scope: 'artifacts',
+      workspaceId: ws.id,
+    })) as { artifacts: Array<{ id: string; kind: string }>; totalCount: number };
+    expect(listAll.totalCount).toBe(2);
+    expect(listAll.artifacts.map((a) => a.id)).toEqual(['art_html_1', 'art_md_1']);
+
+    const listHtml = (await handler.executeTool('izzy_query', {
+      scope: 'artifacts',
+      id: ws.primarySessionId,
+      filter: { kind: 'html', limit: 200 },
+    })) as { artifacts: Array<{ id: string }>; totalCount: number };
+    expect(listHtml.totalCount).toBe(1);
+    expect(listHtml.artifacts[0]?.id).toBe('art_html_1');
+
+    // Bounded markdown pagination clamped to 16000 chars
+    const mdPage1 = (await handler.executeTool('izzy_query', {
+      scope: 'artifact',
+      id: 'art_md_1',
+      filter: { maxChars: 20_000 },
+    })) as {
+      artifact: { id: string; workspaceTitle?: string; sessionTitle?: string };
+      content: string;
+      truncated: boolean;
+      totalChars: number;
+      nextCharOffset?: number;
+    };
+    expect(mdPage1.artifact.workspaceTitle).toBe('产物巡检工作区');
+    expect(mdPage1.content.length).toBeLessThanOrEqual(mdText.length);
+    expect(mdPage1.truncated).toBe(false);
+
+    const mdSlice = (await handler.executeTool('izzy_query', {
+      scope: 'artifact',
+      id: 'art_md_1',
+      filter: { maxChars: 500, charOffset: 0 },
+    })) as { content: string; truncated: boolean; nextCharOffset?: number };
+    expect(mdSlice.truncated).toBe(true);
+    expect(mdSlice.content.length).toBe(500);
+    expect(mdSlice.nextCharOffset).toBe(500);
+
+    // HTML artifact never exposes source code
+    const htmlDetail = (await handler.executeTool('izzy_query', {
+      scope: 'artifact',
+      id: 'art_html_1',
+      filter: { includeContent: true },
+    })) as { artifact: { id: string }; content?: string };
+    expect(htmlDetail.artifact.id).toBe('art_html_1');
+    expect(htmlDetail.content).toBeUndefined();
+
+    // session_detail batch-hydrates turn artifacts and workspaceArtifactCount
+    const detail = (await handler.executeTool('izzy_query', {
+      scope: 'session_detail',
+      id: ws.primarySessionId,
+    })) as {
+      workspaceArtifactCount: number;
+      turns: Array<{ artifacts: Array<{ id: string; title: string; kind: string }> }>;
+    };
+    expect(detail.workspaceArtifactCount).toBe(2);
+    expect(detail.turns[0]?.artifacts.map((a) => `${a.id}:${a.kind}`)).toEqual([
+      'art_md_1:markdown',
+      'art_html_1:html',
+    ]);
+
+    // Mock pendingUserInput via spy on orchestrator.listPendingUserInputs
+    const origListPending = container.orchestrator.listPendingUserInputs.bind(container.orchestrator);
+    container.orchestrator.listPendingUserInputs = () => ({
+      [ws.primarySessionId]: {
+        requestId: 'req_p1',
+        sessionId: ws.primarySessionId,
+        turnId,
+        provider: 'antigravity',
+        origin: 'antigravity_elicitation',
+        title: '确认发布',
+        questions: [
+          {
+            id: 'q1',
+            question: '是否立即发布？',
+            kind: 'single_select',
+            required: true,
+            allowCustomInput: false,
+            options: [{ id: 'opt_yes', label: '发布' }],
+          },
+        ],
+        createdAt: now,
+      },
+    });
+    try {
+      const ov = (await handler.executeTool('izzy_query', { scope: 'overview' })) as {
+        workspaces: Array<{ id: string; waitingUserInput: boolean }>;
+      };
+      expect(ov.workspaces.find((w) => w.id === ws.id)?.waitingUserInput).toBe(true);
+
+      const sesList = (await handler.executeTool('izzy_query', {
+        scope: 'sessions',
+        workspaceId: ws.id,
+      })) as {
+        sessions: Array<{ id: string; waitingUserInput: boolean; pendingQuestionSummary?: string }>;
+      };
+      expect(sesList.sessions[0]?.waitingUserInput).toBe(true);
+      expect(sesList.sessions[0]?.pendingQuestionSummary).toBe('是否立即发布？');
+
+      const sesDetail = (await handler.executeTool('izzy_query', {
+        scope: 'session_detail',
+        id: ws.primarySessionId,
+      })) as { pendingUserInput?: { requestId: string; questions: Array<{ id: string }> } };
+      expect(sesDetail.pendingUserInput?.requestId).toBe('req_p1');
+      expect(sesDetail.pendingUserInput?.questions[0]?.id).toBe('q1');
+    } finally {
+      container.orchestrator.listPendingUserInputs = origListPending;
+    }
+
+    // butler_present validates authoritative entities, populates artifactKind, deduplicates, skips missing
+    collectedRefs.length = 0;
+    const presentRes = (await handler.executeTool('butler_present', {
+      refs: [
+        { kind: 'artifact', id: 'art_html_1' },
+        { kind: 'artifact', id: 'art_html_1' },
+        { kind: 'session', id: ws.primarySessionId },
+        { kind: 'artifact', id: 'art_missing' },
+      ],
+    })) as {
+      presented: ButlerEntityRef[];
+      skipped: Array<{ kind: string; id: string; reason: string }>;
+    };
+    expect(presentRes.presented).toHaveLength(2);
+    expect(presentRes.presented[0]).toMatchObject({
+      kind: 'artifact',
+      id: 'art_html_1',
+      title: '交互原型',
+      artifactKind: 'html',
+      workspaceId: ws.id,
+    });
+    expect(presentRes.skipped).toEqual([
+      { kind: 'artifact', id: 'art_missing', reason: 'not_found' },
+    ]);
+    expect(collectedRefs.map((r) => `${r.kind}:${r.id}`)).toEqual([
+      'artifact:art_html_1',
+      `session:${ws.primarySessionId}`,
+    ]);
+
+    // butler_present requires an active Butler turn sink
+    const detachedHandler = new ButlerMcpHandler({
+      directoryRepo: container.directoryRepo,
+      workspaceRepo: container.workspaceRepo,
+      sessionRepo: container.sessionRepo,
+      turnRepo: container.turnRepo,
+      artifactRepo: container.artifactRepo,
+      workflowRunRepo: container.workflowRunRepo,
+      workspaceService: container.workspaceService,
+      worktreeService: container.worktreeService,
+      orchestrator: container.orchestrator,
+      taskService: container.taskService,
+      workflowTemplateService: container.workflowTemplateService,
+      workflowRunService: container.workflowRunService,
+      modelCatalogService: container.modelCatalogService,
+      mcpGuard: container.mcpBridge.callGuard,
+      memoryService: container.butlerMemoryService,
+      butlerEntryRepo: new ButlerEntryRepo(
+        container.db,
+        new ButlerConfirmationRepo(container.db),
+      ),
+      getActiveSink: () => null,
+    });
+    await expect(
+      detachedHandler.executeTool('butler_present', {
+        refs: [{ kind: 'artifact', id: 'art_html_1' }],
+      }),
+    ).rejects.toThrow(/active Butler turn/);
   });
 });

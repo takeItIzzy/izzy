@@ -8,6 +8,8 @@ const QUERY_SCOPE_LABELS: Record<string, string> = {
   sessions: '查看会话列表',
   session_turns: '浏览会话轮次',
   session_detail: '查看会话详情',
+  artifacts: '查看产物列表',
+  artifact: '查看产物详情',
   tasks: '查看任务列表',
   task: '查看任务详情',
   workflows: '查看工作流列表',
@@ -28,6 +30,9 @@ export function formatButlerToolStep(toolName: string, rawArgs: unknown): string
   if (toolName === 'izzy_execute') {
     const action = typeof args.action === 'string' ? args.action : '';
     return formatButlerActionStep(action, args.payload);
+  }
+  if (toolName === 'butler_present') {
+    return '推送相关卡片';
   }
   if (toolName === 'butler_confirm') {
     const op = typeof args.op === 'string' ? args.op : 'propose';

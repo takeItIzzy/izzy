@@ -59,6 +59,34 @@ export class ArtifactRepo {
     return rows.map((row) => mapArtifact(row, this.previewSigner));
   }
 
+  listBySession(sessionId: string): StoredArtifact[] {
+    const rows = this.db.sqlite
+      .prepare(`${ARTIFACT_JOINED_SELECT} WHERE a.session_id = ? ORDER BY a.updated_at DESC`)
+      .all(sessionId) as unknown as ArtifactRow[];
+    return rows.map((row) => mapArtifact(row, this.previewSigner));
+  }
+
+  findByIds(ids: readonly string[]): Map<string, StoredArtifact> {
+    const result = new Map<string, StoredArtifact>();
+    if (ids.length === 0) return result;
+    const unique = [...new Set(ids)];
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = this.db.sqlite
+      .prepare(`${ARTIFACT_JOINED_SELECT} WHERE a.id IN (${placeholders})`)
+      .all(...unique) as unknown as ArtifactRow[];
+    for (const row of rows) {
+      result.set(row.id, mapArtifact(row, this.previewSigner));
+    }
+    return result;
+  }
+
+  countByWorkspace(workspaceId: string): number {
+    const row = this.db.sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM artifacts WHERE workspace_id = ?')
+      .get(workspaceId) as { cnt: number };
+    return row.cnt;
+  }
+
   findById(id: string): StoredArtifact | null {
     const row = this.db.sqlite
       .prepare(`${ARTIFACT_JOINED_SELECT} WHERE a.id = ?`)
