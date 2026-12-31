@@ -265,7 +265,10 @@ describe('ButlerMessageFeed markdown, cards, and artifact/workflow upgrades', ()
 
   it('renders live HTML/Markdown/image artifact cards, live/draft InlineWorkflowCard, deleted fallbacks, and template card on desktop and mobile', () => {
     const wsRun = makeTestWorkspace('ws_run', '巡检工作区', 3);
-    const artHtml = makeTestArtifact('art_html', 'html', 'report.html');
+    const artHtml = {
+      ...makeTestArtifact('art_html', 'html', 'report.html'),
+      previewUrl: '/preview/artifacts/tok/art_html/av_art_html/report.html',
+    };
     const artMd = makeTestArtifact('art_md', 'markdown', 'notes.md');
     const artImg = makeTestArtifact('art_img', 'image', 'shot.png');
     const runLive = makeTestWorkflowRun('wfr_live', 'running', '发布流程');
@@ -349,6 +352,8 @@ describe('ButlerMessageFeed markdown, cards, and artifact/workflow upgrades', ()
 
     const desktopHtml = renderFeed('desktop');
     expect(desktopHtml).toContain('data-butler-artifact-card="art_html"');
+    expect(desktopHtml).toContain('<iframe');
+    expect(desktopHtml).not.toContain('data-inline-html-card="compact"');
     expect(desktopHtml).toContain('aria-label="在右侧预览"');
     expect(desktopHtml).toContain('aria-label="内置浏览器打开"');
     expect(desktopHtml).toContain('data-butler-artifact-card="art_md"');
@@ -370,6 +375,9 @@ describe('ButlerMessageFeed markdown, cards, and artifact/workflow upgrades', ()
 
     const mobileHtml = renderFeed('mobile');
     expect(mobileHtml).toContain('data-butler-artifact-card="art_html"');
+    expect(mobileHtml).toContain('data-inline-html-card="compact"');
+    expect(mobileHtml).not.toContain('<iframe');
+    expect(mobileHtml).not.toContain('aria-label="内置浏览器打开"');
     expect(mobileHtml).toContain('data-butler-workflow-card="wfr_live"');
     expect(mobileHtml).toContain('flex flex-col pt-0.5');
     expect(mobileHtml).toContain('data-butler-artifact-fallback="art_gone"');

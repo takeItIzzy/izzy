@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ArtifactMeta, ArtifactVersionMeta } from '@izzy/shared';
-import { ExternalLink, PanelRight } from 'lucide-react';
+import { ChevronRight, ExternalLink, PanelRight } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
 import { canRevealInFinder } from '@/api/desktopBridge';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
@@ -19,6 +19,7 @@ import {
   resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
 import { useNearViewport } from '@/lib/useNearViewport';
+import { useViewportMode } from '@/lib/viewportMode';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { resolveArtifactDisplayPath, revealArtifactInFinder } from './localFileActions';
 
@@ -39,12 +40,16 @@ function markdownExcerpt(content: string): string {
 export function InlineArtifactCard({
   artifact,
   pinnedVersion,
+  mobile,
   onOpenArtifact,
 }: {
   artifact: ArtifactMeta;
   pinnedVersion?: ArtifactVersionMeta;
+  mobile?: boolean;
   onOpenArtifact?: (artifactId: string) => void;
 }) {
+  const viewportMode = useViewportMode();
+  const isMobile = mobile ?? viewportMode === 'mobile';
   const openArtifactInDrawer = useWorkbenchStore((s) => s.openArtifactInDrawer);
   const handleOpen = onOpenArtifact ?? openArtifactInDrawer;
   const openUrlInBrowser = useWorkbenchStore((s) => s.openUrlInBrowser);
@@ -70,7 +75,10 @@ export function InlineArtifactCard({
 
   useEffect(() => {
     if (!isNearViewport) return;
-    if (artifact.kind === 'markdown' || (artifact.kind === 'html' && !resolvedPreviewUrl)) {
+    if (
+      artifact.kind === 'markdown' ||
+      (artifact.kind === 'html' && !resolvedPreviewUrl && !isMobile)
+    ) {
       void ensureArtifactContent(artifact.id, pinnedVersion?.id);
     }
   }, [
@@ -78,6 +86,7 @@ export function InlineArtifactCard({
     artifact.kind,
     artifact.latestVersionId,
     artifact.updatedAt,
+    isMobile,
     isNearViewport,
     pinnedVersion?.id,
     ensureArtifactContent,
@@ -183,6 +192,38 @@ export function InlineArtifactCard({
         onPreview={artifact.kind === 'image' ? setLightboxArtifact : undefined}
         onOpenInDrawer={() => handleOpen(artifact.id)}
       />
+    );
+  }
+
+  if (isMobile) {
+    return (
+      <div ref={cardRef} className="my-2">
+        <LocalFileContextMenu onRevealInFinder={handleReveal}>
+          <Button
+            type="button"
+            variant="outline"
+            data-inline-html-card="compact"
+            onClick={() => handleOpen(artifact.id)}
+            className="h-auto min-h-12 w-full justify-between gap-3 rounded-2xl border-border bg-card px-3.5 py-3 text-left font-normal whitespace-normal shadow-card hover:border-border-strong hover:bg-secondary active:translate-y-0"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <ArtifactTypeIcon kind={artifact.kind} />
+              <LocalPathTooltip
+                displayPath={pathInfo.displayPath}
+                statusHint={pathInfo.archivedHint}
+              >
+                <span className="min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap text-[12.5px] leading-5 font-medium text-foreground [text-box:trim-both_cap_alphabetic]">
+                  {artifact.title}
+                </span>
+              </LocalPathTooltip>
+              <span className="shrink-0 font-mono text-[11px] leading-none text-muted-foreground tabular-nums [text-box:trim-both_cap_alphabetic]">
+                {sizeLabel}
+              </span>
+            </div>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </Button>
+        </LocalFileContextMenu>
+      </div>
     );
   }
 

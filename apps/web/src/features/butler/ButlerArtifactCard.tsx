@@ -44,7 +44,7 @@ export function ButlerArtifactCard({ entity, mobile, onOpenArtifact }: ButlerArt
       data-butler-artifact-card={entity.id}
       className={cn('w-full [&>*]:my-0', mobile ? 'max-w-full' : 'max-w-[min(92%,540px)]')}
     >
-      <InlineArtifactCard artifact={artifact} onOpenArtifact={onOpenArtifact} />
+      <InlineArtifactCard artifact={artifact} mobile={mobile} onOpenArtifact={onOpenArtifact} />
     </div>
   );
 }

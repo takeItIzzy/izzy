@@ -154,4 +154,56 @@ describe('MobileArtifactSlide image delivery UI', () => {
     expect(preparingHtml).not.toContain('正在优化流畅版…');
     expect(preparingHtml).not.toContain('播原画');
   });
+
+  it('renders SandboxedHtmlFrame iframe only when active and a static placeholder when inactive', () => {
+    const htmlArtifact: ArtifactMeta = {
+      ...SAMPLE_IMAGE_ARTIFACT,
+      id: 'art_html_1',
+      kind: 'html',
+      title: 'journey.html',
+      mimeType: 'text/html; charset=utf-8',
+      sizeBytes: 1_744_371,
+      rawUrl: '/api/artifacts/art_html_1/versions/ver_1/raw',
+      previewUrl: '/preview/artifacts/tok123/art_html_1/ver_1/journey.html',
+    };
+
+    const inactiveHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={htmlArtifact}
+        rawUrl={htmlArtifact.rawUrl}
+        previewUrl={htmlArtifact.previewUrl}
+        isActive={false}
+        theme="light"
+        content={undefined}
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onJumpSession={vi.fn()}
+        onPreviewImage={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+      />,
+    );
+    expect(inactiveHtml).toContain('data-html-slide-placeholder="art_html_1"');
+    expect(inactiveHtml).toContain('journey.html');
+    expect(inactiveHtml).toContain('1.7 MB');
+    expect(inactiveHtml).not.toContain('<iframe');
+
+    const activeHtml = renderToStaticMarkup(
+      <MobileArtifactSlide
+        workspaceId="ws_1"
+        artifact={htmlArtifact}
+        rawUrl={htmlArtifact.rawUrl}
+        previewUrl={htmlArtifact.previewUrl}
+        isActive
+        theme="light"
+        content={undefined}
+        mediaAdapter={EMPTY_MEDIA_ADAPTER}
+        onJumpSession={vi.fn()}
+        onPreviewImage={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+      />,
+    );
+    expect(activeHtml).toContain('<iframe');
+    expect(activeHtml).toContain('src="/preview/artifacts/tok123/art_html_1/ver_1/journey.html"');
+    expect(activeHtml).not.toContain('data-html-slide-placeholder=');
+  });
 });

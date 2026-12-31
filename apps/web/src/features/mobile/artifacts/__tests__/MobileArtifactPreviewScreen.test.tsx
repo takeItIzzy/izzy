@@ -154,4 +154,47 @@ describe('MobileArtifactPreviewScreen', () => {
     expect(html).not.toContain('overflow-x-auto overflow-y-auto overscroll-y-contain p-4');
     expect(html).toContain('overflow-x-auto overscroll-x-contain');
   });
+
+  it('mounts only the active HTML slide iframe and keeps adjacent HTML slides as placeholders', () => {
+    const html1 = makeArtifact({
+      id: 'art_html_1',
+      kind: 'html',
+      mimeType: 'text/html; charset=utf-8',
+      title: 'journey.html',
+      sizeBytes: 1_744_371,
+      previewUrl: '/preview/artifacts/tok1/art_html_1/ver_1/journey.html',
+      updatedAt: 2000,
+    });
+    const html2 = makeArtifact({
+      id: 'art_html_2',
+      kind: 'html',
+      mimeType: 'text/html; charset=utf-8',
+      title: 'demo.html',
+      sizeBytes: 157_389,
+      previewUrl: '/preview/artifacts/tok2/art_html_2/ver_1/demo.html',
+      updatedAt: 1000,
+    });
+
+    useWorkbenchStore.setState({
+      artifactIdsByWorkspace: { ws_1: ['art_html_1', 'art_html_2'] },
+      artifactsById: { art_html_1: html1, art_html_2: html2 },
+      artifactContentById: {},
+      sessionsById: {},
+    });
+
+    const html = renderToStaticMarkup(
+      <MobileArtifactPreviewScreen
+        workspaceId="ws_1"
+        artifactId="art_html_1"
+        onBack={vi.fn()}
+        onSelectArtifact={vi.fn()}
+        onJumpSession={vi.fn()}
+      />,
+    );
+
+    expect(html.match(/<iframe/g)).toHaveLength(1);
+    expect(html).toContain('src="/preview/artifacts/tok1/art_html_1/ver_1/journey.html"');
+    expect(html).toContain('data-html-slide-placeholder="art_html_2"');
+    expect(html).not.toContain('src="/preview/artifacts/tok2/art_html_2/ver_1/demo.html"');
+  });
 });

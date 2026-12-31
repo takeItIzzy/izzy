@@ -85,6 +85,7 @@ const MobileChatTurnList = memo(function MobileChatTurnList({
             turn={turn}
             enableAnnotations
             compact
+            mobile
             onOpenArtifact={handleOpenArtifact}
             onOpenOriginSession={onOpenOriginSession}
             onOpenSession={onOpenSession}

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Session, Turn, Workspace } from '@izzy/shared';
+import type { ArtifactMeta, Session, Turn, Workspace } from '@izzy/shared';
 
 vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
@@ -340,5 +340,60 @@ describe('MobileChatStream and MobileChatScreen scroll integration', () => {
     );
     expect(html).toContain('aria-label="浏览器"');
     expect(html).toContain('网页标注 · 1 条');
+  });
+
+  it('renders HTML artifact references as compact click-to-open cards without iframes', () => {
+    const ws = makeWorkspace();
+    const session = makeSession(1);
+    const htmlArtifact: ArtifactMeta = {
+      id: 'art_html_stream',
+      workspaceId: ws.id,
+      sessionId: session.id,
+      turnId: 'trn_html_1',
+      kind: 'html',
+      title: 'journey.html',
+      mimeType: 'text/html; charset=utf-8',
+      sizeBytes: 1_744_371,
+      latestVersionId: 'ver_1',
+      rawUrl: '/api/artifacts/art_html_stream/versions/ver_1/raw',
+      previewUrl: '/preview/artifacts/tok/art_html_stream/ver_1/journey.html',
+      createdAt: 100,
+      updatedAt: 200,
+    };
+    const turn: Turn = {
+      ...makeTurn(),
+      id: 'trn_html_1',
+      items: [
+        {
+          id: 'itm_art_1',
+          seq: 1,
+          type: 'artifact_ref',
+          artifactId: htmlArtifact.id,
+        },
+      ],
+    };
+    useWorkbenchStore.setState({
+      workspacesById: { [ws.id]: ws },
+      sessionsById: { [session.id]: session },
+      primarySessionIdsByWorkspace: { [ws.id]: [session.id] },
+      activeSessionIdByWorkspace: { [ws.id]: session.id },
+      turnsBySession: { [session.id]: [turn] },
+      artifactsById: { [htmlArtifact.id]: htmlArtifact },
+      artifactIdsByWorkspace: { [ws.id]: [htmlArtifact.id] },
+    });
+
+    const html = renderToStaticMarkup(
+      <MobileChatStream
+        workspaceId={ws.id}
+        sessionId={session.id}
+        turns={[turn]}
+        onOpenArtifactPreview={() => {}}
+        onOpenSideChat={() => {}}
+      />,
+    );
+    expect(html).toContain('data-inline-html-card="compact"');
+    expect(html).toContain('journey.html');
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('aria-label="内置浏览器打开"');
   });
 });

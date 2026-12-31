@@ -17,15 +17,73 @@ function extractSearchFromUrl(url: string): string {
   }
 }
 
+export interface MobileDeepLinkRouter {
+  readonly setTab: (tab: MobilePrimaryTab) => void;
+  readonly push: (entry: MobileStackEntry) => void;
+  readonly replaceTop: (entry: MobileStackEntry) => void;
+  readonly navigateToRunPath: (workspaceId: string, runPath: readonly string[]) => void;
+  readonly resetToWorkspace: (workspaceId: string) => void;
+  readonly route: { readonly stack: readonly MobileStackEntry[] };
+}
+
+export function applyMobileDeepLinkTarget(
+  target: MobileDeepLinkTarget,
+  router: MobileDeepLinkRouter,
+): void {
+  if (target.view === 'butler') {
+    if (router.route.stack.at(-1)?.kind !== 'butler') {
+      router.push({ kind: 'butler' });
+    }
+    return;
+  }
+  if (target.taskId) {
+    router.setTab('tasks');
+    return;
+  }
+  if (!target.workspaceId) return;
+  const state = useWorkbenchStore.getState();
+  if (!state.workspacesById[target.workspaceId]) return;
+  if (target.workflowRunId && state.workflowRunsById[target.workflowRunId]) {
+    const runPath = selectRunAncestryPath(state.workflowRunsById, target.workflowRunId);
+    router.navigateToRunPath(target.workspaceId, runPath);
+    return;
+  }
+  if (target.artifactId) {
+    const artifact = state.artifactsById[target.artifactId];
+    if (artifact && artifact.workspaceId === target.workspaceId) {
+      const top = router.route.stack.at(-1);
+      if (
+        top?.kind === 'artifact_preview' &&
+        top.workspaceId === target.workspaceId &&
+        top.artifactId === target.artifactId
+      ) {
+        return;
+      }
+      const nextEntry: MobileStackEntry = {
+        kind: 'artifact_preview',
+        workspaceId: target.workspaceId,
+        artifactId: target.artifactId,
+      };
+      if (top?.kind === 'artifact_preview') {
+        router.replaceTop(nextEntry);
+      } else {
+        router.push(nextEntry);
+      }
+      return;
+    }
+  }
+  const workspaceId = target.workspaceId;
+  void state.selectWorkspace(workspaceId).then(() => {
+    if (target.sessionId && useWorkbenchStore.getState().sessionsById[target.sessionId]) {
+      void useWorkbenchStore.getState().selectSessionTab(workspaceId, target.sessionId);
+    }
+  });
+  router.resetToWorkspace(workspaceId);
+}
+
 export function useMobileDeepLink(opts: {
   readonly daemonStatus: string;
-  readonly router: {
-    readonly setTab: (tab: MobilePrimaryTab) => void;
-    readonly push: (entry: MobileStackEntry) => void;
-    readonly navigateToRunPath: (workspaceId: string, runPath: readonly string[]) => void;
-    readonly resetToWorkspace: (workspaceId: string) => void;
-    readonly route: { readonly stack: readonly MobileStackEntry[] };
-  };
+  readonly router: MobileDeepLinkRouter;
   readonly onOpenTask: (taskId: string) => void;
 }): void {
   const { daemonStatus, router, onOpenTask } = opts;
@@ -33,32 +91,10 @@ export function useMobileDeepLink(opts: {
 
   const applyTarget = useCallback(
     (target: MobileDeepLinkTarget) => {
-      if (target.view === 'butler') {
-        if (router.route.stack.at(-1)?.kind !== 'butler') {
-          router.push({ kind: 'butler' });
-        }
-        return;
-      }
-      if (target.taskId) {
-        router.setTab('tasks');
+      applyMobileDeepLinkTarget(target, router);
+      if (target.view !== 'butler' && target.taskId) {
         onOpenTask(target.taskId);
-        return;
       }
-      if (!target.workspaceId) return;
-      const state = useWorkbenchStore.getState();
-      if (!state.workspacesById[target.workspaceId]) return;
-      if (target.workflowRunId && state.workflowRunsById[target.workflowRunId]) {
-        const runPath = selectRunAncestryPath(state.workflowRunsById, target.workflowRunId);
-        router.navigateToRunPath(target.workspaceId, runPath);
-        return;
-      }
-      const workspaceId = target.workspaceId;
-      void state.selectWorkspace(workspaceId).then(() => {
-        if (target.sessionId && useWorkbenchStore.getState().sessionsById[target.sessionId]) {
-          void useWorkbenchStore.getState().selectSessionTab(workspaceId, target.sessionId);
-        }
-      });
-      router.resetToWorkspace(workspaceId);
     },
     [onOpenTask, router],
   );

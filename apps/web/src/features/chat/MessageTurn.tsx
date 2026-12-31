@@ -44,6 +44,7 @@ export const MessageTurn = memo(function MessageTurn({
   turn,
   enableAnnotations = false,
   compact = false,
+  mobile = false,
   diffStat = null,
   onJumpToAnchor,
   onOpenOriginSession,
@@ -56,6 +57,7 @@ export const MessageTurn = memo(function MessageTurn({
   turn: Turn;
   enableAnnotations?: boolean;
   compact?: boolean;
+  mobile?: boolean;
   diffStat?: { readonly additions: number; readonly deletions: number } | null;
   onJumpToAnchor?: (target: JumpToAnchorTarget) => void;
   onOpenOriginSession?: (sessionId: string) => void;
@@ -340,6 +342,7 @@ export const MessageTurn = memo(function MessageTurn({
                     key={seg.key}
                     artifactId={item.artifactId}
                     pinnedVersion={turnArtifactVersions?.[item.artifactId]}
+                    mobile={mobile}
                     onOpenArtifact={onOpenArtifact}
                   />
                 );

@@ -125,11 +125,13 @@ export function MobileArtifactPreviewScreen({
     onSelectArtifactRef.current = onSelectArtifact;
   }, [artifactId, onSelectArtifact, slides]);
 
-  // Prefetch content for current display artifact and immediate neighbors
+  // Prefetch content for active legacy HTML and markdown slides/neighbors
   useEffect(() => {
-    const candidates = [prevItem, displayArtifact, nextItem];
-    for (const item of candidates) {
-      if (item && (item.kind === 'markdown' || (item.kind === 'html' && !item.previewUrl))) {
+    if (displayArtifact && displayArtifact.kind === 'html' && !displayArtifact.previewUrl) {
+      void ensureArtifactContent(displayArtifact.id);
+    }
+    for (const item of [prevItem, displayArtifact, nextItem]) {
+      if (item && item.kind === 'markdown') {
         void ensureArtifactContent(item.id);
       }
     }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ArtifactMediaMetaResponse, ArtifactMeta, TextQuoteAnchor } from '@izzy/shared';
 import { ImageOff } from 'lucide-react';
+import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { MarkdownProse, type MarkdownMediaAdapter } from '@/components/patterns/MarkdownProse';
 import type { LightboxItem } from '@/components/patterns/MediaLightbox';
@@ -13,6 +14,7 @@ import {
 } from '@/components/patterns/useOnDemandOriginalImage';
 import { MediaVideoPlayer, type VideoPlayerUiStateOverride } from '@/components/patterns/video';
 import { highlightRegistry } from '@/features/chat/annotations/highlightRegistry';
+import { formatFileSize } from '@/lib/attachments';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import type { AnchorRectSnapshot } from '@/store/storeTypes';
 import { MobileSelectionOverlay } from '../selection/MobileSelectionOverlay';
@@ -97,6 +99,22 @@ export function MobileArtifactSlide({
   const resolvedArtifact = { ...artifact, rawUrl };
 
   if (artifact.kind === 'html') {
+    if (!isActive) {
+      return (
+        <div
+          data-html-slide-placeholder={artifact.id}
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-border bg-card p-6 text-center shadow-card"
+        >
+          <ArtifactTypeIcon kind="html" className="size-6" />
+          <span className="max-w-full truncate text-[13px] font-medium text-foreground">
+            {artifact.title}
+          </span>
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            {formatFileSize(artifact.sizeBytes)}
+          </span>
+        </div>
+      );
+    }
     return (
       <SandboxedHtmlFrame
         artifact={resolvedArtifact}

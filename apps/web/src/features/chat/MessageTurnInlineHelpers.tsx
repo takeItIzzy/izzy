@@ -7,10 +7,12 @@ import { formatRunningWorkDuration } from './messageTurnUtils';
 export function TurnArtifactRefCard({
   artifactId,
   pinnedVersion,
+  mobile,
   onOpenArtifact,
 }: {
   readonly artifactId: string;
   readonly pinnedVersion?: ArtifactVersionMeta;
+  readonly mobile?: boolean;
   readonly onOpenArtifact?: (artifactId: string) => void;
 }) {
   const art = useWorkbenchStore((s) => s.artifactsById[artifactId]);
@@ -19,6 +21,7 @@ export function TurnArtifactRefCard({
     <InlineArtifactCard
       artifact={art}
       pinnedVersion={pinnedVersion}
+      mobile={mobile}
       onOpenArtifact={onOpenArtifact}
     />
   );

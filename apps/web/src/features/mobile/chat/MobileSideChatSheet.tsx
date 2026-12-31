@@ -175,7 +175,7 @@ export function MobileSideChatSheet({
           {turns.length === 0 ? (
             <div className="m-auto text-[12.5px] text-muted-foreground">基于当前上下文追问</div>
           ) : (
-            turns.map((turn) => <MessageTurn key={turn.id} turn={turn} compact />)
+            turns.map((turn) => <MessageTurn key={turn.id} turn={turn} compact mobile />)
           )}
         </div>
 
