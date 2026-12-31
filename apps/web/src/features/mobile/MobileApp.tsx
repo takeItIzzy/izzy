@@ -15,6 +15,7 @@ import { useReadSync } from '@/store/useReadSync';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileArtifactPreviewScreen } from './artifacts/MobileArtifactPreviewScreen';
 import { MobileArtifactsListScreen } from './artifacts/MobileArtifactsListScreen';
+import { MobileLocalFilePreviewScreen } from './artifacts/MobileLocalFilePreviewScreen';
 import { MobileBrowserScreen } from './browser/MobileBrowserScreen';
 import { MobileButlerScreen } from './butler/MobileButlerScreen';
 import { MobileChatScreen } from './chat/MobileChatScreen';
@@ -199,6 +200,7 @@ export function MobileApp() {
     handleCreateWorkspace,
     handleOpenArtifacts,
     handleOpenArtifactPreview,
+    handleOpenLocalFilePreview,
     handleJumpSessionFromArtifact,
     handleOpenWorkflowRun,
     handleOpenButler,
@@ -256,6 +258,18 @@ export function MobileApp() {
           <MobileBrowserScreen
             workspaceId={entry.workspaceId}
             initialUrl={entry.url}
+            onBack={router.pop}
+          />
+        ),
+      };
+    }
+    if (entry.kind === 'local_preview') {
+      return {
+        key,
+        content: (
+          <MobileLocalFilePreviewScreen
+            workspaceId={entry.workspaceId}
+            preview={entry.preview}
             onBack={router.pop}
           />
         ),
@@ -387,6 +401,7 @@ export function MobileApp() {
     <MobileNavigationProvider
       getTopWorkspaceId={getTopWorkspaceId}
       onOpenArtifactPreview={handleOpenArtifactPreview}
+      onOpenLocalFilePreview={handleOpenLocalFilePreview}
       onOpenWorkspace={handleOpenWorkspace}
       onOpenWorkflowRun={handleOpenWorkflowRun}
       onOpenButler={handleOpenButler}

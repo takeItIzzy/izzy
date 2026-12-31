@@ -1,9 +1,16 @@
+import type { LocalFilePreviewDescriptor } from '@izzy/shared';
+
 export type MobilePrimaryTab = 'workspaces' | 'tasks' | 'workflows';
 
 export type MobileStackEntry =
   | { readonly kind: 'workspace'; readonly workspaceId: string | null }
   | { readonly kind: 'artifacts'; readonly workspaceId: string }
   | { readonly kind: 'artifact_preview'; readonly workspaceId: string; readonly artifactId: string }
+  | {
+      readonly kind: 'local_preview';
+      readonly workspaceId: string;
+      readonly preview: LocalFilePreviewDescriptor;
+    }
   | { readonly kind: 'browser'; readonly workspaceId: string; readonly url?: string }
   | { readonly kind: 'workflow_run'; readonly workspaceId: string; readonly runId: string }
   | { readonly kind: 'butler' };
@@ -32,6 +39,8 @@ export function getMobileStackKey(entry: MobileStackEntry): string {
       return `artifacts:${entry.workspaceId}`;
     case 'artifact_preview':
       return `artifact:${entry.workspaceId}:${entry.artifactId}`;
+    case 'local_preview':
+      return `local_preview:${entry.workspaceId}:${entry.preview.rawUrl}`;
     case 'browser':
       return `browser:${entry.workspaceId}`;
     case 'workflow_run':
@@ -44,6 +53,7 @@ export function getMobileStackKey(entry: MobileStackEntry): string {
 export function getMobileStackLayerKey(entry: MobileStackEntry, index: number): string {
   if (entry.kind === 'workspace') return `workspace-slot-${index}`;
   if (entry.kind === 'artifact_preview') return `artifact-preview-slot-${index}`;
+  if (entry.kind === 'local_preview') return `local-preview-slot-${index}`;
   return getMobileStackKey(entry);
 }
 
@@ -62,6 +72,8 @@ export function buildMobileRouteQuery(route: MobileRouteState): string {
     } else if (top.kind === 'artifact_preview') {
       params.set('ws', top.workspaceId);
       params.set('art', top.artifactId);
+    } else if (top.kind === 'local_preview') {
+      params.set('ws', top.workspaceId);
     } else if (top.kind === 'browser') {
       params.set('ws', top.workspaceId);
       params.set('view', 'browser');

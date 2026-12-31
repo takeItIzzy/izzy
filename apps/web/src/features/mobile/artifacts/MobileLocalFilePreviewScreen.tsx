@@ -1,20 +1,35 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   ArtifactMediaMetaResponse,
   ArtifactMeta,
   LocalFilePreviewDescriptor,
+  LocalPreviewContentResponse,
 } from '@izzy/shared';
 import { ChevronLeft, ExternalLink } from 'lucide-react';
+import { daemonClient } from '@/api/daemonClient';
+import { openExternalUrl } from '@/api/desktopBridge';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import type { MarkdownMediaAdapter } from '@/components/patterns/MarkdownProse';
 import type { LightboxItem } from '@/components/patterns/MediaLightbox';
 import { ResourceState } from '@/components/patterns/ResourceState';
 import { resolveHtmlBrowserOpenUrl } from '@/components/patterns/SandboxedHtmlFrame';
 import { Button } from '@/components/ui/button';
+import { useWorkspaceMediaAdapter } from '@/features/artifacts/useWorkspaceMediaAdapter';
 import { formatFileSize } from '@/lib/attachments';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+  resolveVideoDelivery,
+} from '@/lib/mediaDelivery';
+import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileArtifactSlide } from './MobileArtifactSlide';
 
 export type MobileLocalFilePreviewStatus = 'ready' | 'loading' | 'error';
+
+export type LocalFilePreviewFetchState =
+  | { readonly url: string; readonly status: 'ready'; readonly content: string }
+  | { readonly url: string; readonly status: 'error'; readonly message: string };
 
 export interface MobileLocalFilePreviewScreenProps {
   readonly workspaceId: string;
@@ -44,6 +59,20 @@ const NOOP_MEDIA_ADAPTER: MarkdownMediaAdapter = {
   onPreviewImage: () => {},
 };
 const NOOP_PREVIEW_IMAGE = () => {};
+
+export async function loadLocalFilePreviewContent(
+  contentUrl: string,
+  isCancelled: () => boolean,
+): Promise<LocalFilePreviewFetchState | null> {
+  try {
+    const res = await daemonClient.requestJson<LocalPreviewContentResponse>(contentUrl);
+    if (isCancelled()) return null;
+    return { url: contentUrl, status: 'ready', content: res.content };
+  } catch {
+    if (isCancelled()) return null;
+    return { url: contentUrl, status: 'error', message: '预览已失效，请重新打开' };
+  }
+}
 
 /** Pure presentational shell for mobile read-only local file previews. */
 export function MobileLocalFilePreviewView({
@@ -184,5 +213,102 @@ export function MobileLocalFilePreviewView({
 
 /** Mobile read-only screen for ephemeral local file previews. */
 export function MobileLocalFilePreviewScreen(props: MobileLocalFilePreviewScreenProps) {
-  return <MobileLocalFilePreviewView {...props} />;
+  const { workspaceId, preview } = props;
+  const storeTheme = useWorkbenchStore((s) => s.theme);
+  const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
+  const workspaceMediaAdapter = useWorkspaceMediaAdapter({ workspaceId, readOnly: true });
+  const [fetchState, setFetchState] = useState<LocalFilePreviewFetchState | null>(null);
+
+  const resolvedRawUrl = props.rawUrl ?? daemonClient.resolveAssetUrl(preview.rawUrl);
+  const resolvedPreviewUrl = useMemo(
+    () =>
+      preview.kind === 'html'
+        ? (props.previewUrl ??
+          (preview.previewUrl ? daemonClient.resolveAssetUrl(preview.previewUrl) : undefined))
+        : undefined,
+    [preview.kind, preview.previewUrl, props.previewUrl],
+  );
+  const contentUrl = preview.contentUrl;
+  const needsTextFetch = Boolean(
+    contentUrl && (preview.kind === 'markdown' || (preview.kind === 'html' && !resolvedPreviewUrl)),
+  );
+  const shouldFetch = needsTextFetch && props.status === undefined && props.content === undefined;
+
+  useEffect(() => {
+    if (!shouldFetch || !contentUrl) return;
+    let cancelled = false;
+    void loadLocalFilePreviewContent(contentUrl, () => cancelled).then((next) => {
+      if (next) setFetchState(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [contentUrl, shouldFetch]);
+
+  const remoteMedia = isRemoteMediaMode();
+  const imageDelivery = useMemo(
+    () =>
+      preview.kind === 'image'
+        ? resolveRemoteDetailImageUrl(
+            preview.rawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: remoteMedia,
+              width: getCurrentDetailImageWidth(true),
+              mimeType: preview.mimeType,
+            },
+          )
+        : undefined,
+    [preview.kind, preview.mimeType, preview.rawUrl, remoteMedia],
+  );
+  const videoDelivery = useMemo(
+    () =>
+      preview.kind === 'video'
+        ? resolveVideoDelivery(
+            preview.rawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: remoteMedia,
+              mediaCapabilities,
+              getMediaMeta: (urlPath, signal) => daemonClient.getArtifactMediaMeta(urlPath, signal),
+            },
+          )
+        : undefined,
+    [mediaCapabilities, preview.kind, preview.rawUrl, remoteMedia],
+  );
+
+  const matchedFetch = contentUrl && fetchState?.url === contentUrl ? fetchState : null;
+  const effectiveStatus: MobileLocalFilePreviewStatus =
+    props.status ??
+    (props.content !== undefined
+      ? 'ready'
+      : needsTextFetch
+        ? (matchedFetch?.status ?? 'loading')
+        : 'ready');
+  const effectiveContent =
+    props.content ?? (matchedFetch?.status === 'ready' ? matchedFetch.content : undefined);
+  const effectiveErrorMessage =
+    props.errorMessage ?? (matchedFetch?.status === 'error' ? matchedFetch.message : undefined);
+
+  return (
+    <MobileLocalFilePreviewView
+      {...props}
+      status={effectiveStatus}
+      content={effectiveContent}
+      errorMessage={effectiveErrorMessage}
+      theme={props.theme ?? storeTheme}
+      rawUrl={resolvedRawUrl}
+      previewUrl={resolvedPreviewUrl}
+      imageDisplayUrl={props.imageDisplayUrl ?? imageDelivery?.previewUrl}
+      allowLoadOriginal={props.allowLoadOriginal ?? Boolean(imageDelivery?.allowLoadOriginal)}
+      isRemote={props.isRemote ?? videoDelivery?.isRemote}
+      posterUrl={props.posterUrl ?? videoDelivery?.posterUrl}
+      previewStreamUrl={props.previewStreamUrl ?? videoDelivery?.previewStreamUrl}
+      fetchMediaMeta={props.fetchMediaMeta ?? videoDelivery?.fetchMediaMeta}
+      mediaAdapter={props.mediaAdapter ?? workspaceMediaAdapter}
+      onPreviewImage={props.onPreviewImage ?? setLightboxArtifact}
+      onOpenHtmlInSafari={props.onOpenHtmlInSafari ?? openExternalUrl}
+    />
+  );
 }

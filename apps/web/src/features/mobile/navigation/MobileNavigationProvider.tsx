@@ -138,6 +138,12 @@ export function useMobileNavigationHandlers(opts: {
     [routerPush],
   );
 
+  const handleOpenLocalFilePreview = useCallback(
+    (workspaceId: string, preview: LocalFilePreviewDescriptor) =>
+      routerPush({ kind: 'local_preview', workspaceId, preview }),
+    [routerPush],
+  );
+
   const handleJumpSessionFromArtifact = useCallback(
     (workspaceId: string, sessionId: string) => {
       const state = useWorkbenchStore.getState();
@@ -175,6 +181,7 @@ export function useMobileNavigationHandlers(opts: {
     handleCreateWorkspace,
     handleOpenArtifacts,
     handleOpenArtifactPreview,
+    handleOpenLocalFilePreview,
     handleJumpSessionFromArtifact,
     handleOpenWorkflowRun,
     handleOpenButler,
