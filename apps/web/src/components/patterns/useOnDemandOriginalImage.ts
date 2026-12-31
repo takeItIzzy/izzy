@@ -46,6 +46,7 @@ export function useOnDemandOriginalImage({
         preloadImgRef.current.onerror = null;
         preloadImgRef.current = null;
       }
+      setLoadingUrl((prev) => (prev === originalUrl ? null : prev));
     };
   }, [originalUrl]);
 

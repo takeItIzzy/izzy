@@ -13,6 +13,11 @@ import { useWebAnnotationSurface } from '@/features/web-annotations/useWebAnnota
 import { WebAnnotationHeaderControls } from '@/features/web-annotations/WebAnnotationHeaderControls';
 import { WebAnnotationHoverPopover } from '@/features/web-annotations/WebAnnotationHoverPopover';
 import { WebAnnotationInputPopover } from '@/features/web-annotations/WebAnnotationInputPopover';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { useWorkspaceMediaAdapter } from './useWorkspaceMediaAdapter';
 
@@ -95,6 +100,21 @@ export function ArtifactPreviewPane({ artifact, isActive = true }: ArtifactPrevi
   const resolved = useMemo(
     () => ({ ...artifact, rawUrl: daemonClient.resolveAssetUrl(artifact.rawUrl) }),
     [artifact],
+  );
+  const imageDelivery = useMemo(
+    () =>
+      artifact.kind === 'image'
+        ? resolveRemoteDetailImageUrl(
+            artifact.rawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: isRemoteMediaMode(),
+              width: getCurrentDetailImageWidth(false),
+              mimeType: artifact.mimeType,
+            },
+          )
+        : undefined,
+    [artifact.kind, artifact.mimeType, artifact.rawUrl],
   );
   const htmlSource = useMemo(
     () => ({
@@ -243,6 +263,9 @@ export function ArtifactPreviewPane({ artifact, isActive = true }: ArtifactPrevi
       ) : resolved.kind === 'image' ? (
         <ImageArtifactView
           artifact={resolved}
+          previewUrl={imageDelivery?.previewUrl}
+          sizeBytes={artifact.sizeBytes}
+          allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
           fillHeight
           framed={false}
           onPreview={setLightboxArtifact}

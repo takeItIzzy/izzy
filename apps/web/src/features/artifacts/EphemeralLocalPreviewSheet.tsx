@@ -23,6 +23,11 @@ import { useWebAnnotationSurface } from '@/features/web-annotations/useWebAnnota
 import { WebAnnotationHeaderControls } from '@/features/web-annotations/WebAnnotationHeaderControls';
 import { WebAnnotationHoverPopover } from '@/features/web-annotations/WebAnnotationHoverPopover';
 import { WebAnnotationInputPopover } from '@/features/web-annotations/WebAnnotationInputPopover';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { revealLocalTargetInFinder } from './localFileActions';
@@ -135,6 +140,21 @@ export function EphemeralLocalPreviewSheet({
       updatedAt: 0,
     }),
     [preview, resolvedPreviewUrl, workspaceId],
+  );
+  const imageDelivery = useMemo(
+    () =>
+      preview.kind === 'image'
+        ? resolveRemoteDetailImageUrl(
+            preview.rawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: isRemoteMediaMode(),
+              width: getCurrentDetailImageWidth(false),
+              mimeType: preview.mimeType,
+            },
+          )
+        : undefined,
+    [preview.kind, preview.mimeType, preview.rawUrl],
   );
   const htmlSource = useMemo(
     () => ({
@@ -257,6 +277,9 @@ export function EphemeralLocalPreviewSheet({
       ) : viewArtifact.kind === 'image' ? (
         <ImageArtifactView
           artifact={viewArtifact}
+          previewUrl={imageDelivery?.previewUrl}
+          sizeBytes={preview.sizeBytes}
+          allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
           fillHeight
           framed={false}
           onPreview={setLightboxArtifact}

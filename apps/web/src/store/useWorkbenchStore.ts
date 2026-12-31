@@ -151,6 +151,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           daemonError: '设备会话已失效，请重新配对',
           authInfo: null,
           pairedDevices: null,
+          mediaCapabilities: null,
         });
       },
     );
@@ -348,6 +349,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
               daemonError: '需要有效的 Daemon 访问令牌',
               authInfo: null,
               pairedDevices: null,
+              mediaCapabilities: null,
             });
           } else if (!wasReady) {
             set({

@@ -79,6 +79,7 @@ function MarkdownMediaBlock({
       title={media.title}
       url={media.url}
       previewUrl={media.previewUrl}
+      lightboxPreviewUrl={media.lightboxPreviewUrl}
       sizeBytes={media.sizeBytes}
       status={cardStatus}
       compact

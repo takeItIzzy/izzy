@@ -9,6 +9,11 @@ import {
   normalizeLocalTargetPath,
   type MarkdownMediaAdapter,
 } from '@/components/patterns/markdown/markdownMediaTypes';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
   openLocalTarget,
@@ -233,12 +238,32 @@ export function useWorkspaceMediaAdapter(opts: {
           const pathInfo = resolveArtifactDisplayPath(artifact, workspace);
           const pinned = turnBindings?.[artifact.id];
           if (pinned) {
+            const lightboxDetail =
+              artifact.kind === 'image'
+                ? resolveRemoteDetailImageUrl(
+                    pinned.rawUrl,
+                    (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                    {
+                      isRemote: isRemoteMediaMode(),
+                      width: getCurrentDetailImageWidth(),
+                      mimeType: artifact.mimeType,
+                    },
+                  )
+                : undefined;
             return {
               kind: artifact.kind,
               title: cleanDisplayTitle(label, artifact.title),
               url: daemonClient.resolveAssetUrl(pinned.rawUrl),
               ...(artifact.kind === 'image'
-                ? { previewUrl: daemonClient.resolveAssetUrl(pinned.rawUrl, { thumbWidth: 720 }) }
+                ? {
+                    previewUrl: daemonClient.resolveAssetUrl(pinned.rawUrl, {
+                      thumbWidth: 720,
+                      format: 'webp',
+                    }),
+                    ...(lightboxDetail?.previewUrl
+                      ? { lightboxPreviewUrl: lightboxDetail.previewUrl }
+                      : {}),
+                  }
                 : {}),
               sizeBytes: pinned.sizeBytes,
               artifactId: artifact.id,
@@ -261,12 +286,32 @@ export function useWorkspaceMediaAdapter(opts: {
               status: 'resolving',
             };
           }
+          const lightboxDetail =
+            artifact.kind === 'image'
+              ? resolveRemoteDetailImageUrl(
+                  artifact.rawUrl,
+                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                  {
+                    isRemote: isRemoteMediaMode(),
+                    width: getCurrentDetailImageWidth(),
+                    mimeType: artifact.mimeType,
+                  },
+                )
+              : undefined;
           return {
             kind: artifact.kind,
             title: cleanDisplayTitle(label, artifact.title),
             url: daemonClient.resolveAssetUrl(artifact.rawUrl),
             ...(artifact.kind === 'image'
-              ? { previewUrl: daemonClient.resolveAssetUrl(artifact.rawUrl, { thumbWidth: 720 }) }
+              ? {
+                  previewUrl: daemonClient.resolveAssetUrl(artifact.rawUrl, {
+                    thumbWidth: 720,
+                    format: 'webp',
+                  }),
+                  ...(lightboxDetail?.previewUrl
+                    ? { lightboxPreviewUrl: lightboxDetail.previewUrl }
+                    : {}),
+                }
               : {}),
             sizeBytes: artifact.sizeBytes,
             artifactId: artifact.id,

@@ -8,6 +8,7 @@ export interface ResolvedMarkdownMedia {
   readonly title: string;
   readonly url?: string;
   readonly previewUrl?: string;
+  readonly lightboxPreviewUrl?: string;
   readonly sizeBytes?: number;
   readonly artifactId?: string;
   readonly displayPath?: string;

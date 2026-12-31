@@ -1,7 +1,27 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactMeta } from '@izzy/shared';
+
+vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
+  const mockUseWorkbenchStore = Object.assign(
+    <T,>(selector?: (state: ReturnType<typeof actual.useWorkbenchStore.getState>) => T) => {
+      const state = actual.useWorkbenchStore.getState();
+      return selector ? selector(state) : state;
+    },
+    actual.useWorkbenchStore,
+  );
+  return { ...actual, useWorkbenchStore: mockUseWorkbenchStore };
+});
+
+import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ArtifactThumbnailPreview, buildHtmlThumbnailPath } from '../ArtifactThumbnailPreview';
+
+const initialStoreState = useWorkbenchStore.getState();
+
+afterEach(() => {
+  useWorkbenchStore.setState(initialStoreState, true);
+});
 
 const VERSIONED_HTML_ARTIFACT: ArtifactMeta = {
   id: 'art_html_1',
@@ -80,15 +100,69 @@ const VERSIONED_VIDEO_ARTIFACT: ArtifactMeta = {
   rawUrl: '/api/artifacts/art_vid_1/versions/ver_1/raw',
 };
 
+const VERSIONED_IMAGE_ARTIFACT: ArtifactMeta = {
+  ...VERSIONED_HTML_ARTIFACT,
+  id: 'art_img_1',
+  kind: 'image',
+  title: 'shot.png',
+  mimeType: 'image/png',
+  rawUrl: '/api/artifacts/art_img_1/versions/ver_1/raw',
+};
+
+describe('ArtifactThumbnailPreview image WebP rendering', () => {
+  it('requests w=480&fmt=webp for image thumbnails', () => {
+    const html = renderToStaticMarkup(
+      <ArtifactThumbnailPreview artifact={VERSIONED_IMAGE_ARTIFACT} isVisible />,
+    );
+    expect(html).toContain('src="/api/artifacts/art_img_1/versions/ver_1/raw?w=480&amp;fmt=webp"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('decoding="async"');
+  });
+});
+
 describe('ArtifactThumbnailPreview video poster rendering', () => {
-  it('removes <video> and shows placeholder when posterUrl is omitted or not visible', () => {
-    const missingPosterHtml = renderToStaticMarkup(
+  it('derives static WebP poster URL automatically when visible and capabilities allow or are unknown', () => {
+    const html = renderToStaticMarkup(
       <ArtifactThumbnailPreview artifact={VERSIONED_VIDEO_ARTIFACT} isVisible />,
     );
-    expect(missingPosterHtml).not.toContain('<video');
-    expect(missingPosterHtml).not.toContain('<img ');
-    expect(missingPosterHtml).toContain('data-video-poster-thumbnail="true"');
-    expect(missingPosterHtml).toContain('data-poster-state="placeholder"');
+    expect(html).not.toContain('<video');
+    expect(html).toContain(
+      'src="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&amp;fmt=webp"',
+    );
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('decoding="async"');
+
+    useWorkbenchStore.setState({
+      mediaCapabilities: { imageWebp: true, videoPoster: true, videoPreview: true },
+    });
+    const capableHtml = renderToStaticMarkup(
+      <ArtifactThumbnailPreview artifact={VERSIONED_VIDEO_ARTIFACT} isVisible />,
+    );
+    expect(capableHtml).not.toContain('<video');
+    expect(capableHtml).toContain(
+      'src="/api/artifacts/art_vid_1/versions/ver_1/poster?w=480&amp;fmt=webp"',
+    );
+  });
+
+  it('removes <video> and shows placeholder when disabled by capability, explicit empty posterUrl, or not visible', () => {
+    useWorkbenchStore.setState({
+      mediaCapabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+    });
+    const disabledHtml = renderToStaticMarkup(
+      <ArtifactThumbnailPreview artifact={VERSIONED_VIDEO_ARTIFACT} isVisible />,
+    );
+    expect(disabledHtml).not.toContain('<video');
+    expect(disabledHtml).not.toContain('<img ');
+    expect(disabledHtml).toContain('data-video-poster-thumbnail="true"');
+    expect(disabledHtml).toContain('data-poster-state="placeholder"');
+
+    useWorkbenchStore.setState({ mediaCapabilities: null });
+    const explicitEmptyHtml = renderToStaticMarkup(
+      <ArtifactThumbnailPreview artifact={VERSIONED_VIDEO_ARTIFACT} isVisible posterUrl="" />,
+    );
+    expect(explicitEmptyHtml).not.toContain('<video');
+    expect(explicitEmptyHtml).not.toContain('<img ');
+    expect(explicitEmptyHtml).toContain('data-poster-state="placeholder"');
 
     const hiddenHtml = renderToStaticMarkup(
       <ArtifactThumbnailPreview

@@ -5,6 +5,7 @@ import { daemonClient } from '@/api/daemonClient';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
 import { buildHtmlIframeKey } from '@/components/patterns/SandboxedHtmlFrame';
 import { VideoPosterThumbnail } from '@/components/patterns/VideoPosterThumbnail';
+import { resolveVideoPosterAssetUrl } from '@/lib/mediaDelivery';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
@@ -58,6 +59,7 @@ export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
   const theme = useWorkbenchStore((s) => s.theme);
   const content = useWorkbenchStore((s) => s.artifactContentById[artifact.id]);
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
 
   const htmlContainerRef = useRef<HTMLDivElement>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number }>({
@@ -71,10 +73,20 @@ export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
   const resolvedRawUrl = useMemo(
     () =>
       artifact.kind === 'image'
-        ? daemonClient.resolveAssetUrl(artifact.rawUrl, { thumbWidth: 480 })
+        ? daemonClient.resolveAssetUrl(artifact.rawUrl, { thumbWidth: 480, format: 'webp' })
         : '',
     [artifact.kind, artifact.rawUrl],
   );
+
+  const resolvedPosterUrl = useMemo(() => {
+    if (artifact.kind !== 'video') return undefined;
+    if (posterUrl !== undefined) return posterUrl;
+    return resolveVideoPosterAssetUrl(
+      artifact.rawUrl,
+      (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+      mediaCapabilities,
+    );
+  }, [artifact.kind, artifact.rawUrl, mediaCapabilities, posterUrl]);
 
   const resolvedPreviewUrl = useMemo(
     () =>
@@ -296,7 +308,7 @@ export const ArtifactThumbnailPreview = memo(function ArtifactThumbnailPreview({
 
   return (
     <VideoPosterThumbnail
-      posterUrl={posterUrl}
+      posterUrl={resolvedPosterUrl}
       title={artifact.title}
       isVisible={isVisible}
       playButtonSize={playButtonSize}

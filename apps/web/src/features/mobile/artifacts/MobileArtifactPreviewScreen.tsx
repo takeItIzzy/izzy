@@ -8,6 +8,12 @@ import { resolveHtmlBrowserOpenUrl } from '@/components/patterns/SandboxedHtmlFr
 import { Button } from '@/components/ui/button';
 import { useWorkspaceMediaAdapter } from '@/features/artifacts/useWorkspaceMediaAdapter';
 import { formatFileSize } from '@/lib/attachments';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  MOBILE_CAROUSEL_NEIGHBOR_WIDTH,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
   bindArtifactCarouselTrack,
@@ -266,6 +272,8 @@ export function MobileArtifactPreviewScreen({
     displayArtifact.kind === 'html' && displayArtifact.previewUrl
       ? daemonClient.resolveAssetUrl(displayArtifact.previewUrl)
       : undefined;
+  const remoteMedia = isRemoteMediaMode();
+  const activeImageWidth = getCurrentDetailImageWidth(true);
 
   const scrollToArtifact = (target: ArtifactMeta, direction: 'prev' | 'next') => {
     const targetIdx = slides.findIndex((item) => item.id === target.id);
@@ -387,10 +395,23 @@ export function MobileArtifactPreviewScreen({
       >
         {slides.map((item, idx) => {
           const isMounted = shouldMountArtifactSlide(idx, Math.max(0, routeIdx), displayIdx);
+          const isActiveSlide = item.id === displayArtifactId;
           const itemRawUrl = daemonClient.resolveAssetUrl(item.rawUrl);
           const itemPreviewUrl =
             item.kind === 'html' && item.previewUrl
               ? daemonClient.resolveAssetUrl(item.previewUrl)
+              : undefined;
+          const imageDelivery =
+            item.kind === 'image'
+              ? resolveRemoteDetailImageUrl(
+                  item.rawUrl,
+                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                  {
+                    isRemote: remoteMedia,
+                    width: isActiveSlide ? activeImageWidth : MOBILE_CAROUSEL_NEIGHBOR_WIDTH,
+                    mimeType: item.mimeType,
+                  },
+                )
               : undefined;
           return (
             <div
@@ -410,7 +431,9 @@ export function MobileArtifactPreviewScreen({
                   artifact={item}
                   rawUrl={itemRawUrl}
                   previewUrl={itemPreviewUrl}
-                  isActive={item.id === displayArtifactId}
+                  imageDisplayUrl={imageDelivery?.previewUrl}
+                  allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
+                  isActive={isActiveSlide}
                   theme={theme}
                   content={artifactContentById[item.id]}
                   mediaAdapter={mediaAdapter}

@@ -12,6 +12,11 @@ import {
 } from '@/components/patterns/SandboxedHtmlFrame';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
+import {
+  getCurrentDetailImageWidth,
+  isRemoteMediaMode,
+  resolveRemoteDetailImageUrl,
+} from '@/lib/mediaDelivery';
 import { useNearViewport } from '@/lib/useNearViewport';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { resolveArtifactDisplayPath, revealArtifactInFinder } from './localFileActions';
@@ -127,6 +132,18 @@ export function InlineArtifactCard({
   }
 
   if (artifact.kind === 'image' || artifact.kind === 'video') {
+    const lightboxDetail =
+      artifact.kind === 'image'
+        ? resolveRemoteDetailImageUrl(
+            effectiveRawUrl,
+            (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+            {
+              isRemote: isRemoteMediaMode(),
+              width: getCurrentDetailImageWidth(),
+              mimeType: artifact.mimeType,
+            },
+          )
+        : undefined;
     return (
       <MediaPreviewCard
         kind={artifact.kind}
@@ -134,9 +151,10 @@ export function InlineArtifactCard({
         url={resolvedArtifact.rawUrl}
         previewUrl={
           artifact.kind === 'image'
-            ? daemonClient.resolveAssetUrl(effectiveRawUrl, { thumbWidth: 720 })
+            ? daemonClient.resolveAssetUrl(effectiveRawUrl, { thumbWidth: 720, format: 'webp' })
             : undefined
         }
+        lightboxPreviewUrl={lightboxDetail?.previewUrl}
         sizeBytes={effectiveSizeBytes}
         status="ready"
         compact

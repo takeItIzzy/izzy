@@ -6,6 +6,7 @@ import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { VideoPosterThumbnail } from '@/components/patterns/VideoPosterThumbnail';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
+import { resolveVideoPosterAssetUrl } from '@/lib/mediaDelivery';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
 const EMPTY_IDS: readonly string[] = [];
@@ -37,6 +38,7 @@ export function MobileArtifactsListScreen({
   const workspace = useWorkbenchStore((s) => s.workspacesById[workspaceId]);
   const artifactIds = useWorkbenchStore((s) => s.artifactIdsByWorkspace[workspaceId] ?? EMPTY_IDS);
   const artifactsById = useWorkbenchStore((s) => s.artifactsById);
+  const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
 
   const sortedArtifacts = useMemo(() => {
     const list: ArtifactMeta[] = [];
@@ -102,9 +104,18 @@ export function MobileArtifactsListScreen({
               {media.map((art) => {
                 const imageUrl =
                   art.kind === 'image'
-                    ? daemonClient.resolveAssetUrl(art.rawUrl, { thumbWidth: 480 })
+                    ? daemonClient.resolveAssetUrl(art.rawUrl, { thumbWidth: 480, format: 'webp' })
                     : '';
-                const posterUrl = art.kind === 'video' ? resolveVideoPosterUrl?.(art) : undefined;
+                const posterUrl =
+                  art.kind === 'video'
+                    ? resolveVideoPosterUrl
+                      ? resolveVideoPosterUrl(art)
+                      : resolveVideoPosterAssetUrl(
+                          art.rawUrl,
+                          (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                          mediaCapabilities,
+                        )
+                    : undefined;
                 return (
                   <Button
                     key={art.id}
