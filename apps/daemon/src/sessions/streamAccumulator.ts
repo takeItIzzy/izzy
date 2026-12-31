@@ -189,6 +189,18 @@ export class TurnStreamAccumulator {
     });
   }
 
+  appendSessionRef(sessionId: string): void {
+    this.flushDeltas();
+    const id = `sref_${this.turnId}_${sessionId}`;
+    if (this.items.has(id)) return;
+    this.upsertItemNow({
+      id,
+      seq: this.nextSeq++,
+      type: 'session_ref',
+      sessionId,
+    });
+  }
+
   appendUserSteer(
     text: string,
     attachments: readonly FileAttachment[],

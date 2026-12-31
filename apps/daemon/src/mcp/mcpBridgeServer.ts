@@ -32,6 +32,7 @@ import {
   getAllowedToolsForSessionKind,
   getMcpToolsForSessionKind,
   MCP_SERVER_INSTRUCTIONS,
+  SendToSessionArgsSchema,
 } from './mcpToolCatalog';
 
 export interface McpPrincipalHandler {
@@ -341,7 +342,7 @@ export class McpBridgeServer {
     if (toolName === 'send_to_session') {
       const callerSession = this.sessionRepo.findById(ctx.productSessionId);
       const sourceLabel = (callerSession?.title || '其他会话').slice(0, 80);
-      return executeSendToProductSession(
+      const result = await executeSendToProductSession(
         { sessionRepo: this.sessionRepo, orchestrator: this.orchestrator },
         this.guard,
         ctx.productSessionId,
@@ -356,6 +357,11 @@ export class McpBridgeServer {
           parentHintId: ctx.parentSessionId,
         },
       );
+      const parsed = SendToSessionArgsSchema.safeParse(rawArgs);
+      if (parsed.success) {
+        this.orchestrator.appendTurnSessionRef(ctx.productSessionId, parsed.data.targetSessionId);
+      }
+      return result;
     }
 
     if (isTaskMcpTool(toolName)) {

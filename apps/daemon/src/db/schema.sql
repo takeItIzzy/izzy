@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS turn_items (
   id                TEXT PRIMARY KEY,
   turn_id           TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
   seq               INTEGER NOT NULL,
-  type              TEXT NOT NULL CHECK (type IN ('reasoning', 'tool_call', 'assistant_text', 'artifact_ref', 'error', 'user_steer', 'user_input', 'task_ref', 'workflow_run_ref')),
+  type              TEXT NOT NULL CHECK (type IN ('reasoning', 'tool_call', 'assistant_text', 'artifact_ref', 'error', 'user_steer', 'user_input', 'task_ref', 'workflow_run_ref', 'session_ref')),
   payload_json      TEXT NOT NULL,
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL,
