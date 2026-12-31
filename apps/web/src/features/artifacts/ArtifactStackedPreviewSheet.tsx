@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { ArtifactMeta } from '@izzy/shared';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { canRevealInFinder } from '@/api/desktopBridge';
@@ -58,6 +58,11 @@ export function ArtifactStackedPreviewSheet({
     currentIndex >= 0 && currentIndex < orderedArtifacts.length - 1
       ? orderedArtifacts[currentIndex + 1]
       : undefined;
+
+  const handleOpenArtifact = useCallback(
+    (nextArtifactId: string) => onSelectArtifact(nextArtifactId),
+    [onSelectArtifact],
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -170,7 +175,7 @@ export function ArtifactStackedPreviewSheet({
         </div>
       </div>
 
-      <WorkbenchNavigationOverride openArtifact={onSelectArtifact}>
+      <WorkbenchNavigationOverride openArtifact={handleOpenArtifact}>
         <ArtifactPreviewPane artifact={artifact} isActive={isActive} />
       </WorkbenchNavigationOverride>
     </div>

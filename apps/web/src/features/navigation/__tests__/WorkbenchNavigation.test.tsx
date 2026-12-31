@@ -242,6 +242,16 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     await openDesktopSession('ws_3', 'ses_ws_3_closed');
     expect(reopenSpy).not.toHaveBeenCalled();
     expect(useWorkbenchStore.getState().activeSessionIdByWorkspace.ws_3).toBe('ses_ws_3_closed');
+
+    // Unhydrated session in ws_2 should activate ws_2 first before selecting the session
+    selectWsSpy.mockClear();
+    openNodeSpy.mockClear();
+    const selectTabSpy = vi.spyOn(useWorkbenchStore.getState(), 'selectSessionTab');
+    useWorkbenchStore.setState({ mainView: 'butler', activeWorkspaceId: null });
+    await openDesktopSession('ws_2', 'ses_lazy');
+    expect(openNodeSpy).not.toHaveBeenCalled();
+    expect(selectWsSpy).toHaveBeenCalledWith('ws_2');
+    expect(selectTabSpy).toHaveBeenCalledWith('ws_2', 'ses_lazy');
     expect(DEFAULT_DESKTOP_NAVIGATION.host).toBe('desktop');
   });
 
@@ -442,6 +452,10 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     expect(onOpenArtifactPreview).not.toHaveBeenCalled();
     mobileMd?.mediaAdapter?.onOpenArtifact?.('art_md_2');
     expect(onOpenArtifactPreview).toHaveBeenCalledWith('ws_2', 'art_md_2');
+    onSelectArtifact.mockClear();
+    mobileMd?.mediaAdapter?.onOpenArtifact?.('art_missing');
+    expect(onSelectArtifact).not.toHaveBeenCalled();
+    expect(captured.toasts.at(-1)).toEqual({ tone: 'info', message: '该产物已不存在' });
     mobileMd?.onOpenUrl?.('http://localhost:5173/demo');
     mobileMd?.onOpenUrl?.('https://example.com');
     expect(onOpenBrowser).toHaveBeenCalledWith('ws_1', 'http://localhost:5173/demo');
@@ -464,7 +478,7 @@ describe('WorkbenchNavigationContext and dual-host providers', () => {
     const desktopMd = captured.markdownCalls.at(-1);
     expect(desktopMd?.mediaAdapter?.openActionVariant).toBe('drawer');
     desktopMd?.mediaAdapter?.onOpenArtifact?.('art_img');
-    expect(onDesktopSelect).toHaveBeenCalledWith('art_img', { workspaceId: 'ws_1' });
+    expect(onDesktopSelect).toHaveBeenCalledWith('art_img');
     expect(drawerSpy).not.toHaveBeenCalled();
   });
 });

@@ -111,11 +111,12 @@ export function MobileArtifactPreviewScreen({
   const nav = useWorkbenchNavigation();
   const handleOpenLinkedArtifact = useCallback(
     (nextArtifactId: string, opts?: OpenArtifactOptions) => {
-      const targetWsId =
-        opts?.workspaceId ??
-        useWorkbenchStore.getState().artifactsById[nextArtifactId]?.workspaceId;
-      if (targetWsId === workspaceId) onSelectArtifact(nextArtifactId);
-      else nav.openArtifact(nextArtifactId, opts);
+      const targetArtifact = useWorkbenchStore.getState().artifactsById[nextArtifactId];
+      if (targetArtifact?.workspaceId === workspaceId) return onSelectArtifact(nextArtifactId);
+      nav.openArtifact(
+        nextArtifactId,
+        targetArtifact ? { workspaceId: targetArtifact.workspaceId } : opts,
+      );
     },
     [nav, onSelectArtifact, workspaceId],
   );

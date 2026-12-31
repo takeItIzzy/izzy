@@ -98,11 +98,17 @@ describe('shared inline navigation static gate', () => {
         rel: 'src/features/navigation/WorkbenchNavigationContext.tsx',
         source: `useWorkbenchStore.getState().openArtifactInDrawer('a');`,
       },
+      {
+        rel: 'src/features/chat/MessageTurn.tsx',
+        source: `export const bad = () => store?.openArtifactInDrawer('a');`,
+      },
     ]);
 
     expect(results[0]).toEqual([]);
     expect(results[1]).toHaveLength(2);
     expect(results[2]).toEqual([]);
+    expect(results[3]).toHaveLength(1);
+    expect(results[3]?.[0]).toContain('openArtifactInDrawer');
   });
 
   it('passes cleanly on the live repository', () => {

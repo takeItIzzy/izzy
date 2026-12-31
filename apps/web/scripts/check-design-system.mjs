@@ -105,6 +105,16 @@ export function findSharedInlineNavIssues(source, rel) {
     );
   };
 
+  const checkMemberAccess = (nodePath) => {
+    const name = getStaticPropName(nodePath.node.property, nodePath.node.computed);
+    if (!name || !BANNED_DESKTOP_NAV_ACTIONS.has(name)) return;
+    if (name === 'openButler' && nodePath.node.object.type === 'Identifier') {
+      const binding = nodePath.scope.getBinding(nodePath.node.object.name);
+      if (binding && navObjectBindings.has(binding)) return;
+    }
+    report(nodePath.node.property.loc ?? nodePath.node.loc, name);
+  };
+
   traverse(ast, {
     ImportSpecifier(nodePath) {
       const imported =
@@ -115,15 +125,8 @@ export function findSharedInlineNavIssues(source, rel) {
         report(nodePath.node.loc, imported);
       }
     },
-    MemberExpression(nodePath) {
-      const name = getStaticPropName(nodePath.node.property, nodePath.node.computed);
-      if (!name || !BANNED_DESKTOP_NAV_ACTIONS.has(name)) return;
-      if (name === 'openButler' && nodePath.node.object.type === 'Identifier') {
-        const binding = nodePath.scope.getBinding(nodePath.node.object.name);
-        if (binding && navObjectBindings.has(binding)) return;
-      }
-      report(nodePath.node.property.loc ?? nodePath.node.loc, name);
-    },
+    MemberExpression: checkMemberAccess,
+    OptionalMemberExpression: checkMemberAccess,
     ObjectProperty(nodePath) {
       if (nodePath.parent.type !== 'ObjectPattern') return;
       const name = getStaticPropName(nodePath.node.key, nodePath.node.computed);

@@ -28,7 +28,7 @@ export interface WorkbenchNavigation {
 export async function openDesktopSession(workspaceId: string, sessionId: string): Promise<void> {
   const state = useWorkbenchStore.getState();
   const existingSession = state.sessionsById[sessionId];
-  if (!existingSession || existingSession.kind === 'workflow_node' || !workspaceId) {
+  if (existingSession?.kind === 'workflow_node' || !workspaceId) {
     state.openWorkflowNodeSession(sessionId);
     return;
   }
@@ -38,6 +38,10 @@ export async function openDesktopSession(workspaceId: string, sessionId: string)
   }
   const latest = useWorkbenchStore.getState();
   const ses = latest.sessionsById[sessionId];
+  if (ses?.kind === 'workflow_node') {
+    latest.openWorkflowNodeSession(sessionId);
+    return;
+  }
   const isArchived = latest.workspacesById[workspaceId]?.status === 'archived';
   if (ses?.closedAt !== undefined && !isArchived) {
     await latest.reopenSessionTab(sessionId);
