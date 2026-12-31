@@ -8,6 +8,7 @@ import {
   isPlayerInFullscreen,
   resolvePlayerKeyboardAction,
   resolveTapHalfZone,
+  shouldApplyPendingIntentImmediately,
   shouldIgnoreSurfaceTap,
   togglePlayerFullscreen,
   type FullscreenCapableContainer,
@@ -332,5 +333,54 @@ describe('surface tap and double-tap helpers', () => {
       side: 'left',
     });
     expect(expired.kind).toBe('single_pending');
+  });
+});
+
+describe('shouldApplyPendingIntentImmediately', () => {
+  const baseIntent = {
+    targetSrc: '/api/artifacts/v1/raw',
+    shouldPlay: true,
+    playbackRate: 1 as const,
+    muted: false,
+  };
+
+  it('allows immediate apply when resumeTime is null', () => {
+    expect(
+      shouldApplyPendingIntentImmediately(
+        { src: '/api/artifacts/v1/raw', currentSrc: '/other', readyState: 0 },
+        { ...baseIntent, resumeTime: null },
+      ),
+    ).toBe(true);
+  });
+
+  it('waits when readyState is stale from a previous currentSrc and resumes once matched', () => {
+    expect(
+      shouldApplyPendingIntentImmediately(
+        {
+          src: '/api/artifacts/v1/raw',
+          currentSrc: '/api/artifacts/v1/raw?quality=preview',
+          readyState: 4,
+        },
+        { ...baseIntent, resumeTime: 18 },
+      ),
+    ).toBe(false);
+
+    expect(
+      shouldApplyPendingIntentImmediately(
+        {
+          src: '/api/artifacts/v1/raw',
+          currentSrc: '/api/artifacts/v1/raw',
+          readyState: 1,
+        },
+        { ...baseIntent, resumeTime: 18 },
+      ),
+    ).toBe(true);
+
+    expect(
+      shouldApplyPendingIntentImmediately(
+        { src: '/api/artifacts/v1/raw', currentSrc: '', readyState: 2 },
+        { ...baseIntent, resumeTime: 18 },
+      ),
+    ).toBe(false);
   });
 });

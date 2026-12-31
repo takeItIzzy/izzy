@@ -385,7 +385,7 @@ export function createDaemonContainer(
           : /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)
             ? origin
             : '',
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'X-Attachment-Name'],
       exposeHeaders: ['ETag', 'Content-Range', 'Accept-Ranges', 'Server-Timing', 'X-Izzy-Media-Variant'],
     }),

@@ -6,6 +6,33 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDaemonContainer } from '../app';
 import { loadDaemonConfig } from '../config';
 import { probeHostMediaToolchain } from '../media/mediaCapabilities';
+import type { ProviderAdapter } from '../providers/types';
+
+function makeStubAdapter(id: 'codex' | 'antigravity'): ProviderAdapter {
+  return {
+    id,
+    capabilities: {
+      nativeFork: false,
+      nativeSteer: false,
+      nativeSystemPromptAppend: true,
+      mcpInjection: true,
+      nativeImageInput: true,
+    },
+    checkHealth: async () => ({ provider: id, available: true, authenticated: true }),
+    listModels: async () => [],
+    openSession: async (input) => ({
+      provider: id,
+      providerSessionId: `ps_${input.productSessionId}`,
+      cwd: input.cwd,
+      modelId: input.modelId,
+      thinkingLevel: input.thinkingLevel,
+      accessMode: input.accessMode,
+    }),
+    sendTurn: async function* () {},
+    interruptTurn: async () => {},
+    closeSession: async () => {},
+  };
+}
 
 describe('probeHostMediaToolchain & bootstrap mediaCapabilities', () => {
   const tempDirs: string[] = [];
@@ -118,6 +145,10 @@ describe('probeHostMediaToolchain & bootstrap mediaCapabilities', () => {
     const container = createDaemonContainer(
       loadDaemonConfig({ izzyHome, token: 'tok-media-boot', autoServeTailscale: false }),
       {
+        adapters: {
+          codex: makeStubAdapter('codex'),
+          antigravity: makeStubAdapter('antigravity'),
+        },
         mediaProbeDeps: {
           platform: 'darwin',
           env: {},

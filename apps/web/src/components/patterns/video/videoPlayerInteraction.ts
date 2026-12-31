@@ -66,6 +66,14 @@ export function isAbortLikeError(error: unknown): boolean {
   );
 }
 
+export function shouldApplyPendingIntentImmediately(
+  video: { readonly src?: string; readonly currentSrc?: string; readonly readyState: number },
+  intent: PendingPlaybackIntent,
+): boolean {
+  if (intent.resumeTime === null) return true;
+  return Boolean(video.currentSrc) && video.currentSrc === video.src && video.readyState >= 1;
+}
+
 export function accumulateSeekTarget(opts: {
   readonly pendingTarget: number | null;
   readonly currentTime: number;

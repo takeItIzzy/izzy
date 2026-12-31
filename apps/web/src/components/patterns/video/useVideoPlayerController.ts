@@ -8,6 +8,7 @@ import {
   accumulateSeekTarget,
   applyPendingPlaybackResume,
   isAbortLikeError,
+  shouldApplyPendingIntentImmediately,
   type PendingPlaybackIntent,
 } from './videoPlayerInteraction';
 import {
@@ -205,7 +206,7 @@ export function useVideoPlayerController({
     const intent = pendingIntentRef.current;
     const video = videoRef.current;
     if (!intent || !video || videoSrc !== intent.targetSrc) return;
-    if (intent.resumeTime === null || video.readyState >= 1) {
+    if (shouldApplyPendingIntentImmediately(video, intent)) {
       pendingIntentRef.current = null;
       applyPendingPlaybackResume(video, intent, setCurrentTime, () => notifyStatus('paused'));
     }
