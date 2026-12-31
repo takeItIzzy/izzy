@@ -463,3 +463,19 @@ export function classifyTapTransition(
   }
   return { kind: 'single_pending', nextRecord: nextTap };
 }
+
+export type SurfaceSingleTapAction = 'play' | 'pause' | 'reveal_controls' | 'none';
+
+export function resolveSurfaceSingleTapAction(opts: {
+  readonly status: VideoPlayerStatus;
+  readonly controlsVisible: boolean;
+  readonly isTouch: boolean;
+}): SurfaceSingleTapAction {
+  if (opts.status === 'idle' || opts.status === 'paused') {
+    return 'play';
+  }
+  if (opts.status === 'playing') {
+    return opts.isTouch && !opts.controlsVisible ? 'reveal_controls' : 'pause';
+  }
+  return 'none';
+}

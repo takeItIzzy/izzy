@@ -55,6 +55,8 @@ describe('MediaVideoPlayer states', () => {
     expect(html).toMatch(/<video\b(?![^>]*\bsrc=)/);
     expect(html).toMatch(/<video\b(?![^>]*\bposter=)/);
     expect(html).toContain('src="/api/artifacts/v1/poster?w=480&amp;fmt=webp"');
+    expect(html).toContain('data-video-idle-overlay="true"');
+    expect(html).toMatch(/<div[^>]*data-video-idle-overlay="true"[^>]*cursor-pointer/);
     expect(html).toContain('data-video-idle-play="true"');
     expect(html).toContain('01:24 · 12.4 MB');
     expect(html).not.toContain('data-video-control-bar="true"');
@@ -97,6 +99,10 @@ describe('MediaVideoPlayer states', () => {
     expect(html).toContain('data-video-control-bar="true"');
     expect(html).toContain('data-visible="true"');
     expect(html).toContain('data-video-control="quality"');
+    expect(html).not.toContain('data-video-idle-overlay="true"');
+    const posterLayerTag = html.match(/<div[^>]*absolute inset-0 z-10[^>]*>/)?.[0] ?? '';
+    expect(posterLayerTag).toContain('bg-[var(--ds-player-stage-bg)]');
+    expect(posterLayerTag).not.toContain('cursor-pointer');
     expect(html).not.toContain('data-video-preparing-overlay');
     expect(html).not.toContain('正在优化流畅版…');
     expect(html).not.toContain('播原画');

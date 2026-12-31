@@ -142,7 +142,10 @@ export function MediaVideoPlayer({
       {showPosterLayer ? (
         <div
           data-video-idle-overlay={controller.status === 'idle' ? 'true' : undefined}
-          className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--ds-player-stage-bg)]"
+          className={cn(
+            'absolute inset-0 z-10 flex items-center justify-center bg-[var(--ds-player-stage-bg)]',
+            controller.status === 'idle' && 'cursor-pointer',
+          )}
         >
           {showPosterImg && posterUrl ? (
             <img

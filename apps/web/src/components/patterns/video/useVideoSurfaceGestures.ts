@@ -13,6 +13,7 @@ import {
   DOUBLE_TAP_WINDOW_MS,
   isPlayerInFullscreen,
   resolvePlayerKeyboardAction,
+  resolveSurfaceSingleTapAction,
   resolveTapHalfZone,
   shouldIgnoreSurfaceTap,
   togglePlayerFullscreen,
@@ -178,14 +179,15 @@ export function useVideoSurfaceGestures(opts: {
     revealControls();
   }, [containerRef, revealControls, videoRef]);
 
-  const runSingleSurfaceTap = useCallback(() => {
-    if (status === 'playing') {
-      if (!controlsVisible) revealControls();
-      else handlersRef.current.pause();
-    } else if (status === 'paused') {
-      handlersRef.current.play();
-    }
-  }, [controlsVisible, handlersRef, revealControls, status]);
+  const runSingleSurfaceTap = useCallback(
+    (isTouch: boolean) => {
+      const action = resolveSurfaceSingleTapAction({ status, controlsVisible, isTouch });
+      if (action === 'play') handlersRef.current.play();
+      else if (action === 'pause') handlersRef.current.pause();
+      else if (action === 'reveal_controls') revealControls();
+    },
+    [controlsVisible, handlersRef, revealControls, status],
+  );
 
   const handleSurfacePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = event.pointerType;
@@ -193,12 +195,12 @@ export function useVideoSurfaceGestures(opts: {
 
   const handleSurfaceClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (
-        shouldIgnoreSurfaceTap(event.target) ||
-        status === 'idle' ||
-        status === 'preparing' ||
-        status === 'error'
-      ) {
+      if (shouldIgnoreSurfaceTap(event.target) || status === 'preparing' || status === 'error') {
+        return;
+      }
+      if (status === 'idle') {
+        clearPendingTap();
+        handlersRef.current.play();
         return;
       }
       const pt = lastPointerTypeRef.current;
@@ -210,7 +212,7 @@ export function useVideoSurfaceGestures(opts: {
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(pointer: coarse)').matches);
       if (!isTouch) {
-        runSingleSurfaceTap();
+        runSingleSurfaceTap(false);
         return;
       }
       const transition = classifyTapTransition(lastTapRef.current, {
@@ -232,11 +234,11 @@ export function useVideoSurfaceGestures(opts: {
       if (typeof window !== 'undefined') {
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
-          runSingleSurfaceTap();
+          runSingleSurfaceTap(true);
         }, DOUBLE_TAP_WINDOW_MS);
       }
     },
-    [handlersRef, runSingleSurfaceTap, status],
+    [clearPendingTap, handlersRef, runSingleSurfaceTap, status],
   );
 
   const handleKeyDown = useCallback(

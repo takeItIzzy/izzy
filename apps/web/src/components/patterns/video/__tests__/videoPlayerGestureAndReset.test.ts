@@ -3,6 +3,7 @@ import {
   hasActiveVideoSource,
   resetVideoElementSource,
   resolveSetQualityAction,
+  resolveSurfaceSingleTapAction,
   resolveVideoAspectRatio,
   runGestureVideoPlay,
   startVideoPlaybackFromGesture,
@@ -385,5 +386,48 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
         'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)',
       ),
     ).toBe('exited');
+  });
+
+  it('resolves surface single-tap actions across idle, mouse hidden controls, and touch hidden controls', () => {
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: false, isTouch: false }),
+    ).toBe('play');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: false, isTouch: true }),
+    ).toBe('play');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'idle', controlsVisible: true, isTouch: true }),
+    ).toBe('play');
+
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: false, isTouch: false }),
+    ).toBe('pause');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: true, isTouch: false }),
+    ).toBe('pause');
+
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: false, isTouch: true }),
+    ).toBe('reveal_controls');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'playing', controlsVisible: true, isTouch: true }),
+    ).toBe('pause');
+
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'paused', controlsVisible: true, isTouch: false }),
+    ).toBe('play');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'paused', controlsVisible: true, isTouch: true }),
+    ).toBe('play');
+
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'preparing', controlsVisible: true, isTouch: false }),
+    ).toBe('none');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'loading', controlsVisible: true, isTouch: true }),
+    ).toBe('none');
+    expect(
+      resolveSurfaceSingleTapAction({ status: 'error', controlsVisible: true, isTouch: false }),
+    ).toBe('none');
   });
 });
