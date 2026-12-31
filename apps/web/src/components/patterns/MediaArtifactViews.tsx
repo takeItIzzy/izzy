@@ -148,34 +148,6 @@ export function ImageArtifactView({
   );
 }
 
-export interface VideoPlaybackController {
-  currentTime: number;
-  readonly readyState: number;
-  play(): Promise<void> | void;
-  pause(): void;
-}
-
-export function syncVideoPlayback(
-  video: VideoPlaybackController,
-  options: { readonly active?: boolean; readonly autoPlay?: boolean },
-): void {
-  if (options.active === false) {
-    video.pause();
-    return;
-  }
-  if (options.autoPlay && options.active) {
-    if (video.readyState > 0 && video.currentTime > 0) {
-      video.currentTime = 0;
-    }
-    const playResult = video.play();
-    if (playResult && typeof playResult.catch === 'function') {
-      playResult.catch(() => {
-        /* ignore autoplay policy or abort rejection */
-      });
-    }
-  }
-}
-
 export interface VideoArtifactViewProps {
   artifact: Pick<ArtifactMeta, 'rawUrl'> & {
     readonly title?: string;

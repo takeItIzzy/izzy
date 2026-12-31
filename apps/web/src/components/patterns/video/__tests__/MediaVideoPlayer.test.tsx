@@ -53,6 +53,7 @@ describe('MediaVideoPlayer states', () => {
     expect(html).toContain('preload="none"');
     expect(html).not.toContain('<video[^>]*src=');
     expect(html).toMatch(/<video\b(?![^>]*\bsrc=)/);
+    expect(html).toMatch(/<video\b(?![^>]*\bposter=)/);
     expect(html).toContain('src="/api/artifacts/v1/poster?w=480&amp;fmt=webp"');
     expect(html).toContain('data-video-idle-play="true"');
     expect(html).toContain('01:24 · 12.4 MB');
@@ -97,15 +98,17 @@ describe('MediaVideoPlayer states', () => {
     expect(html).not.toContain('shadow-card');
   });
 
-  it('renders loading state with spinner and control bar', () => {
+  it('renders loading state with spinner, poster attribute, and control bar', () => {
     const html = renderToStaticMarkup(
       <MediaVideoPlayer
         src="/api/artifacts/v1/raw"
+        posterUrl="/api/artifacts/v1/poster?w=480&fmt=webp"
         uiStateOverride={{ status: 'loading', duration: 84 }}
       />,
     );
 
     expect(html).toContain('data-video-loading-overlay="true"');
+    expect(html).toContain('poster="/api/artifacts/v1/poster?w=480&amp;fmt=webp"');
     expect(html).toContain('data-video-control-bar="true"');
   });
 

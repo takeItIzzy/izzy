@@ -59,7 +59,7 @@ export interface MediaVideoPlayerProps {
   readonly className?: string;
   readonly videoClassName?: string;
   /**
-   * Optional remote media-meta fetcher (wired in Step 2 logic layer; never called in Step 1 UI).
+   * Optional remote media-meta fetcher for duration and preview status negotiation.
    */
   readonly fetchMediaMeta?: (signal: AbortSignal) => Promise<ArtifactMediaMetaResponse | null>;
   readonly uiStateOverride?: VideoPlayerUiStateOverride;
@@ -126,13 +126,13 @@ export interface VideoPlayerController {
     readonly onTimeUpdate: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onSeeked: (e: SyntheticEvent<HTMLVideoElement>) => void;
     readonly onProgress: (e: SyntheticEvent<HTMLVideoElement>) => void;
-    readonly onPlay: () => void;
-    readonly onPause: () => void;
-    readonly onWaiting: () => void;
-    readonly onCanPlay: () => void;
-    readonly onPlaying: () => void;
-    readonly onEnded: () => void;
-    readonly onError: () => void;
+    readonly onPlay: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onPause: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onWaiting: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onCanPlay: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onPlaying: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onEnded: (e: SyntheticEvent<HTMLVideoElement>) => void;
+    readonly onError: (e: SyntheticEvent<HTMLVideoElement>) => void;
   };
 }
 

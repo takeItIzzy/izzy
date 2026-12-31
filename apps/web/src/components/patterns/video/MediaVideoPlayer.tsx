@@ -80,6 +80,7 @@ export function MediaVideoPlayer({
       <video
         ref={controller.videoRef}
         src={controller.videoSrc}
+        poster={controller.status !== 'idle' && showPosterImg ? posterUrl : undefined}
         playsInline
         autoPlay={controller.shouldAutoPlay}
         preload={controller.preload}

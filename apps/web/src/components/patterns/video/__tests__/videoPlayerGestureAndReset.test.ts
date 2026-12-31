@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  hasActiveVideoSource,
+  resetVideoElementSource,
+  startVideoPlaybackFromGesture,
+  togglePlayerFullscreen,
+  type GesturePlayVideoElement,
+  type ResettableVideoElement,
+  type WebkitFullscreenVideoElement,
+} from '../videoPlayerInteraction';
+
+describe('video switch unload, gesture playback, and webkit fullscreen guards', () => {
+  it('pauses, strips src, and reloads active video elements while skipping already-empty ones', () => {
+    const pause = vi.fn();
+    const removeAttribute = vi.fn();
+    const load = vi.fn();
+    const activeVideo: ResettableVideoElement = {
+      currentSrc: 'http://127.0.0.1/api/artifacts/a/raw',
+      readyState: 2,
+      paused: false,
+      getAttribute: () => '/api/artifacts/a/raw',
+      removeAttribute,
+      pause,
+      load,
+    };
+    expect(resetVideoElementSource(activeVideo)).toBe(true);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(removeAttribute).toHaveBeenCalledWith('src');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const idleLoad = vi.fn();
+    const idleVideo: ResettableVideoElement = {
+      currentSrc: '',
+      readyState: 0,
+      paused: true,
+      getAttribute: () => null,
+      removeAttribute: vi.fn(),
+      pause: vi.fn(),
+      load: idleLoad,
+    };
+    expect(resetVideoElementSource(idleVideo)).toBe(false);
+    expect(idleLoad).not.toHaveBeenCalled();
+
+    expect(hasActiveVideoSource({ getAttribute: () => null }, undefined)).toBe(false);
+    expect(hasActiveVideoSource({ getAttribute: () => '/api/artifacts/b/raw' }, undefined)).toBe(
+      true,
+    );
+    expect(hasActiveVideoSource({ getAttribute: () => null }, '/api/artifacts/b/raw')).toBe(true);
+  });
+
+  it('starts playback synchronously inside the user gesture stack and handles play errors', async () => {
+    const attrs = new Map<string, string>();
+    const play = vi.fn<GesturePlayVideoElement['play']>(() => Promise.resolve());
+    const load = vi.fn();
+    const video: GesturePlayVideoElement = {
+      playbackRate: 1,
+      muted: false,
+      getAttribute: (name) => attrs.get(name) ?? null,
+      setAttribute: (name, value) => {
+        attrs.set(name, value);
+      },
+      load,
+      play,
+    };
+    const onPlayBlocked = vi.fn();
+
+    expect(
+      startVideoPlaybackFromGesture(video, {
+        targetSrc: '/api/artifacts/v1/raw?quality=preview',
+        playbackRate: 1.5,
+        muted: true,
+        onPlayBlocked,
+      }),
+    ).toBe(true);
+    expect(attrs.get('src')).toBe('/api/artifacts/v1/raw?quality=preview');
+    expect(video.playbackRate).toBe(1.5);
+    expect(video.muted).toBe(true);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
+
+    expect(
+      startVideoPlaybackFromGesture(video, {
+        targetSrc: '/api/artifacts/v1/raw?quality=preview',
+        playbackRate: 1,
+        muted: false,
+        reloadOnSameSrc: true,
+        onPlayBlocked,
+      }),
+    ).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    play.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('abort'), { name: 'AbortError' })),
+    );
+    startVideoPlaybackFromGesture(video, {
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      onPlayBlocked,
+    });
+    await Promise.resolve();
+    expect(onPlayBlocked).not.toHaveBeenCalled();
+
+    play.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('blocked'), { name: 'NotAllowedError' })),
+    );
+    startVideoPlaybackFromGesture(video, {
+      targetSrc: '/api/artifacts/v1/raw',
+      playbackRate: 1,
+      muted: false,
+      onPlayBlocked,
+    });
+    await Promise.resolve();
+    expect(onPlayBlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it('catches synchronous InvalidStateError from webkitEnterFullscreen and exit errors', () => {
+    const enterThrowVideo: WebkitFullscreenVideoElement = {
+      webkitEnterFullscreen: vi.fn(() => {
+        throw new Error('InvalidStateError');
+      }),
+    };
+    expect(
+      togglePlayerFullscreen(
+        null,
+        enterThrowVideo,
+        null,
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)',
+      ),
+    ).toBe('unsupported');
+
+    const exitThrowVideo: WebkitFullscreenVideoElement = {
+      webkitDisplayingFullscreen: true,
+      webkitExitFullscreen: vi.fn(() => {
+        throw new Error('exit failed');
+      }),
+    };
+    expect(
+      togglePlayerFullscreen(
+        null,
+        exitThrowVideo,
+        null,
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)',
+      ),
+    ).toBe('exited');
+  });
+});

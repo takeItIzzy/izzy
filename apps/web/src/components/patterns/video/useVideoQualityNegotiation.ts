@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
-import type { PendingPlaybackIntent } from './videoPlayerInteraction';
+import {
+  startVideoPlaybackFromGesture,
+  unlockVideoElementForGesture,
+  type PendingPlaybackIntent,
+} from './videoPlayerInteraction';
 import type {
   VideoPlaybackRate,
   VideoPlayerStatus,
@@ -141,14 +145,17 @@ export function useVideoQualityNegotiation({
       targetSrc: string,
       resumeTime: number | null,
       shouldPlay: boolean,
+      commitOpts?: { readonly alreadyStarted?: boolean },
     ) => {
-      pendingIntentRef.current = {
-        targetSrc,
-        resumeTime,
-        shouldPlay,
-        playbackRate: playbackRateRef.current,
-        muted: mutedRef.current,
-      };
+      pendingIntentRef.current = commitOpts?.alreadyStarted
+        ? null
+        : {
+            targetSrc,
+            resumeTime,
+            shouldPlay,
+            playbackRate: playbackRateRef.current,
+            muted: mutedRef.current,
+          };
       setQualityState(nextQuality);
       onQualityChange?.(nextQuality);
       notifyStatus('loading');
@@ -252,8 +259,27 @@ export function useVideoQualityNegotiation({
     negotiateAbortRef.current = null;
     const saved = preparingResumeRef.current;
     preparingResumeRef.current = null;
-    commitQualityIntent('original', src, saved?.resumeTime ?? null, saved?.shouldPlay ?? true);
-  }, [commitQualityIntent, src]);
+    const resumeTime = saved?.resumeTime ?? null;
+    const shouldPlay = saved?.shouldPlay ?? true;
+    if (resumeTime === null && shouldPlay) {
+      const started = startVideoPlaybackFromGesture(videoRef.current, {
+        targetSrc: src,
+        playbackRate: playbackRateRef.current,
+        muted: mutedRef.current,
+        reloadOnSameSrc: statusRef.current === 'error',
+        onPlayBlocked: () => notifyStatus('paused'),
+      });
+      commitQualityIntent('original', src, null, true, { alreadyStarted: started });
+      return;
+    }
+    if (videoRef.current) {
+      if (videoRef.current.getAttribute('src') !== src) {
+        videoRef.current.setAttribute('src', src);
+      }
+      unlockVideoElementForGesture(videoRef.current);
+    }
+    commitQualityIntent('original', src, resumeTime, shouldPlay);
+  }, [commitQualityIntent, mutedRef, notifyStatus, playbackRateRef, src, statusRef, videoRef]);
 
   return {
     currentMeta,

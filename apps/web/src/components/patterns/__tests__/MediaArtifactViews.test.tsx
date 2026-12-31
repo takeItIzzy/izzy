@@ -1,67 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import {
-  ImageArtifactView,
-  syncVideoPlayback,
-  VideoArtifactView,
-  type VideoPlaybackController,
-} from '../MediaArtifactViews';
-
-function createMockVideo(overrides?: Partial<VideoPlaybackController>) {
-  const play = vi.fn<VideoPlaybackController['play']>(() => Promise.resolve());
-  const pause = vi.fn<VideoPlaybackController['pause']>();
-  const video: VideoPlaybackController = {
-    currentTime: 0,
-    readyState: 0,
-    play,
-    pause,
-    ...overrides,
-  };
-  return { video, play, pause };
-}
-
-describe('syncVideoPlayback', () => {
-  it('calls play when active and autoPlay are enabled', () => {
-    const { video, play, pause } = createMockVideo();
-    syncVideoPlayback(video, { active: true, autoPlay: true });
-    expect(play).toHaveBeenCalledTimes(1);
-    expect(pause).not.toHaveBeenCalled();
-  });
-
-  it('rewinds currentTime to 0 when re-entering an already-played video', () => {
-    const { video, play, pause } = createMockVideo({ readyState: 2, currentTime: 12.5 });
-    syncVideoPlayback(video, { active: true, autoPlay: true });
-    expect(video.currentTime).toBe(0);
-    expect(play).toHaveBeenCalledTimes(1);
-    expect(pause).not.toHaveBeenCalled();
-  });
-
-  it('pauses immediately when active is false and never calls play', () => {
-    const { video, play, pause } = createMockVideo({ readyState: 2, currentTime: 4 });
-    syncVideoPlayback(video, { active: false, autoPlay: true });
-    expect(pause).toHaveBeenCalledTimes(1);
-    expect(play).not.toHaveBeenCalled();
-  });
-
-  it('does nothing for inline default usage when active is undefined and autoPlay is false', () => {
-    const { video, play, pause } = createMockVideo();
-    syncVideoPlayback(video, { active: undefined, autoPlay: false });
-    expect(play).not.toHaveBeenCalled();
-    expect(pause).not.toHaveBeenCalled();
-  });
-
-  it('swallows rejected play promises gracefully', async () => {
-    const customPlay = vi.fn<VideoPlaybackController['play']>(() =>
-      Promise.reject(new Error('Autoplay blocked')),
-    );
-    const { video } = createMockVideo({
-      play: customPlay,
-    });
-    expect(() => syncVideoPlayback(video, { active: true, autoPlay: true })).not.toThrow();
-    expect(customPlay).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-  });
-});
+import { describe, expect, it } from 'vitest';
+import { ImageArtifactView, VideoArtifactView } from '../MediaArtifactViews';
 
 describe('VideoArtifactView', () => {
   it('sets autoPlay and preload="auto" when active and autoPlay are true', () => {

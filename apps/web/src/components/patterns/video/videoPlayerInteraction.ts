@@ -66,6 +66,94 @@ export function isAbortLikeError(error: unknown): boolean {
   );
 }
 
+export interface ResettableVideoElement {
+  readonly currentSrc?: string;
+  readonly readyState?: number;
+  readonly paused?: boolean;
+  getAttribute?(name: string): string | null;
+  removeAttribute(name: string): void;
+  pause(): void;
+  load(): void;
+}
+
+export interface GesturePlayVideoElement {
+  playbackRate: number;
+  muted: boolean;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  load(): void;
+  play(): Promise<void> | void;
+}
+
+export function hasActiveVideoSource(
+  video: { readonly getAttribute: (name: string) => string | null } | null,
+  videoSrc: string | undefined,
+): boolean {
+  return Boolean(videoSrc || video?.getAttribute('src'));
+}
+
+export function resetVideoElementSource(video: ResettableVideoElement | null): boolean {
+  if (!video) return false;
+  const hasLoadedMedia =
+    Boolean(video.currentSrc) ||
+    Boolean(video.getAttribute?.('src')) ||
+    (typeof video.readyState === 'number' && video.readyState > 0) ||
+    video.paused === false;
+  if (!hasLoadedMedia) return false;
+  video.pause();
+  video.removeAttribute('src');
+  try {
+    video.load();
+  } catch {
+    /* ignore environments without full HTMLMediaElement.load */
+  }
+  return true;
+}
+
+export function unlockVideoElementForGesture(video: { load(): void } | null): void {
+  if (!video) return;
+  try {
+    video.load();
+  } catch {
+    /* ignore environments without full HTMLMediaElement.load */
+  }
+}
+
+export function startVideoPlaybackFromGesture(
+  video: GesturePlayVideoElement | null,
+  opts: {
+    readonly targetSrc: string;
+    readonly playbackRate: VideoPlaybackRate;
+    readonly muted: boolean;
+    readonly reloadOnSameSrc?: boolean;
+    readonly onPlayBlocked: () => void;
+  },
+): boolean {
+  if (!video) return false;
+  const currentAttr = video.getAttribute('src');
+  if (currentAttr !== opts.targetSrc) {
+    video.setAttribute('src', opts.targetSrc);
+  } else if (opts.reloadOnSameSrc) {
+    unlockVideoElementForGesture(video);
+  }
+  video.playbackRate = opts.playbackRate;
+  video.muted = opts.muted;
+  try {
+    const result = video.play();
+    if (result && typeof result.catch === 'function') {
+      void result.catch((err: unknown) => {
+        if (!isAbortLikeError(err)) {
+          opts.onPlayBlocked();
+        }
+      });
+    }
+    return true;
+  } catch {
+    opts.onPlayBlocked();
+    return false;
+  }
+}
+
 export function shouldApplyPendingIntentImmediately(
   video: { readonly src?: string; readonly currentSrc?: string; readonly readyState: number },
   intent: PendingPlaybackIntent,
@@ -157,7 +245,11 @@ export function togglePlayerFullscreen(
     return 'exited';
   }
   if (video?.webkitDisplayingFullscreen) {
-    video.webkitExitFullscreen?.();
+    try {
+      video.webkitExitFullscreen?.();
+    } catch {
+      /* ignore WebKit exit errors */
+    }
     return 'exited';
   }
   if (!isIphoneUserAgent(userAgent)) {
@@ -171,8 +263,12 @@ export function togglePlayerFullscreen(
     }
   }
   if (video && typeof video.webkitEnterFullscreen === 'function') {
-    video.webkitEnterFullscreen();
-    return 'video';
+    try {
+      video.webkitEnterFullscreen();
+      return 'video';
+    } catch {
+      return 'unsupported';
+    }
   }
   return 'unsupported';
 }
