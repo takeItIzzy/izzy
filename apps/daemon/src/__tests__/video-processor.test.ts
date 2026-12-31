@@ -392,4 +392,47 @@ describe('VideoProcessor & media HTTP routes', () => {
       await container.close();
     }
   });
+
+  it('bounds concurrent poster extractions with its dedicated semaphore', async () => {
+    const dir = await makeDir();
+    const videos = await Promise.all(
+      [1, 2, 3, 4].map(async (idx) => {
+        const p = path.join(dir, `clip-${idx}.mp4`);
+        await fsp.writeFile(p, Buffer.alloc(16_384, idx));
+        return p;
+      }),
+    );
+    const mediaCache = createMediaCache({ rootDir: path.join(dir, 'poster-sem-media') });
+    let activeFfmpeg = 0;
+    let maxActiveFfmpeg = 0;
+
+    const imageProcessor = createImageProcessor({
+      mediaCache,
+      getToolchain: async () => makeToolchain({ sharpAvailable: false }),
+    });
+    const videoProcessor = createVideoProcessor({
+      mediaCache,
+      getToolchain: async () => makeToolchain({ sharpAvailable: false, ffprobePath: null }),
+      imageProcessor,
+      maxPosterConcurrency: 2,
+      runExec: async (_bin, args) => {
+        activeFfmpeg += 1;
+        maxActiveFfmpeg = Math.max(maxActiveFfmpeg, activeFfmpeg);
+        await new Promise((r) => setTimeout(r, 25));
+        await fsp.writeFile(args[args.length - 1]!, Buffer.alloc(128, 9));
+        activeFfmpeg -= 1;
+        return { stdout: '', stderr: '' };
+      },
+    });
+
+    try {
+      const results = await Promise.all(
+        videos.map((v) => videoProcessor.resolvePoster(v, 'video/mp4', 480)),
+      );
+      expect(results.every((r) => r !== null)).toBe(true);
+      expect(maxActiveFfmpeg).toBe(2);
+    } finally {
+      mediaCache.dispose();
+    }
+  });
 });

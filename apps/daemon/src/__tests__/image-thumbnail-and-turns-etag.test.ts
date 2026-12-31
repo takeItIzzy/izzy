@@ -256,6 +256,98 @@ describe('image processor and turns ETag revalidation', () => {
     }
   });
 
+  it('routes image/heic directly to sips even when sharp is available and caches the fallback result', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-thumb-heic-'));
+    tempDirs.push(tmp);
+    const heicPath = path.join(tmp, 'photo.heic');
+    await fs.writeFile(heicPath, Buffer.alloc(64 * 1024, 3));
+    const mediaCache = createMediaCache({ rootDir: path.join(tmp, 'media') });
+    let sharpCalls = 0;
+    let sipsCalls = 0;
+
+    const processor = createImageProcessor({
+      mediaCache,
+      getToolchain: async () =>
+        makeToolchain({
+          sharpAvailable: true,
+          sipsPath: '/usr/bin/sips',
+          capabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+        }),
+      loadSharpFn: async () => () => {
+        sharpCalls += 1;
+        throw new Error('HEIC unsupported');
+      },
+      runSips: async (_bin, args) => {
+        sipsCalls += 1;
+        await fs.writeFile(args[args.length - 1]!, Buffer.alloc(16 * 1024, 7));
+      },
+    });
+
+    try {
+      const first = await processor.resolve(heicPath, 'image/heic', { width: 480, format: 'webp' });
+      expect(first.mimeType).toBe('image/jpeg');
+      expect(first.filePath).toMatch(/\.jpg$/);
+      expect(sharpCalls).toBe(0);
+      expect(sipsCalls).toBe(1);
+
+      const second = await processor.resolve(heicPath, 'image/heic', { width: 480, format: 'webp' });
+      expect(second).toEqual(first);
+      expect(sharpCalls).toBe(0);
+      expect(sipsCalls).toBe(1);
+    } finally {
+      mediaCache.dispose();
+    }
+  });
+
+  it('falls back to sips and hits cache when sharp throws at encode time', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-thumb-fb-cache-'));
+    tempDirs.push(tmp);
+    const imgPath = path.join(tmp, 'sample.png');
+    await fs.writeFile(imgPath, Buffer.alloc(64 * 1024, 4));
+    const mediaCache = createMediaCache({ rootDir: path.join(tmp, 'media') });
+    let sharpCalls = 0;
+    let sipsCalls = 0;
+
+    const processor = createImageProcessor({
+      mediaCache,
+      getToolchain: async () =>
+        makeToolchain({
+          sharpAvailable: true,
+          sipsPath: '/usr/bin/sips',
+          capabilities: { imageWebp: true, videoPoster: false, videoPreview: false },
+        }),
+      loadSharpFn: async () => () => ({
+        rotate() { return this; },
+        resize() { return this; },
+        webp() { return this; },
+        png() { return this; },
+        jpeg() { return this; },
+        async toFile() {
+          sharpCalls += 1;
+          throw new Error('decode failed');
+        },
+      }),
+      runSips: async (_bin, args) => {
+        sipsCalls += 1;
+        await fs.writeFile(args[args.length - 1]!, Buffer.alloc(12 * 1024, 8));
+      },
+    });
+
+    try {
+      const first = await processor.resolve(imgPath, 'image/png', { width: 480, format: 'webp' });
+      expect(first.mimeType).toBe('image/png');
+      expect(sharpCalls).toBe(1);
+      expect(sipsCalls).toBe(1);
+
+      const second = await processor.resolve(imgPath, 'image/png', { width: 480, format: 'webp' });
+      expect(second).toEqual(first);
+      expect(sharpCalls).toBe(1);
+      expect(sipsCalls).toBe(1);
+    } finally {
+      mediaCache.dispose();
+    }
+  });
+
   it('returns weak ETag and 304 Not Modified on unchanged settled turns, and updates ETag on new turn', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-etag-'));
     tempDirs.push(tmp);

@@ -101,12 +101,29 @@ interface OutputSpec {
   readonly mimeType: string;
 }
 
+function computeCacheKey(
+  filePath: string,
+  mtimeMs: number,
+  sizeBytes: number,
+  width: number | null,
+  ext: 'webp' | 'png' | 'jpg',
+): string {
+  return createHash('sha256')
+    .update(`${filePath}\0${mtimeMs}\0${sizeBytes}\0${width ?? 'orig'}\0${ext}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
 function chooseOutputSpec(
   normalizedMime: string,
   width: number | null | undefined,
   format: ImageOutputFormat | undefined,
   toolchain: HostMediaToolchain,
 ): OutputSpec | null {
+  // Prebuilt @img/sharp-libvips-darwin-arm64 only ships AVIF (no HEIC/HEVC decode).
+  if (normalizedMime === 'image/heic' && toolchain.sipsPath) {
+    return { backend: 'sips', ext: 'jpg', mimeType: 'image/jpeg' };
+  }
   if (toolchain.sharpAvailable) {
     if (format === 'webp' || normalizedMime === 'image/webp') {
       return { backend: 'sharp', ext: 'webp', mimeType: 'image/webp' };
@@ -180,26 +197,42 @@ export function createImageProcessor(opts: {
     srcPath: string,
     destPath: string,
     ext: 'png' | 'jpg',
-    width: number,
+    width: number | null | undefined,
   ): Promise<void> {
     const format = ext === 'png' ? 'png' : 'jpeg';
+    const resizeArgs = width && width > 0 ? ['-Z', String(width)] : [];
     const args =
       ext === 'png'
-        ? ['-s', 'format', format, '-Z', String(width), srcPath, '--out', destPath]
-        : [
-            '-s',
-            'format',
-            format,
-            '-s',
-            'formatOptions',
-            '82',
-            '-Z',
-            String(width),
-            srcPath,
-            '--out',
-            destPath,
-          ];
+        ? ['-s', 'format', format, ...resizeArgs, srcPath, '--out', destPath]
+        : ['-s', 'format', format, '-s', 'formatOptions', '82', ...resizeArgs, srcPath, '--out', destPath];
     await runSips(sipsPath, args, 10_000);
+  }
+
+  async function resolveWithSipsFallback(params: {
+    readonly sipsPath: string;
+    readonly srcPath: string;
+    readonly sourceSize: number;
+    readonly key: string;
+    readonly filename: string;
+    readonly ext: 'png' | 'jpg';
+    readonly mimeType: string;
+    readonly width: number | null;
+    readonly original: ResolvedAssetFile;
+  }): Promise<ResolvedAssetFile> {
+    const tmpPath = await mediaCache.createTempPath('images', params.key, params.ext);
+    try {
+      await runSipsEncode(params.sipsPath, params.srcPath, tmpPath, params.ext, params.width);
+      const outStat = await fsp.stat(tmpPath);
+      if (!outStat.isFile() || outStat.size === 0 || outStat.size >= params.sourceSize) {
+        await fsp.unlink(tmpPath).catch(() => {});
+        return params.original;
+      }
+      const committed = await mediaCache.commitTempFile(tmpPath, 'images', params.filename);
+      return committed ? { filePath: committed.filePath, mimeType: params.mimeType } : params.original;
+    } catch {
+      await fsp.unlink(tmpPath).catch(() => {});
+      return params.original;
+    }
   }
 
   return {
@@ -235,15 +268,39 @@ export function createImageProcessor(opts: {
         return original;
       }
 
-      const key = createHash('sha256')
-        .update(`${filePath}\0${stat.mtimeMs}\0${stat.size}\0${width ?? 'orig'}\0${spec.ext}`)
-        .digest('hex')
-        .slice(0, 24);
+      const key = computeCacheKey(filePath, stat.mtimeMs, stat.size, width, spec.ext);
       const filename = `${key}.${spec.ext}`;
+      const fallbackSpec: { readonly ext: 'png' | 'jpg'; readonly mimeType: string; readonly key: string; readonly filename: string } | null =
+        spec.backend === 'sharp' && toolchain.sipsPath && width
+          ? (() => {
+              const ext: 'png' | 'jpg' = normalizedMime === 'image/png' ? 'png' : 'jpg';
+              const fbKey = computeCacheKey(filePath, stat.mtimeMs, stat.size, width, ext);
+              return {
+                ext,
+                mimeType: ext === 'png' ? 'image/png' : 'image/jpeg',
+                key: fbKey,
+                filename: `${fbKey}.${ext}`,
+              };
+            })()
+          : null;
 
-      const hit = await mediaCache.getHit('images', filename);
-      if (hit) {
-        return { filePath: hit.filePath, mimeType: spec.mimeType };
+      const lookupCached = async (): Promise<ResolvedAssetFile | null> => {
+        const hit = await mediaCache.getHit('images', filename);
+        if (hit) {
+          return { filePath: hit.filePath, mimeType: spec.mimeType };
+        }
+        if (fallbackSpec) {
+          const fbHit = await mediaCache.getHit('images', fallbackSpec.filename);
+          if (fbHit) {
+            return { filePath: fbHit.filePath, mimeType: fallbackSpec.mimeType };
+          }
+        }
+        return null;
+      };
+
+      const initialHit = await lookupCached();
+      if (initialHit) {
+        return initialHit;
       }
 
       const pending = inFlight.get(filename);
@@ -252,66 +309,61 @@ export function createImageProcessor(opts: {
       const buildPromise = (async (): Promise<ResolvedAssetFile> => {
         try {
           return await semaphore.run(async () => {
-            const recheck = await mediaCache.getHit('images', filename);
+            const recheck = await lookupCached();
             if (recheck) {
-              return { filePath: recheck.filePath, mimeType: spec.mimeType };
+              return recheck;
             }
 
-            const tmpPath = await mediaCache.createTempPath('images', key, spec.ext);
-            try {
-              if (spec.backend === 'sharp') {
+            if (spec.backend === 'sharp') {
+              const tmpPath = await mediaCache.createTempPath('images', key, spec.ext);
+              try {
                 const sharpFn = await getSharp();
                 if (sharpFn) {
                   await runSharpEncode(sharpFn, filePath, tmpPath, spec.ext, width);
-                } else if (toolchain.sipsPath && width) {
-                  const fallbackExt = normalizedMime === 'image/png' ? 'png' : 'jpg';
-                  const fallbackMime = fallbackExt === 'png' ? 'image/png' : 'image/jpeg';
-                  const fallbackTmp = await mediaCache.createTempPath('images', key, fallbackExt);
-                  try {
-                    await runSipsEncode(toolchain.sipsPath, filePath, fallbackTmp, fallbackExt, width);
-                    const fbStat = await fsp.stat(fallbackTmp);
-                    if (!fbStat.isFile() || fbStat.size === 0 || fbStat.size >= stat.size) {
-                      await fsp.unlink(fallbackTmp).catch(() => {});
-                      return original;
-                    }
-                    const fbCommitted = await mediaCache.commitTempFile(
-                      fallbackTmp,
-                      'images',
-                      `${key}.${fallbackExt}`,
-                    );
-                    return fbCommitted
-                      ? { filePath: fbCommitted.filePath, mimeType: fallbackMime }
-                      : original;
-                  } catch {
-                    await fsp.unlink(fallbackTmp).catch(() => {});
+                  const outStat = await fsp.stat(tmpPath);
+                  if (!outStat.isFile() || outStat.size === 0 || outStat.size >= stat.size) {
+                    await fsp.unlink(tmpPath).catch(() => {});
                     return original;
                   }
-                } else {
-                  return original;
+                  const committed = await mediaCache.commitTempFile(tmpPath, 'images', filename);
+                  return committed
+                    ? { filePath: committed.filePath, mimeType: spec.mimeType }
+                    : original;
                 }
-              } else if (toolchain.sipsPath && width) {
-                await runSipsEncode(
-                  toolchain.sipsPath,
-                  filePath,
-                  tmpPath,
-                  spec.ext === 'png' ? 'png' : 'jpg',
-                  width,
-                );
-              } else {
-                return original;
-              }
-
-              const outStat = await fsp.stat(tmpPath);
-              if (!outStat.isFile() || outStat.size === 0 || outStat.size >= stat.size) {
                 await fsp.unlink(tmpPath).catch(() => {});
-                return original;
+              } catch {
+                await fsp.unlink(tmpPath).catch(() => {});
               }
-              const committed = await mediaCache.commitTempFile(tmpPath, 'images', filename);
-              return committed ? { filePath: committed.filePath, mimeType: spec.mimeType } : original;
-            } catch {
-              await fsp.unlink(tmpPath).catch(() => {});
+              if (fallbackSpec && toolchain.sipsPath) {
+                return resolveWithSipsFallback({
+                  sipsPath: toolchain.sipsPath,
+                  srcPath: filePath,
+                  sourceSize: stat.size,
+                  key: fallbackSpec.key,
+                  filename: fallbackSpec.filename,
+                  ext: fallbackSpec.ext,
+                  mimeType: fallbackSpec.mimeType,
+                  width,
+                  original,
+                });
+              }
               return original;
             }
+
+            if (toolchain.sipsPath && (width || normalizedMime === 'image/heic')) {
+              return resolveWithSipsFallback({
+                sipsPath: toolchain.sipsPath,
+                srcPath: filePath,
+                sourceSize: stat.size,
+                key,
+                filename,
+                ext: spec.ext === 'png' ? 'png' : 'jpg',
+                mimeType: spec.mimeType,
+                width,
+                original,
+              });
+            }
+            return original;
           });
         } finally {
           inFlight.delete(filename);

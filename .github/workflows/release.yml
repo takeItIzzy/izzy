@@ -121,7 +121,7 @@ jobs:
           cat <<EOF > /tmp/release-notes.md
           ### 下载安装（macOS Apple Silicon）
 
-          当前官方预编译 DMG **仅支持 Apple Silicon（`arm64`）**；其他平台或 Intel Mac 可从源码构建运行。
+          当前官方预编译 DMG **仅支持 Apple Silicon（\`arm64\`）**；其他平台或 Intel Mac 可从源码构建运行。
 
           - **Apple Silicon（M1–M4）**：\`Izzy-${TAG}-mac-arm64.dmg\`
           - **校验文件**：\`SHA256SUMS.txt\`

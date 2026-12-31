@@ -112,6 +112,7 @@ export function createVideoProcessor(opts: {
   readonly getToolchain: () => Promise<HostMediaToolchain>;
   readonly imageProcessor: ImageProcessor;
   readonly maxConcurrency?: number;
+  readonly maxPosterConcurrency?: number;
   readonly runExec?: MediaExecFn;
   readonly checkFastStart?: (filePath: string) => Promise<boolean>;
 }): VideoProcessor {
@@ -120,10 +121,12 @@ export function createVideoProcessor(opts: {
     getToolchain,
     imageProcessor,
     maxConcurrency = 2,
+    maxPosterConcurrency = 4,
     runExec = defaultMediaExec,
     checkFastStart = isMp4FastStart,
   } = opts;
   const semaphore = new AsyncSemaphore(maxConcurrency);
+  const posterSemaphore = new AsyncSemaphore(maxPosterConcurrency);
   const probeCache = new Map<string, RawVideoProbe>();
   const rejectedKeys = new Set<string>();
   const posterInFlight = new Map<string, Promise<ResolvedAssetFile | null>>();
@@ -261,64 +264,70 @@ export function createVideoProcessor(opts: {
 
       const buildPromise = (async (): Promise<ResolvedAssetFile | null> => {
         try {
-          if (toolchain.ffmpegPath) {
-            const probe = await probeRaw(filePath, mimeType, stat.mtimeMs, stat.size, toolchain);
-            const primarySeek = probe.durationSec !== null && probe.durationSec < 0.5 ? '0' : '0.5';
-            const tmpFrame = await mediaCache.createTempPath('posters', `${key}-frame`, 'jpg');
-            try {
-              const extractAt = async (seek: string): Promise<boolean> => {
-                try {
-                  await runExec(
-                    toolchain.ffmpegPath!,
-                    ['-y', '-ss', seek, '-i', filePath, '-frames:v', '1', '-q:v', '2', tmpFrame],
-                    POSTER_TIMEOUT_MS,
-                  );
-                  const frameStat = await fsp.stat(tmpFrame);
-                  return frameStat.isFile() && frameStat.size > 0;
-                } catch {
-                  return false;
+          return await posterSemaphore.run(async () => {
+            const recheck = await mediaCache.getHit('posters', filename);
+            if (recheck) {
+              return { filePath: recheck.filePath, mimeType: targetMime };
+            }
+            if (toolchain.ffmpegPath) {
+              const probe = await probeRaw(filePath, mimeType, stat.mtimeMs, stat.size, toolchain);
+              const primarySeek = probe.durationSec !== null && probe.durationSec < 0.5 ? '0' : '0.5';
+              const tmpFrame = await mediaCache.createTempPath('posters', `${key}-frame`, 'jpg');
+              try {
+                const extractAt = async (seek: string): Promise<boolean> => {
+                  try {
+                    await runExec(
+                      toolchain.ffmpegPath!,
+                      ['-y', '-ss', seek, '-i', filePath, '-frames:v', '1', '-q:v', '2', tmpFrame],
+                      POSTER_TIMEOUT_MS,
+                    );
+                    const frameStat = await fsp.stat(tmpFrame);
+                    return frameStat.isFile() && frameStat.size > 0;
+                  } catch {
+                    return false;
+                  }
+                };
+                const ok =
+                  (await extractAt(primarySeek)) || (primarySeek !== '0' && (await extractAt('0')));
+                if (ok) {
+                  return await imageProcessor.encodeDerivedImage(tmpFrame, {
+                    namespace: 'posters',
+                    cacheKey: key,
+                    width,
+                    format,
+                  });
                 }
-              };
-              const ok =
-                (await extractAt(primarySeek)) || (primarySeek !== '0' && (await extractAt('0')));
-              if (ok) {
-                return await imageProcessor.encodeDerivedImage(tmpFrame, {
-                  namespace: 'posters',
-                  cacheKey: key,
-                  width,
-                  format,
-                });
+              } finally {
+                await fsp.unlink(tmpFrame).catch(() => {});
               }
-            } finally {
-              await fsp.unlink(tmpFrame).catch(() => {});
             }
-          }
 
-          if (toolchain.qlmanagePath) {
-            const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'izzy-qlposter-'));
-            try {
-              await runExec(
-                toolchain.qlmanagePath,
-                ['-t', '-s', String(width), '-o', tmpDir, filePath],
-                POSTER_TIMEOUT_MS,
-              );
-              const generatedPng = await findFirstPng(tmpDir);
-              if (generatedPng) {
-                return await imageProcessor.encodeDerivedImage(generatedPng, {
-                  namespace: 'posters',
-                  cacheKey: key,
-                  width,
-                  format,
-                });
+            if (toolchain.qlmanagePath) {
+              const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'izzy-qlposter-'));
+              try {
+                await runExec(
+                  toolchain.qlmanagePath,
+                  ['-t', '-s', String(width), '-o', tmpDir, filePath],
+                  POSTER_TIMEOUT_MS,
+                );
+                const generatedPng = await findFirstPng(tmpDir);
+                if (generatedPng) {
+                  return await imageProcessor.encodeDerivedImage(generatedPng, {
+                    namespace: 'posters',
+                    cacheKey: key,
+                    width,
+                    format,
+                  });
+                }
+              } catch {
+                return null;
+              } finally {
+                await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
               }
-            } catch {
-              return null;
-            } finally {
-              await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
             }
-          }
 
-          return null;
+            return null;
+          });
         } finally {
           posterInFlight.delete(filename);
         }
