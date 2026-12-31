@@ -241,6 +241,36 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('navigation', { name: '主导航' }).waitFor({ state: 'visible' });
 
+    // 3b. Rotating a touch phone between landscape (932x430) and portrait (430x932) stays in mobile shell
+    await page.setViewportSize({ width: 932, height: 430 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(
+      await page.getByRole('navigation', { name: '主导航' }).isVisible(),
+      true,
+      'Expected mobile navigation to stay visible in phone landscape (932x430)',
+    );
+    assert.equal(
+      await page.locator('[data-main-shell="center"]').count(),
+      0,
+      'Expected desktop shell not to mount in phone landscape (932x430)',
+    );
+
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(
+      await page.getByRole('navigation', { name: '主导航' }).isVisible(),
+      true,
+      'Expected mobile navigation to remain visible after rotating back to portrait (430x932)',
+    );
+    assert.equal(
+      await page.locator('[data-main-shell="center"]').count(),
+      0,
+      'Expected desktop shell not to mount after rotating back to portrait (430x932)',
+    );
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
     // 4. Create workspace via '+' -> verify directory browser lists sampleDir -> send streamed turn
     await page.getByRole('button', { name: '新建工作区' }).click();
     const composer = page.locator('[data-mobile-composer-input]');
