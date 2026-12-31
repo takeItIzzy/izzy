@@ -16,6 +16,7 @@ import {
   resolveSurfaceSingleTapAction,
   resolveTapHalfZone,
   shouldIgnoreSurfaceTap,
+  shouldRevealControlsOnPointerMove,
   togglePlayerFullscreen,
   type FullscreenCapableDocument,
   type SurfaceTapRecord,
@@ -55,6 +56,7 @@ export function useVideoSurfaceGestures(opts: {
   const feedbackTimerRef = useRef<number | null>(null);
   const feedbackNonceRef = useRef(0);
   const lastPointerTypeRef = useRef('');
+  const controlsVisibleOnPointerDownRef = useRef<boolean | null>(null);
   const lastTapRef = useRef<SurfaceTapRecord | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
 
@@ -81,6 +83,7 @@ export function useVideoSurfaceGestures(opts: {
 
   const clearPendingTap = useCallback(() => {
     lastTapRef.current = null;
+    controlsVisibleOnPointerDownRef.current = null;
     if (singleTapTimerRef.current !== null && typeof window !== 'undefined') {
       window.clearTimeout(singleTapTimerRef.current);
       singleTapTimerRef.current = null;
@@ -180,21 +183,40 @@ export function useVideoSurfaceGestures(opts: {
   }, [containerRef, revealControls, videoRef]);
 
   const runSingleSurfaceTap = useCallback(
-    (isTouch: boolean) => {
-      const action = resolveSurfaceSingleTapAction({ status, controlsVisible, isTouch });
+    (isTouch: boolean, tapControlsVisible: boolean) => {
+      const action = resolveSurfaceSingleTapAction({
+        status,
+        controlsVisible: tapControlsVisible,
+        isTouch,
+      });
       if (action === 'play') handlersRef.current.play();
       else if (action === 'pause') handlersRef.current.pause();
       else if (action === 'reveal_controls') revealControls();
     },
-    [controlsVisible, handlersRef, revealControls, status],
+    [handlersRef, revealControls, status],
   );
 
-  const handleSurfacePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    lastPointerTypeRef.current = event.pointerType;
-  }, []);
+  const handleSurfacePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      lastPointerTypeRef.current = event.pointerType;
+      controlsVisibleOnPointerDownRef.current = controlsVisible;
+    },
+    [controlsVisible],
+  );
+
+  const handleSurfacePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (shouldRevealControlsOnPointerMove(event.pointerType)) {
+        revealControls();
+      }
+    },
+    [revealControls],
+  );
 
   const handleSurfaceClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
+      const tapControlsVisible = controlsVisibleOnPointerDownRef.current ?? controlsVisible;
+      controlsVisibleOnPointerDownRef.current = null;
       if (shouldIgnoreSurfaceTap(event.target) || status === 'preparing' || status === 'error') {
         return;
       }
@@ -212,7 +234,7 @@ export function useVideoSurfaceGestures(opts: {
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(pointer: coarse)').matches);
       if (!isTouch) {
-        runSingleSurfaceTap(false);
+        runSingleSurfaceTap(false, tapControlsVisible);
         return;
       }
       const transition = classifyTapTransition(lastTapRef.current, {
@@ -234,11 +256,11 @@ export function useVideoSurfaceGestures(opts: {
       if (typeof window !== 'undefined') {
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
-          runSingleSurfaceTap(true);
+          runSingleSurfaceTap(true, tapControlsVisible);
         }, DOUBLE_TAP_WINDOW_MS);
       }
     },
-    [clearPendingTap, handlersRef, runSingleSurfaceTap, status],
+    [clearPendingTap, controlsVisible, handlersRef, runSingleSurfaceTap, status],
   );
 
   const handleKeyDown = useCallback(
@@ -265,6 +287,7 @@ export function useVideoSurfaceGestures(opts: {
     clearPendingTap,
     toggleFullscreen,
     handleSurfacePointerDown,
+    handleSurfacePointerMove,
     handleSurfaceClick,
     handleKeyDown,
   };

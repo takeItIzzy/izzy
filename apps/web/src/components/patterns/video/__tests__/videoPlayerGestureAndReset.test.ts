@@ -6,6 +6,7 @@ import {
   resolveSurfaceSingleTapAction,
   resolveVideoAspectRatio,
   runGestureVideoPlay,
+  shouldRevealControlsOnPointerMove,
   startVideoPlaybackFromGesture,
   togglePlayerFullscreen,
   type GesturePlayVideoElement,
@@ -429,5 +430,12 @@ describe('video switch unload, gesture playback, and webkit fullscreen guards', 
     expect(
       resolveSurfaceSingleTapAction({ status: 'error', controlsVisible: true, isTouch: false }),
     ).toBe('none');
+  });
+
+  it('reveals controls on mouse pointermove only and ignores touch/pen pointermove jitter', () => {
+    expect(shouldRevealControlsOnPointerMove('mouse')).toBe(true);
+    expect(shouldRevealControlsOnPointerMove('')).toBe(true);
+    expect(shouldRevealControlsOnPointerMove('touch')).toBe(false);
+    expect(shouldRevealControlsOnPointerMove('pen')).toBe(false);
   });
 });

@@ -479,3 +479,7 @@ export function resolveSurfaceSingleTapAction(opts: {
   }
   return 'none';
 }
+
+export function shouldRevealControlsOnPointerMove(pointerType: string): boolean {
+  return pointerType !== 'touch' && pointerType !== 'pen';
+}

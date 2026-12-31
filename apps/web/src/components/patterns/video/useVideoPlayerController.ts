@@ -491,6 +491,7 @@ export function useVideoPlayerController({
     revealControls,
     setControlsPinned: gestures.setControlsPinned,
     handleSurfacePointerDown: gestures.handleSurfacePointerDown,
+    handleSurfacePointerMove: gestures.handleSurfacePointerMove,
     handleSurfaceClick: gestures.handleSurfaceClick,
     handleKeyDown: gestures.handleKeyDown,
     videoEvents,

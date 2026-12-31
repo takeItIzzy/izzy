@@ -119,6 +119,7 @@ export interface VideoPlayerController {
   readonly revealControls: () => void;
   readonly setControlsPinned: (pinned: boolean) => void;
   readonly handleSurfacePointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly handleSurfacePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   readonly handleSurfaceClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
   readonly handleKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   readonly videoEvents: {

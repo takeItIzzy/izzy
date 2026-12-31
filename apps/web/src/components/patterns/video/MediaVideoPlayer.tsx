@@ -91,7 +91,7 @@ export function MediaVideoPlayer({
       data-player-status={controller.status}
       data-player-quality={controller.quality}
       style={containerStyle}
-      onPointerMove={controller.revealControls}
+      onPointerMove={controller.handleSurfacePointerMove}
       onPointerDown={controller.handleSurfacePointerDown}
       onFocusCapture={controller.revealControls}
       onKeyDown={controller.handleKeyDown}
