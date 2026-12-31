@@ -1,6 +1,10 @@
 import type { Session } from '@izzy/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { SessionStatusCard } from '@/components/patterns/SessionStatusCard';
+import {
+  openDesktopSession,
+  useWorkbenchNavigation,
+} from '@/features/navigation/WorkbenchNavigationContext';
 import { resolveSessionCardViewModel } from '@/features/workspaces/sessionStatusCardSelector';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -29,23 +33,7 @@ export async function navigateToReferencedSession(opts: {
     opts.onOpenSession(opts.workspaceId, opts.sessionId);
     return;
   }
-  const store = useWorkbenchStore.getState();
-  if (opts.kind === 'workflow_node') {
-    store.openWorkflowNodeSession(opts.sessionId);
-    return;
-  }
-  if (!store.workspacesById[opts.workspaceId]) return;
-  if (store.mainView !== 'workspace' || store.activeWorkspaceId !== opts.workspaceId) {
-    await store.selectWorkspace(opts.workspaceId);
-  }
-  const latest = useWorkbenchStore.getState();
-  const ses = latest.sessionsById[opts.sessionId];
-  const isArchived = latest.workspacesById[opts.workspaceId]?.status === 'archived';
-  if (ses?.closedAt !== undefined && !isArchived) {
-    await latest.reopenSessionTab(opts.sessionId);
-  } else {
-    await latest.selectSessionTab(opts.workspaceId, opts.sessionId);
-  }
+  await openDesktopSession(opts.workspaceId, opts.sessionId);
 }
 
 export function InlineSessionCard({
@@ -54,6 +42,7 @@ export function InlineSessionCard({
   onOpenOriginSession,
   onOpenSession,
 }: InlineSessionCardProps) {
+  const nav = useWorkbenchNavigation();
   const data = useWorkbenchStore(
     useShallow((s) => {
       const session = s.sessionsById[sessionId];
@@ -83,8 +72,8 @@ export function InlineSessionCard({
       sessionId,
       workspaceId: data.workspaceId,
       kind: data.kind,
-      onOpenOriginSession,
-      onOpenSession,
+      onOpenOriginSession: onOpenOriginSession ?? nav.openSideSession,
+      onOpenSession: onOpenSession ?? nav.openSession,
     });
   };
 

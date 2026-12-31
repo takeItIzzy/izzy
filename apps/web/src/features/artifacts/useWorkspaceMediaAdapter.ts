@@ -15,6 +15,7 @@ import {
   resolveRemoteDetailImageUrl,
   resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
   openLocalTarget,
@@ -174,8 +175,10 @@ export function useWorkspaceMediaAdapter(opts: {
   readonly readOnly?: boolean;
   readonly turnId?: string;
   readonly turnIsRunning?: boolean;
+  readonly onOpenArtifact?: (artifactId: string) => void;
 }): MarkdownMediaAdapter {
-  const { workspaceId, readOnly, turnId, turnIsRunning } = opts;
+  const { workspaceId, readOnly, turnId, turnIsRunning, onOpenArtifact } = opts;
+  const nav = useWorkbenchNavigation();
   const workspace = useWorkbenchStore((s) =>
     workspaceId ? s.workspacesById[workspaceId] : undefined,
   );
@@ -194,8 +197,6 @@ export function useWorkspaceMediaAdapter(opts: {
   );
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
   const mediaCapabilities = useWorkbenchStore((s) => s.mediaCapabilities);
-  const openArtifactInDrawer = useWorkbenchStore((s) => s.openArtifactInDrawer);
-  const openEphemeralPreview = useWorkbenchStore((s) => s.openEphemeralPreview);
 
   const subscribeResolver = useCallback(
     (listener: () => void) =>
@@ -243,12 +244,23 @@ export function useWorkspaceMediaAdapter(opts: {
     [workspaceId],
   );
 
+  const handleOpenArtifact = useCallback(
+    (artifactId: string) => {
+      if (onOpenArtifact) {
+        onOpenArtifact(artifactId);
+      } else {
+        nav.openArtifact(artifactId, workspaceId ? { workspaceId } : undefined);
+      }
+    },
+    [nav, onOpenArtifact, workspaceId],
+  );
+
   const onOpenLocalTarget = useCallback(
     (rawTarget: string) => {
       if (!workspaceId) return;
-      void openLocalTarget(workspaceId, rawTarget, openEphemeralPreview);
+      void openLocalTarget(workspaceId, rawTarget, nav.openLocalFilePreview);
     },
-    [openEphemeralPreview, workspaceId],
+    [nav.openLocalFilePreview, workspaceId],
   );
 
   return useMemo<MarkdownMediaAdapter>(
@@ -367,19 +379,21 @@ export function useWorkspaceMediaAdapter(opts: {
         workspaceMediaResolver.enqueue(workspaceId, rawTarget, label, isReadOnly, turnId);
       },
 
+      openActionVariant: nav.host === 'mobile' ? 'preview' : 'drawer',
       onPreviewImage: setLightboxArtifact,
-      onOpenArtifact: openArtifactInDrawer,
+      onOpenArtifact: handleOpenArtifact,
       ...(workspaceId ? { onOpenLocalTarget } : {}),
       ...(revealEnabled ? { onRevealArtifact, onRevealLocalTarget } : {}),
     }),
     [
       artifactIndex,
+      handleOpenArtifact,
       isReadOnly,
       mediaCapabilities,
+      nav.host,
       onOpenLocalTarget,
       onRevealArtifact,
       onRevealLocalTarget,
-      openArtifactInDrawer,
       resolverSnapshot,
       revealEnabled,
       setLightboxArtifact,

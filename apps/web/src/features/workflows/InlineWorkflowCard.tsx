@@ -4,6 +4,7 @@ import { ArrowRight, Check, ChevronRight, Layers, Play, Workflow } from 'lucide-
 import { AuraSurfaceLayer } from '@/components/patterns/aura/AuraSurfaceLayer';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Button } from '@/components/ui/button';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
@@ -44,7 +45,7 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
       parent.nodeStates[child.parentNodeId]?.waitingSubworkflowRunId === child.id
     );
   });
-  const selectWorkflowRunTab = useWorkbenchStore((s) => s.selectWorkflowRunTab);
+  const nav = useWorkbenchNavigation();
   const startDraftWorkflowRun = useWorkbenchStore((s) => s.startDraftWorkflowRun);
 
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -79,9 +80,9 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
 
   if (!run) return null;
 
+  const effectiveOpenRun = onOpenRun ?? nav.openWorkflowRun;
   const openRun = () => {
-    if (onOpenRun) onOpenRun(run.workspaceId, run.id);
-    else selectWorkflowRunTab(run.workspaceId, run.id);
+    effectiveOpenRun(run.workspaceId, run.id);
   };
 
   if (run.status === 'draft') {
@@ -124,7 +125,7 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
                   startDraftWorkflowRun,
                   getActiveRunByWorkspace: () =>
                     useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace,
-                  onOpenRun,
+                  onOpenRun: effectiveOpenRun,
                 })
               }
               className="h-7 gap-1 rounded-full px-3 text-[11.5px]"

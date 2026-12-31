@@ -387,7 +387,6 @@ describe('MobileChatStream and MobileChatScreen scroll integration', () => {
         workspaceId={ws.id}
         sessionId={session.id}
         turns={[turn]}
-        onOpenArtifactPreview={() => {}}
         onOpenSideChat={() => {}}
       />,
     );

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { type Annotation, type MessageOrigin, type Turn } from '@izzy/shared';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -6,9 +6,9 @@ import { openExternalUrl } from '@/api/desktopBridge';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { CopyIconButton } from '@/components/patterns/CopyIconButton';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { InlineTaskCard } from '@/features/tasks/InlineTaskCard';
 import { InlineWorkflowCard } from '@/features/workflows/InlineWorkflowCard';
-import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
 import {
   collectInlineMediaArtifactIds,
   useWorkspaceMediaAdapter,
@@ -79,8 +79,19 @@ export const MessageTurn = memo(function MessageTurn({
       selectReferencedWorkflowRuns(s.workflowRunsById, turnRefIds.wakeupChildRunIds),
     ),
   );
+  const nav = useWorkbenchNavigation();
   const store = useWorkbenchStore.getState();
-  const effectiveOpenUrl = onOpenUrl ?? store.openUrlInBrowser;
+  const effectiveOpenSideSession = onOpenOriginSession ?? nav.openSideSession;
+  const effectiveOpenSession = onOpenSession ?? nav.openSession;
+  const effectiveOpenWorkflowRun = onOpenWorkflowRun ?? nav.openWorkflowRun;
+  const effectiveOpenButler = onOpenButler ?? nav.openButler;
+  const effectiveOpenUrl = useCallback(
+    (url: string) => {
+      if (onOpenUrl) onOpenUrl(url);
+      else nav.openUrl(url, sessionWorkspaceId ? { workspaceId: sessionWorkspaceId } : undefined);
+    },
+    [nav, onOpenUrl, sessionWorkspaceId],
+  );
   const rawTurnAnnotations = useWorkbenchStore((s) =>
     enableAnnotations ? s.annotationsByTurn[turn.id] : undefined,
   );
@@ -99,6 +110,7 @@ export const MessageTurn = memo(function MessageTurn({
     readOnly: sessionKind === 'side',
     turnId: turn.id,
     turnIsRunning: isRunning,
+    onOpenArtifact,
   });
 
   const [processExpanded, setProcessExpanded] = useState(false);
@@ -168,27 +180,19 @@ export const MessageTurn = memo(function MessageTurn({
       origin,
       sessionsById,
       workflowRunsById,
-      Boolean(onOpenOriginSession),
+      Boolean(effectiveOpenSideSession),
     );
     if (!target) return;
     if (target.kind === 'side') {
-      onOpenOriginSession?.(target.sessionId);
+      effectiveOpenSideSession?.(target.sessionId);
     } else if (target.kind === 'session') {
-      if (onOpenSession) onOpenSession(target.workspaceId, target.sessionId);
-      else store.openWorkflowNodeSession(target.sessionId);
+      effectiveOpenSession(target.workspaceId, target.sessionId);
     } else if (target.kind === 'node') {
-      store.openWorkflowNodeSession(target.sessionId);
+      effectiveOpenSession(sessionWorkspaceId ?? '', target.sessionId);
     } else if (target.kind === 'workflow') {
-      if (onOpenWorkflowRun) onOpenWorkflowRun(target.workspaceId, target.runId);
-      else
-        store.openWorkflowRunPath(
-          target.workspaceId,
-          selectRunAncestryPath(workflowRunsById, target.runId),
-        );
-    } else if (onOpenButler) {
-      onOpenButler();
+      effectiveOpenWorkflowRun(target.workspaceId, target.runId);
     } else {
-      store.openButler();
+      effectiveOpenButler();
     }
   };
   const hasUserCopyText = userMessages.some((msg) => msg.text.trim().length > 0);
@@ -227,7 +231,7 @@ export const MessageTurn = memo(function MessageTurn({
         compact={compact}
         onPreviewAttachment={store.setLightboxArtifact}
         onJumpToAnchor={onJumpToAnchor}
-        onOpenOriginSession={onOpenOriginSession}
+        onOpenOriginSession={effectiveOpenSideSession}
         onOpenOrigin={handleOpenOrigin}
       />
 
@@ -387,7 +391,7 @@ export const MessageTurn = memo(function MessageTurn({
                     compact={compact}
                     onPreviewAttachment={store.setLightboxArtifact}
                     onJumpToAnchor={onJumpToAnchor}
-                    onOpenOriginSession={onOpenOriginSession}
+                    onOpenOriginSession={effectiveOpenSideSession}
                   />
                 );
               }

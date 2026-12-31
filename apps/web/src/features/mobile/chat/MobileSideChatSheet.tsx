@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { MessageTurn } from '@/features/chat/MessageTurn';
 import { useEnsureSessionHydrated } from '@/features/chat/useEnsureSessionHydrated';
+import { WorkbenchNavigationOverride } from '@/features/navigation/WorkbenchNavigationContext';
 import { useComposerVoice } from '@/features/speech/useComposerVoice';
 import { cn } from '@/lib/utils';
 import { resolveSideComposerKey } from '@/store/sideChatStoreSlice';
@@ -175,7 +176,11 @@ export function MobileSideChatSheet({
           {turns.length === 0 ? (
             <div className="m-auto text-[12.5px] text-muted-foreground">基于当前上下文追问</div>
           ) : (
-            turns.map((turn) => <MessageTurn key={turn.id} turn={turn} compact mobile />)
+            <WorkbenchNavigationOverride beforeNavigate={onClose}>
+              {turns.map((turn) => (
+                <MessageTurn key={turn.id} turn={turn} compact mobile />
+              ))}
+            </WorkbenchNavigationOverride>
           )}
         </div>
 

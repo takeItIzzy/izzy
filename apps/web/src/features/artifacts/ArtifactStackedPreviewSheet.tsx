@@ -10,6 +10,7 @@ import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { LocalFileTrigger } from '@/components/patterns/LocalFileTrigger';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { WorkbenchNavigationOverride } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ArtifactPreviewPane } from './ArtifactPreviewPane';
@@ -169,7 +170,9 @@ export function ArtifactStackedPreviewSheet({
         </div>
       </div>
 
-      <ArtifactPreviewPane artifact={artifact} isActive={isActive} />
+      <WorkbenchNavigationOverride openArtifact={onSelectArtifact}>
+        <ArtifactPreviewPane artifact={artifact} isActive={isActive} />
+      </WorkbenchNavigationOverride>
     </div>
   );
 }

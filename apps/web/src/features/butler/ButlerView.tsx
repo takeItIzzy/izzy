@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ButlerEntityRef } from '@izzy/shared';
 import { notifyToast } from '@/components/patterns/notifyToast';
 import { ScrollToBottomButton } from '@/components/patterns/ScrollToBottomButton';
+import { WorkbenchNavigationOverride } from '@/features/navigation/WorkbenchNavigationContext';
 import { useButlerStore } from '@/store/butlerStore';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ButlerComposer } from './ButlerComposer';
@@ -86,14 +87,16 @@ export function ButlerView() {
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <ButlerMessageFeed
-            variant="desktop"
-            onQuickPrompt={(prompt) => void sendMessage(prompt)}
-            onResolveConfirmation={(id, decision) => void resolveConfirmation(id, decision)}
-            onOpenEntity={handleOpenEntity}
-            onOpenArtifact={openButlerArtifactPreview}
-            onScrollStateChange={handleScrollStateChange}
-          />
+          <WorkbenchNavigationOverride openArtifact={openButlerArtifactPreview}>
+            <ButlerMessageFeed
+              variant="desktop"
+              onQuickPrompt={(prompt) => void sendMessage(prompt)}
+              onResolveConfirmation={(id, decision) => void resolveConfirmation(id, decision)}
+              onOpenEntity={handleOpenEntity}
+              onOpenArtifact={openButlerArtifactPreview}
+              onScrollStateChange={handleScrollStateChange}
+            />
+          </WorkbenchNavigationOverride>
 
           <ScrollToBottomButton
             visible={showScrollBottom}

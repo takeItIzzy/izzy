@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ArtifactMediaMetaResponse, ArtifactMeta, TextQuoteAnchor } from '@izzy/shared';
 import { ImageOff } from 'lucide-react';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
@@ -14,6 +14,7 @@ import {
 } from '@/components/patterns/useOnDemandOriginalImage';
 import { MediaVideoPlayer, type VideoPlayerUiStateOverride } from '@/components/patterns/video';
 import { highlightRegistry } from '@/features/chat/annotations/highlightRegistry';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { formatFileSize } from '@/lib/attachments';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
@@ -76,6 +77,11 @@ export function MobileArtifactSlide({
   onPreviewImage,
   onCreateAnnotation,
 }: MobileArtifactSlideProps) {
+  const nav = useWorkbenchNavigation();
+  const handleOpenUrl = useCallback(
+    (url: string) => nav.openUrl(url, { workspaceId }),
+    [nav, workspaceId],
+  );
   const mdHostRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [failedImgUrl, setFailedImgUrl] = useState<string | null>(null);
@@ -130,6 +136,15 @@ export function MobileArtifactSlide({
   }
 
   if (artifact.kind === 'markdown') {
+    const markdownNode = (
+      <MarkdownProse
+        content={content ?? ''}
+        theme={theme}
+        mediaAdapter={mediaAdapter}
+        onOpenUrl={handleOpenUrl}
+        onOpenExternalUrl={openExternalUrl}
+      />
+    );
     return (
       <div
         ref={mdHostRef}
@@ -147,24 +162,10 @@ export function MobileArtifactSlide({
               data-item-id={`art:${artifact.id}`}
               className="min-w-0"
             >
-              <MarkdownProse
-                content={content ?? ''}
-                theme={theme}
-                mediaAdapter={mediaAdapter}
-                onOpenUrl={openExternalUrl}
-                onOpenExternalUrl={openExternalUrl}
-              />
+              {markdownNode}
             </div>
           ) : (
-            <div className="min-w-0">
-              <MarkdownProse
-                content={content ?? ''}
-                theme={theme}
-                mediaAdapter={mediaAdapter}
-                onOpenUrl={openExternalUrl}
-                onOpenExternalUrl={openExternalUrl}
-              />
-            </div>
+            <div className="min-w-0">{markdownNode}</div>
           )}
         </div>
         {annotatable ? (
