@@ -1,36 +1,10 @@
 import type { ButlerEntry } from '@izzy/shared';
 import { isRenderableButlerEntry } from '@/store/butlerWsReducer';
 
-export type ButlerVirtualItem =
+export type ButlerTimelineItem =
   | { readonly kind: 'date_divider'; readonly key: string; readonly label: string }
   | { readonly kind: 'unread_divider'; readonly key: string }
-  | {
-      readonly kind: 'entry';
-      readonly key: string;
-      readonly entryId: string;
-      readonly estimatedHeight: number;
-    };
-
-export function estimateButlerEntryHeight(entry: ButlerEntry): number {
-  let height = 112;
-  if (entry.role !== 'assistant') return height;
-  for (const ref of entry.entityRefs) {
-    if (ref.kind === 'artifact') {
-      if (ref.artifactKind === 'html') {
-        height += 360;
-      } else if (ref.artifactKind === 'image' || ref.artifactKind === 'video') {
-        height += 240;
-      } else {
-        height += 76;
-      }
-    } else if (ref.kind === 'workflow_run') {
-      height += 140;
-    } else {
-      height += 92;
-    }
-  }
-  return height;
-}
+  | { readonly kind: 'entry'; readonly key: string; readonly entryId: string };
 
 function localDayKey(timestamp: number): string {
   const d = new Date(timestamp);
@@ -58,13 +32,13 @@ export function formatButlerDateLabel(timestamp: number, nowMs = Date.now()): st
   return `${target.getFullYear()} 年 ${target.getMonth() + 1} 月 ${target.getDate()} 日`;
 }
 
-export function buildButlerVirtualItems(
+export function buildButlerTimelineItems(
   entryOrder: readonly string[],
   entriesById: Record<string, ButlerEntry>,
   nowMs = Date.now(),
   unreadDividerEntryId?: string | null,
-): ButlerVirtualItem[] {
-  const items: ButlerVirtualItem[] = [];
+): ButlerTimelineItem[] {
+  const items: ButlerTimelineItem[] = [];
   let prevDayKey: string | null = null;
   for (const id of entryOrder) {
     const entry = entriesById[id];
@@ -85,7 +59,6 @@ export function buildButlerVirtualItems(
       kind: 'entry',
       key: entry.id,
       entryId: entry.id,
-      estimatedHeight: estimateButlerEntryHeight(entry),
     });
   }
   return items;

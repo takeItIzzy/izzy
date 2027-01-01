@@ -1,63 +1,27 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { memo, useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ButlerEntityRef } from '@izzy/shared';
-import { ArrowUpRight, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { ConversationLoadingStage } from '@/components/patterns/ConversationLoadingStage';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
 import { Button } from '@/components/ui/button';
+import { usePrependScrollAnchor } from '@/features/chat/usePrependScrollAnchor';
 import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
+import { findFirstUnreadEntryId } from '@/store/butlerEntryMerge';
 import { useButlerStore } from '@/store/butlerStore';
 import { isRenderableButlerEntry } from '@/store/butlerWsReducer';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ButlerAvatarCanvas } from './ButlerAvatarCanvas';
 import { ConfirmationBlock, DispatchStepsPill, EntityJumpCard } from './ButlerEntryCards';
-import { buildButlerVirtualItems } from './butlerTimelineSelector';
-import { useButlerVirtualFeed } from './useButlerVirtualFeed';
+import { buildButlerTimelineItems, type ButlerTimelineItem } from './butlerTimelineSelector';
+import { useButlerFeedScroll } from './useButlerFeedScroll';
 
 const BUTLER_QUICK_PROMPTS = [
   '帮我看看现在有哪些工作区和未完成任务',
   '把登录超时的问题建个任务，顺便看看有没有能直接复用的工作区',
   '如果要发版，先帮我拟一个回归流程方案，我确认后再创建工作流',
 ] as const;
-
-const VirtualRowSlot = memo(function VirtualRowSlot({
-  itemKey,
-  offset,
-  registerItemNode,
-  children,
-}: {
-  readonly itemKey: string;
-  readonly offset: number;
-  readonly registerItemNode: (key: string, node: HTMLElement | null) => void;
-  readonly children: ReactNode;
-}) {
-  const handleRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      registerItemNode(itemKey, node);
-    },
-    [itemKey, registerItemNode],
-  );
-
-  return (
-    <div
-      data-virtual-key={itemKey}
-      ref={handleRef}
-      style={{ transform: `translate3d(0, ${offset}px, 0)` }}
-      className="absolute inset-x-0 top-0"
-    >
-      {children}
-    </div>
-  );
-});
 
 const ButlerEntryRow = memo(function ButlerEntryRow({
   entryId,
@@ -175,6 +139,60 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
   );
 });
 
+const ButlerTimelineList = memo(function ButlerTimelineList({
+  items,
+  mobile,
+  onResolveConfirmation,
+  onOpenEntity,
+  onOpenArtifact,
+}: {
+  readonly items: readonly ButlerTimelineItem[];
+  readonly mobile: boolean;
+  readonly onResolveConfirmation: (
+    confirmationId: string,
+    decision: 'confirmed' | 'dismissed',
+  ) => void;
+  readonly onOpenEntity: (entity: ButlerEntityRef) => void;
+  readonly onOpenArtifact?: (artifactId: string) => void;
+}) {
+  return (
+    <>
+      {items.map((item) =>
+        item.kind === 'date_divider' ? (
+          <div
+            key={item.key}
+            className="py-1 text-center text-[11px] text-muted-foreground/80 select-none"
+          >
+            {item.label}
+          </div>
+        ) : item.kind === 'unread_divider' ? (
+          <div
+            key={item.key}
+            role="separator"
+            aria-label="新消息"
+            data-butler-unread-divider="true"
+            className="flex items-center gap-3 py-1 select-none"
+          >
+            <span className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/35 to-primary/35" />
+            <span className="text-[11px] font-medium tracking-wide text-primary-text">新消息</span>
+            <span className="h-px flex-1 bg-gradient-to-l from-transparent via-primary/35 to-primary/35" />
+          </div>
+        ) : (
+          <div key={item.key} data-butler-entry-id={item.entryId} className="min-w-0">
+            <ButlerEntryRow
+              entryId={item.entryId}
+              mobile={mobile}
+              onResolveConfirmation={onResolveConfirmation}
+              onOpenEntity={onOpenEntity}
+              onOpenArtifact={onOpenArtifact}
+            />
+          </div>
+        ),
+      )}
+    </>
+  );
+});
+
 export interface ButlerMessageFeedProps {
   readonly scrollRef?: RefObject<HTMLDivElement | null>;
   readonly variant: 'desktop' | 'mobile';
@@ -201,23 +219,30 @@ export function ButlerMessageFeed({
   onScrollStateChange,
 }: ButlerMessageFeedProps) {
   const internalScrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const topSentinelRef = useRef<HTMLDivElement>(null);
   const scrollRef = externalScrollRef ?? internalScrollRef;
   const mobile = variant === 'mobile';
 
   const entryOrder = useButlerStore((s) => s.entryOrder);
   const timelineVersion = useButlerStore((s) => s.timelineVersion);
+  const isViewing = useButlerStore((s) => s.isViewing);
+  const hasUnread = useButlerStore((s) => s.hasUnread);
+  const pendingUnreadEntryId = useButlerStore((s) => s.pendingUnreadEntryId);
+  const latestNotifiableSeq = useButlerStore((s) => s.latestNotifiableSeq);
+  const lastReadEntrySeq = useButlerStore((s) => s.lastReadEntrySeq);
   const unreadDividerEntryId = useButlerStore((s) => s.sessionUnreadDividerEntryId);
   const hasMore = useButlerStore((s) => s.hasMore);
-  const loadingOlder = useButlerStore((s) => s.loadingOlder);
   const hydrated = useButlerStore((s) => s.hydrated);
   const loadOlderEntries = useButlerStore((s) => s.loadOlderEntries);
+  const setSavedScrollAnchor = useButlerStore((s) => s.setSavedScrollAnchor);
   const lastEntryId = entryOrder[entryOrder.length - 1];
   const tailEntry = useButlerStore((s) => (lastEntryId ? s.entriesById[lastEntryId] : undefined));
 
   const items = useMemo(
     () =>
       timelineVersion >= 0
-        ? buildButlerVirtualItems(
+        ? buildButlerTimelineItems(
             entryOrder,
             useButlerStore.getState().entriesById,
             undefined,
@@ -227,32 +252,75 @@ export function ButlerMessageFeed({
     [entryOrder, unreadDividerEntryId, timelineVersion],
   );
 
+  const firstEntryId = useMemo(
+    () => items.find((item) => item.kind === 'entry')?.entryId ?? null,
+    [items],
+  );
+
+  const lastUserEntryId = useMemo(() => {
+    const entriesById = useButlerStore.getState().entriesById;
+    for (let i = entryOrder.length - 1; i >= 0; i -= 1) {
+      const id = entryOrder[i]!;
+      if (entriesById[id]?.role === 'user') return id;
+    }
+    return null;
+  }, [entryOrder]);
+
+  const pendingUnreadTargetEntryId = useMemo(() => {
+    if (timelineVersion < 0 || isViewing || unreadDividerEntryId !== null) return null;
+    if (!hasUnread && pendingUnreadEntryId === null && latestNotifiableSeq <= lastReadEntrySeq) {
+      return null;
+    }
+    return (
+      pendingUnreadEntryId ??
+      findFirstUnreadEntryId(entryOrder, useButlerStore.getState().entriesById, lastReadEntrySeq)
+    );
+  }, [
+    entryOrder,
+    hasUnread,
+    isViewing,
+    lastReadEntrySeq,
+    latestNotifiableSeq,
+    pendingUnreadEntryId,
+    timelineVersion,
+    unreadDividerEntryId,
+  ]);
+
   const tailSignature =
     tailEntry?.role === 'assistant'
       ? `${tailEntry.id}:${tailEntry.status}:${tailEntry.bubbles.length}:${tailEntry.bubbles.at(-1)?.text.length ?? 0}:${tailEntry.steps.length}:${tailEntry.entityRefs.length}:${tailEntry.confirmations.length}`
       : `${entryOrder.length}:${tailEntry?.id ?? ''}`;
 
-  const gap = mobile ? 16 : 20;
-  const paddingY = mobile ? 16 : 24;
-
   const {
-    visibleItems,
-    totalContainerHeight,
     showScrollBottom,
+    isAutoLoadPausedRef,
     handleScroll,
     handleUserScrollIntent,
-    registerItemNode,
     scrollToBottom,
-  } = useButlerVirtualFeed({
+    setManualMode,
+  } = useButlerFeedScroll({
     scrollRef,
-    items,
-    gap,
-    paddingTop: paddingY,
-    paddingBottom: paddingY,
-    hasMore,
-    loadingOlder,
+    contentRef,
+    hasItems: items.length > 0,
+    isViewing,
+    unreadDividerEntryId,
+    pendingUnreadTargetEntryId,
+    lastUserEntryId,
     tailSignature,
-    onLoadOlder: () => void loadOlderEntries(),
+    getSavedScrollAnchor: () => useButlerStore.getState().savedScrollAnchor,
+    onSaveScrollAnchor: setSavedScrollAnchor,
+  });
+
+  const { isLoadingMore, loadMoreError, handleLoadMore } = usePrependScrollAnchor({
+    scrollRef,
+    sentinelRef: topSentinelRef,
+    resetKey: 'butler',
+    firstTurnId: firstEntryId,
+    anchorAttr: 'data-butler-entry-id',
+    hasMore,
+    onLoadMore: loadOlderEntries,
+    onBeforeLoadMore: setManualMode,
+    isAutoLoadPausedRef,
   });
 
   useEffect(() => {
@@ -312,58 +380,54 @@ export function ButlerMessageFeed({
   return (
     <div
       ref={scrollRef}
+      data-butler-scroll="true"
       onScroll={handleScroll}
       onWheel={handleUserScrollIntent}
       onTouchStart={handleUserScrollIntent}
+      onPointerDown={handleUserScrollIntent}
       className={cn(
         'flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain',
         mobile ? 'px-3' : 'px-4 md:px-6',
       )}
     >
       <div className="mx-auto w-full max-w-3xl">
-        {loadingOlder ? (
-          <div className="flex items-center justify-center gap-1.5 pt-3 text-[11.5px] text-muted-foreground">
-            <Loader2 className="size-3 motion-safe:animate-spin" />
-            <span>加载历史消息…</span>
-          </div>
-        ) : null}
-
-        <div style={{ height: `${totalContainerHeight}px` }} className="relative w-full">
-          {visibleItems.map(({ item, offset }) => (
-            <VirtualRowSlot
-              key={item.key}
-              itemKey={item.key}
-              offset={offset}
-              registerItemNode={registerItemNode}
+        <div
+          ref={contentRef}
+          className={cn('flex min-w-0 flex-col', mobile ? 'gap-4 py-4' : 'gap-5 py-6')}
+        >
+          {hasMore || isLoadingMore || loadMoreError ? (
+            <div
+              ref={topSentinelRef}
+              data-load-earlier-sentinel="true"
+              className="flex h-6 shrink-0 items-center justify-center"
             >
-              {item.kind === 'date_divider' ? (
-                <div className="py-1 text-center text-[11px] text-muted-foreground/80 select-none">
-                  {item.label}
+              {isLoadingMore ? (
+                <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                  <Loader2 className="size-3 motion-safe:animate-spin" />
+                  <span>加载历史消息…</span>
                 </div>
-              ) : item.kind === 'unread_divider' ? (
-                <div
-                  role="separator"
-                  aria-label="新消息"
-                  data-butler-unread-divider="true"
-                  className="flex items-center gap-3 py-1 select-none"
+              ) : loadMoreError ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => void handleLoadMore()}
+                  className="gap-1.5 rounded-xl text-[11.5px] text-secondary-foreground"
                 >
-                  <span className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/35 to-primary/35" />
-                  <span className="text-[11px] font-medium tracking-wide text-primary-text">
-                    新消息
-                  </span>
-                  <span className="h-px flex-1 bg-gradient-to-l from-transparent via-primary/35 to-primary/35" />
-                </div>
-              ) : (
-                <ButlerEntryRow
-                  entryId={item.entryId}
-                  mobile={mobile}
-                  onResolveConfirmation={onResolveConfirmation}
-                  onOpenEntity={onOpenEntity}
-                  onOpenArtifact={onOpenArtifact}
-                />
-              )}
-            </VirtualRowSlot>
-          ))}
+                  <RefreshCw className="size-3" />
+                  重试
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <ButlerTimelineList
+            items={items}
+            mobile={mobile}
+            onResolveConfirmation={onResolveConfirmation}
+            onOpenEntity={onOpenEntity}
+            onOpenArtifact={onOpenArtifact}
+          />
         </div>
       </div>
     </div>

@@ -16,11 +16,31 @@ import {
   type ButlerWsEvent,
 } from './butlerWsReducer';
 
+export type ButlerScrollAnchor =
+  | { readonly mode: 'bottom' }
+  | {
+      readonly mode: 'entry';
+      readonly entryId: string;
+      readonly offsetInViewport: number;
+    };
+
+export function areButlerScrollAnchorsEqual(
+  a: ButlerScrollAnchor | null,
+  b: ButlerScrollAnchor | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.mode !== b.mode) return false;
+  if (a.mode === 'bottom') return true;
+  return b.mode === 'entry' && a.entryId === b.entryId && a.offsetInViewport === b.offsetInViewport;
+}
+
 export interface ButlerStoreState extends ButlerDataState {
+  readonly savedScrollAnchor: ButlerScrollAnchor | null;
+  readonly setSavedScrollAnchor: (anchor: ButlerScrollAnchor | null) => void;
   readonly applySummary: (summary: ButlerStateSnapshot) => void;
   readonly hydrate: (force?: boolean, opts?: { readonly silent?: boolean }) => Promise<void>;
   readonly resync: () => Promise<void>;
-  readonly loadOlderEntries: () => Promise<void>;
+  readonly loadOlderEntries: () => Promise<boolean>;
   readonly sendMessage: (text: string) => Promise<boolean>;
   readonly interrupt: () => Promise<void>;
   readonly updateModel: (next: ButlerModelConfig) => Promise<void>;
@@ -39,7 +59,7 @@ export interface ButlerStoreState extends ButlerDataState {
 
 const DEFAULT_PAGE_LIMIT = 40;
 let hydrateInFlight: Promise<void> | null = null;
-let loadOlderInFlight: Promise<void> | null = null;
+let loadOlderInFlight: Promise<boolean> | null = null;
 
 function errorMessageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message.trim() ? err.message : fallback;
@@ -47,6 +67,12 @@ function errorMessageOf(err: unknown, fallback: string): string {
 
 export const useButlerStore = create<ButlerStoreState>((set, get) => ({
   ...INITIAL_BUTLER_STATE,
+  savedScrollAnchor: null,
+
+  setSavedScrollAnchor: (anchor) => {
+    if (areButlerScrollAnchorsEqual(get().savedScrollAnchor, anchor)) return;
+    set({ savedScrollAnchor: anchor });
+  },
 
   applySummary: (summary) => {
     set((s) => reduceButlerSummary(s, summary));
@@ -78,22 +104,24 @@ export const useButlerStore = create<ButlerStoreState>((set, get) => ({
 
   loadOlderEntries: async () => {
     const state = get();
-    if (!state.hasMore || state.loadingOlder || state.entryOrder.length === 0) return;
+    if (!state.hasMore || state.loadingOlder || state.entryOrder.length === 0) return true;
     if (loadOlderInFlight) return loadOlderInFlight;
 
     const firstId = state.entryOrder[0]!;
     const beforeSeq = state.entriesById[firstId]?.seq;
-    if (!beforeSeq) return;
+    if (!beforeSeq) return true;
 
     set({ loadingOlder: true });
     loadOlderInFlight = butlerApi
       .listEntries(beforeSeq, DEFAULT_PAGE_LIMIT)
       .then((res) => {
         set((s) => reduceButlerOlderPage(s, res.entries, res.hasMore));
+        return true;
       })
       .catch((err) => {
         set({ loadingOlder: false });
         notifyToast('error', errorMessageOf(err, '加载历史消息失败'));
+        return false;
       })
       .finally(() => {
         loadOlderInFlight = null;

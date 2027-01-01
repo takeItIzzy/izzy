@@ -146,8 +146,10 @@ describe('ButlerMessageFeed markdown, cards, and artifact/workflow upgrades', ()
     expect(dividerMatch![1]).not.toContain('rounded-full');
     expect(dividerMatch![1]).not.toContain('border ');
     expect(html.indexOf('data-butler-unread-divider="true"')).toBeLessThan(
-      html.indexOf('data-virtual-key="b_a1"'),
+      html.indexOf('data-butler-entry-id="b_a1"'),
     );
+    expect(html).not.toContain('translate3d(');
+    expect(html).not.toContain('data-virtual-key');
   });
 
   it('renders live SessionStatusCard, TaskCard, fallbacks, and deleted workflow_run jump card', () => {

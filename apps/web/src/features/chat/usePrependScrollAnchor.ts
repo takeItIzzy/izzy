@@ -37,15 +37,21 @@ export function computePrependScrollAdjustment(input: {
   return delta > 0 ? input.prevScrollTop + delta : null;
 }
 
-function escapeTurnId(turnId: string): string {
+function escapeAnchorId(id: string): string {
   return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-    ? CSS.escape(turnId)
-    : turnId.replace(/"/g, '\\"');
+    ? CSS.escape(id)
+    : id.replace(/"/g, '\\"');
 }
 
-function measureTurnTop(scrollEl: HTMLElement, turnId: string | null): number | null {
-  if (!turnId) return null;
-  const anchorEl = scrollEl.querySelector<HTMLElement>(`[data-turn-id="${escapeTurnId(turnId)}"]`);
+function measureAnchorTop(
+  scrollEl: HTMLElement,
+  anchorId: string | null,
+  anchorAttr: string,
+): number | null {
+  if (!anchorId) return null;
+  const anchorEl = scrollEl.querySelector<HTMLElement>(
+    `[${anchorAttr}="${escapeAnchorId(anchorId)}"]`,
+  );
   if (!anchorEl) return null;
   return anchorEl.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top;
 }
@@ -55,6 +61,7 @@ export interface UsePrependScrollAnchorOptions {
   readonly sentinelRef?: RefObject<HTMLDivElement | null>;
   readonly resetKey: string;
   readonly firstTurnId: string | null;
+  readonly anchorAttr?: string;
   readonly hasMore: boolean;
   readonly onLoadMore: (() => Promise<boolean | void> | void) | undefined;
   readonly onBeforeLoadMore?: () => void;
@@ -67,6 +74,7 @@ export function usePrependScrollAnchor({
   sentinelRef,
   resetKey,
   firstTurnId,
+  anchorAttr = 'data-turn-id',
   hasMore,
   onLoadMore,
   onBeforeLoadMore,
@@ -90,6 +98,7 @@ export function usePrependScrollAnchor({
     readonly ok: boolean;
   } | null>(null);
   const firstTurnIdRef = useRef(firstTurnId);
+  const anchorAttrRef = useRef(anchorAttr);
   const hasMoreRef = useRef(hasMore);
   const loadMoreErrorRef = useRef(loadMoreError);
   const onLoadMoreRef = useRef(onLoadMore);
@@ -99,6 +108,7 @@ export function usePrependScrollAnchor({
 
   useIsomorphicLayoutEffect(() => {
     firstTurnIdRef.current = firstTurnId;
+    anchorAttrRef.current = anchorAttr;
     hasMoreRef.current = hasMore;
     loadMoreErrorRef.current = loadMoreError;
     onLoadMoreRef.current = onLoadMore;
@@ -130,7 +140,7 @@ export function usePrependScrollAnchor({
     if (!el) return;
     const nextScrollTop = computePrependScrollAdjustment({
       prevAnchorTop: snapshot.anchorTop,
-      nextAnchorTop: measureTurnTop(el, snapshot.firstTurnId),
+      nextAnchorTop: measureAnchorTop(el, snapshot.firstTurnId, anchorAttr),
       currentScrollTop: el.scrollTop,
       prevScrollHeight: snapshot.scrollHeight,
       nextScrollHeight: el.scrollHeight,
@@ -139,7 +149,7 @@ export function usePrependScrollAnchor({
     if (nextScrollTop !== null) {
       el.scrollTop = nextScrollTop;
     }
-  }, [firstTurnId, resetKey, scrollRef]);
+  }, [anchorAttr, firstTurnId, resetKey, scrollRef]);
 
   useEffect(() => {
     if (isLoadingMore) return;
@@ -184,7 +194,7 @@ export function usePrependScrollAnchor({
           scrollHeight: el.scrollHeight,
           scrollTop: el.scrollTop,
           firstTurnId: anchorId,
-          anchorTop: measureTurnTop(el, anchorId),
+          anchorTop: measureAnchorTop(el, anchorId, anchorAttrRef.current),
           preservePosition,
         }
       : null;
@@ -206,7 +216,7 @@ export function usePrependScrollAnchor({
             scrollHeight: el.scrollHeight,
             scrollTop: el.scrollTop,
             firstTurnId: anchorId,
-            anchorTop: measureTurnTop(el, anchorId),
+            anchorTop: measureAnchorTop(el, anchorId, anchorAttrRef.current),
             preservePosition: nextPreserve,
           };
         }
