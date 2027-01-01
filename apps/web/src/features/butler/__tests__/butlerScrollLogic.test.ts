@@ -5,6 +5,7 @@ import {
   computeUnreadDividerScrollTop,
   resolveButlerScrollTransition,
   selectButlerVisibleAnchor,
+  shouldFollowNewUserEntry,
 } from '../butlerScrollLogic';
 
 describe('computeUnreadDividerScrollTop', () => {
@@ -298,5 +299,56 @@ describe('resolveButlerScrollTransition', () => {
       isUserScroll: true,
       showScrollBottom: true,
     });
+  });
+});
+
+describe('shouldFollowNewUserEntry', () => {
+  it('follows newly appended user entries with seq strictly greater than prevMaxEntrySeq', () => {
+    expect(
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: null,
+        nextLastUserEntryId: 'u_50',
+        nextLastUserEntrySeq: 50,
+        prevMaxEntrySeq: 49,
+      }),
+    ).toBe(true);
+    expect(
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: 'u_48',
+        nextLastUserEntryId: 'u_51',
+        nextLastUserEntrySeq: 51,
+        prevMaxEntrySeq: 50,
+      }),
+    ).toBe(true);
+  });
+
+  it('ignores older user entries revealed when prepending history', () => {
+    expect(
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: null,
+        nextLastUserEntryId: 'u_10',
+        nextLastUserEntrySeq: 10,
+        prevMaxEntrySeq: 80,
+      }),
+    ).toBe(false);
+  });
+
+  it('returns false when last user entry is null or unchanged', () => {
+    expect(
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: 'u_40',
+        nextLastUserEntryId: 'u_40',
+        nextLastUserEntrySeq: 40,
+        prevMaxEntrySeq: 39,
+      }),
+    ).toBe(false);
+    expect(
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: null,
+        nextLastUserEntryId: null,
+        nextLastUserEntrySeq: 0,
+        prevMaxEntrySeq: 40,
+      }),
+    ).toBe(false);
   });
 });

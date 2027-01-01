@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { PIN_BOTTOM_THRESHOLD_PX } from './chatScrollLogic';
+import {
+  computePostPrependDriftAdjustment,
+  createTouchScrollSettleGate,
+  type TouchScrollSettleGate,
+} from './prependScrollSettle';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -105,6 +110,18 @@ export function usePrependScrollAnchor({
   const onBeforeLoadMoreRef = useRef(onBeforeLoadMore);
   const stalledFirstTurnIdRef = useRef<string | null>(null);
   const sentinelIntersectingRef = useRef(false);
+  const settleGateRef = useRef<TouchScrollSettleGate | null>(null);
+  const verifyRafIdRef = useRef<number | null>(null);
+  const verifyingPrependRef = useRef(false);
+  const checkAutoLoadRef = useRef<() => void>(() => {});
+
+  const cancelPostPrependVerify = useCallback(() => {
+    if (verifyRafIdRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(verifyRafIdRef.current);
+    }
+    verifyRafIdRef.current = null;
+    verifyingPrependRef.current = false;
+  }, []);
 
   useIsomorphicLayoutEffect(() => {
     firstTurnIdRef.current = firstTurnId;
@@ -125,9 +142,13 @@ export function usePrependScrollAnchor({
     stalledFirstTurnIdRef.current = null;
     sentinelIntersectingRef.current = false;
     loadMoreErrorRef.current = false;
+    cancelPostPrependVerify();
+    settleGateRef.current?.reset();
     setIsLoadingMore(false);
     setLoadMoreError(false);
-  }, [resetKey]);
+  }, [cancelPostPrependVerify, resetKey]);
+
+  useEffect(() => () => cancelPostPrependVerify(), [cancelPostPrependVerify]);
 
   useIsomorphicLayoutEffect(() => {
     const snapshot = snapshotRef.current;
@@ -138,18 +159,54 @@ export function usePrependScrollAnchor({
     if (!snapshot.preservePosition) return;
     const el = scrollRef.current;
     if (!el) return;
+    const nextAnchorTop = measureAnchorTop(el, snapshot.firstTurnId, anchorAttr);
+    const prevCurrentScrollTop = el.scrollTop;
     const nextScrollTop = computePrependScrollAdjustment({
       prevAnchorTop: snapshot.anchorTop,
-      nextAnchorTop: measureAnchorTop(el, snapshot.firstTurnId, anchorAttr),
-      currentScrollTop: el.scrollTop,
+      nextAnchorTop,
+      currentScrollTop: prevCurrentScrollTop,
       prevScrollHeight: snapshot.scrollHeight,
       nextScrollHeight: el.scrollHeight,
       prevScrollTop: snapshot.scrollTop,
     });
     if (nextScrollTop !== null) {
       el.scrollTop = nextScrollTop;
+      const actualScrollDelta = el.scrollTop - prevCurrentScrollTop;
+      const achievedAnchorTop = nextAnchorTop !== null ? nextAnchorTop - actualScrollDelta : null;
+      if (
+        achievedAnchorTop !== null &&
+        !settleGateRef.current?.isTouchActive() &&
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
+        cancelPostPrependVerify();
+        verifyingPrependRef.current = true;
+        const anchorIdToVerify = snapshot.firstTurnId;
+        const attrToVerify = anchorAttr;
+        const genToVerify = generationRef.current;
+        verifyRafIdRef.current = window.requestAnimationFrame(() => {
+          verifyRafIdRef.current = null;
+          verifyingPrependRef.current = false;
+          if (generationRef.current !== genToVerify || settleGateRef.current?.isTouchActive()) {
+            return;
+          }
+          const currentEl = scrollRef.current;
+          if (!currentEl) return;
+          const correctedScrollTop = computePostPrependDriftAdjustment({
+            expectedAnchorTop: achievedAnchorTop,
+            actualAnchorTop: measureAnchorTop(currentEl, anchorIdToVerify, attrToVerify),
+            currentScrollTop: currentEl.scrollTop,
+          });
+          if (correctedScrollTop !== null) {
+            currentEl.scrollTop = correctedScrollTop;
+          }
+          if (currentEl.scrollTop <= preloadMarginPx) {
+            checkAutoLoadRef.current();
+          }
+        });
+      }
     }
-  }, [anchorAttr, firstTurnId, resetKey, scrollRef]);
+  }, [anchorAttr, cancelPostPrependVerify, firstTurnId, preloadMarginPx, resetKey, scrollRef]);
 
   useEffect(() => {
     if (isLoadingMore) return;
@@ -263,15 +320,82 @@ export function usePrependScrollAnchor({
     if (currentFirst !== null && stalledFirstTurnIdRef.current === currentFirst) return;
     const el = scrollRef.current;
     if (!el) return;
+    if (verifyingPrependRef.current) return;
+    if (settleGateRef.current?.isBlockingAutoLoad(el.scrollTop)) return;
     const nearTop = sentinelIntersectingRef.current || el.scrollTop <= preloadMarginPx;
     if (!nearTop) return;
     void handleLoadMoreRef.current();
   }, [isAutoLoadPausedRef, preloadMarginPx, scrollRef]);
 
+  useIsomorphicLayoutEffect(() => {
+    checkAutoLoadRef.current = checkAutoLoad;
+  });
+
+  const hasFirstItem = firstTurnId !== null;
+  const hasLoadMore = Boolean(onLoadMore);
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl || !hasFirstItem || !hasMore || !hasLoadMore) {
+      settleGateRef.current?.dispose();
+      settleGateRef.current = null;
+      return;
+    }
+    const gate = createTouchScrollSettleGate({
+      getScrollTop: () => scrollEl.scrollTop,
+      onSettled: () => checkAutoLoadRef.current(),
+    });
+    settleGateRef.current = gate;
+
+    const handleTouchStart = () => {
+      cancelPostPrependVerify();
+      gate.onTouchStart();
+    };
+    const handleTouchEnd = (event: TouchEvent) => {
+      gate.onTouchEnd(event.touches.length);
+    };
+    const handleTouchCancel = (event: TouchEvent) => {
+      gate.onTouchCancel(event.touches.length);
+    };
+    const handleScroll = () => {
+      gate.onScroll(scrollEl.scrollTop);
+    };
+    const handleScrollEnd = () => {
+      gate.onScrollEnd(scrollEl.scrollTop);
+    };
+    const handleWheel = () => {
+      cancelPostPrependVerify();
+      gate.onWheel();
+    };
+
+    scrollEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+    scrollEl.addEventListener('scrollend', handleScrollEnd, { passive: true });
+    scrollEl.addEventListener('wheel', handleWheel, { passive: true });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('touchend', handleTouchEnd, { passive: true, capture: true });
+      window.addEventListener('touchcancel', handleTouchCancel, { passive: true, capture: true });
+    }
+
+    return () => {
+      scrollEl.removeEventListener('touchstart', handleTouchStart);
+      scrollEl.removeEventListener('scroll', handleScroll);
+      scrollEl.removeEventListener('scrollend', handleScrollEnd);
+      scrollEl.removeEventListener('wheel', handleWheel);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('touchend', handleTouchEnd, { capture: true });
+        window.removeEventListener('touchcancel', handleTouchCancel, { capture: true });
+      }
+      gate.dispose();
+      if (settleGateRef.current === gate) {
+        settleGateRef.current = null;
+      }
+    };
+  }, [cancelPostPrependVerify, hasFirstItem, hasLoadMore, hasMore, resetKey, scrollRef]);
+
   useEffect(() => {
     const scrollEl = scrollRef.current;
     const sentinelEl = sentinelRef?.current;
-    if (!scrollEl || !sentinelEl || !hasMore || !onLoadMore) {
+    if (!scrollEl || !sentinelEl || !hasFirstItem || !hasMore || !hasLoadMore) {
       sentinelIntersectingRef.current = false;
       return;
     }
@@ -304,10 +428,19 @@ export function usePrependScrollAnchor({
       observer.disconnect();
       sentinelIntersectingRef.current = false;
     };
-  }, [checkAutoLoad, hasMore, onLoadMore, preloadMarginPx, resetKey, scrollRef, sentinelRef]);
+  }, [
+    checkAutoLoad,
+    hasFirstItem,
+    hasLoadMore,
+    hasMore,
+    preloadMarginPx,
+    resetKey,
+    scrollRef,
+    sentinelRef,
+  ]);
 
   useEffect(() => {
-    if (isLoadingMore || loadMoreError || !hasMore || !onLoadMore) return;
+    if (isLoadingMore || loadMoreError || !hasMore || !hasLoadMore) return;
     const el = scrollRef.current;
     if (!el) return;
     if (el.scrollTop <= preloadMarginPx) {
@@ -316,10 +449,10 @@ export function usePrependScrollAnchor({
   }, [
     checkAutoLoad,
     firstTurnId,
+    hasLoadMore,
     hasMore,
     isLoadingMore,
     loadMoreError,
-    onLoadMore,
     preloadMarginPx,
     resetKey,
     scrollRef,

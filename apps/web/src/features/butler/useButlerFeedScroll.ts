@@ -5,6 +5,7 @@ import {
   isWithinButlerBottomPin,
   resolveButlerScrollTransition,
   selectButlerVisibleAnchor,
+  shouldFollowNewUserEntry,
   shouldShowButlerScrollToBottom,
   type ButlerScrollAnchor,
   type ButlerScrollMode,
@@ -36,6 +37,8 @@ export interface UseButlerFeedScrollOptions {
   readonly unreadDividerEntryId: string | null;
   readonly pendingUnreadTargetEntryId: string | null;
   readonly lastUserEntryId: string | null;
+  readonly lastUserEntrySeq: number;
+  readonly maxEntrySeq: number;
   readonly tailSignature: string;
   readonly getSavedScrollAnchor: () => ButlerScrollAnchor | null;
   readonly onSaveScrollAnchor: (anchor: ButlerScrollAnchor | null) => void;
@@ -49,6 +52,8 @@ export function useButlerFeedScroll({
   unreadDividerEntryId,
   pendingUnreadTargetEntryId,
   lastUserEntryId,
+  lastUserEntrySeq,
+  maxEntrySeq,
   tailSignature,
   getSavedScrollAnchor,
   onSaveScrollAnchor,
@@ -64,6 +69,7 @@ export function useButlerFeedScroll({
   const initialPositionedRef = useRef(false);
   const prevUnreadDividerEntryIdRef = useRef<string | null>(null);
   const prevLastUserEntryIdRef = useRef<string | null>(null);
+  const prevMaxEntrySeqRef = useRef(0);
   const prevIsViewingRef = useRef(isViewing);
   const isAutoLoadPausedRef = useRef(true);
 
@@ -192,6 +198,7 @@ export function useButlerFeedScroll({
     if (!initialPositionedRef.current) {
       initialPositionedRef.current = true;
       prevLastUserEntryIdRef.current = lastUserEntryId;
+      prevMaxEntrySeqRef.current = maxEntrySeq;
       prevUnreadDividerEntryIdRef.current = unreadDividerEntryId;
 
       if (unreadDividerEntryId !== null) {
@@ -226,7 +233,16 @@ export function useButlerFeedScroll({
     }
     prevUnreadDividerEntryIdRef.current = unreadDividerEntryId;
 
-    if (lastUserEntryId !== null && lastUserEntryId !== prevLastUserEntryIdRef.current) {
+    const prevMaxSeq = prevMaxEntrySeqRef.current;
+    prevMaxEntrySeqRef.current = Math.max(prevMaxSeq, maxEntrySeq);
+    if (
+      shouldFollowNewUserEntry({
+        prevLastUserEntryId: prevLastUserEntryIdRef.current,
+        nextLastUserEntryId: lastUserEntryId,
+        nextLastUserEntrySeq: lastUserEntrySeq,
+        prevMaxEntrySeq: prevMaxSeq,
+      })
+    ) {
       prevLastUserEntryIdRef.current = lastUserEntryId;
       clearSmoothScroll();
       applyScrollTop(el, Math.max(0, el.scrollHeight - el.clientHeight), 'follow-bottom');
@@ -258,6 +274,8 @@ export function useButlerFeedScroll({
     clearSmoothScroll,
     hasItems,
     lastUserEntryId,
+    lastUserEntrySeq,
+    maxEntrySeq,
     pendingUnreadTargetEntryId,
     restoreSavedPosition,
     scrollRef,

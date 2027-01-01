@@ -265,6 +265,10 @@ export function ButlerMessageFeed({
     }
     return null;
   }, [entryOrder]);
+  const lastUserEntrySeq = useButlerStore((s) =>
+    lastUserEntryId ? (s.entriesById[lastUserEntryId]?.seq ?? 0) : 0,
+  );
+  const maxEntrySeq = tailEntry?.seq ?? 0;
 
   const pendingUnreadTargetEntryId = useMemo(() => {
     if (timelineVersion < 0 || isViewing || unreadDividerEntryId !== null) return null;
@@ -288,7 +292,7 @@ export function ButlerMessageFeed({
 
   const tailSignature =
     tailEntry?.role === 'assistant'
-      ? `${tailEntry.id}:${tailEntry.status}:${tailEntry.bubbles.length}:${tailEntry.bubbles.at(-1)?.text.length ?? 0}:${tailEntry.steps.length}:${tailEntry.entityRefs.length}:${tailEntry.confirmations.length}`
+      ? `${entryOrder.length}:${tailEntry.id}:${tailEntry.status}:${tailEntry.bubbles.length}:${tailEntry.bubbles.at(-1)?.text.length ?? 0}:${tailEntry.steps.length}:${tailEntry.entityRefs.length}:${tailEntry.confirmations.length}`
       : `${entryOrder.length}:${tailEntry?.id ?? ''}`;
 
   const {
@@ -306,6 +310,8 @@ export function ButlerMessageFeed({
     unreadDividerEntryId,
     pendingUnreadTargetEntryId,
     lastUserEntryId,
+    lastUserEntrySeq,
+    maxEntrySeq,
     tailSignature,
     getSavedScrollAnchor: () => useButlerStore.getState().savedScrollAnchor,
     onSaveScrollAnchor: setSavedScrollAnchor,

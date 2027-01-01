@@ -102,6 +102,19 @@ export function selectButlerVisibleAnchor(input: {
   };
 }
 
+export function shouldFollowNewUserEntry(input: {
+  readonly prevLastUserEntryId: string | null;
+  readonly nextLastUserEntryId: string | null;
+  readonly nextLastUserEntrySeq: number;
+  readonly prevMaxEntrySeq: number;
+}): boolean {
+  return (
+    input.nextLastUserEntryId !== null &&
+    input.nextLastUserEntryId !== input.prevLastUserEntryId &&
+    input.nextLastUserEntrySeq > input.prevMaxEntrySeq
+  );
+}
+
 export function resolveButlerScrollTransition(input: {
   readonly currentMode: ButlerScrollMode;
   readonly smoothScrolling: boolean;
