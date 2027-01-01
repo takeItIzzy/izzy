@@ -1,18 +1,13 @@
-import { drawBotWebGL, getBotWebGLUniforms, type BotWebGLUniforms } from './badgeBotController';
-import { BADGE_FRAG_BOT } from './badgeBotShader';
 import { BADGE_FRAG_TASKS, BADGE_FRAG_WORKSPACE, BADGE_VERTEX_SHADER } from './badgeShaders';
 import { BADGE_FRAG_WORKFLOWS } from './badgeWorkflowShader';
-import { paintBotSphere2D } from './botCanvas2d';
-import type { BotPose } from './botMotion';
 
-export type BadgeShaderKind = 'workspace' | 'tasks' | 'workflows' | 'bot';
+export type BadgeShaderKind = 'workspace' | 'tasks' | 'workflows';
 
 export interface BadgeRenderParams {
   readonly spinAngle: number;
   readonly tiltX: number;
   readonly tiltZ: number;
   readonly scale: number;
-  readonly botPose: BotPose;
 }
 
 export interface BadgeWebglRuntimeCallbacks {
@@ -29,17 +24,10 @@ interface StandardUniforms {
   readonly uPxSize: WebGLUniformLocation | null;
 }
 
-type CachedProgram =
-  | {
-      readonly kind: 'bot';
-      readonly program: WebGLProgram;
-      readonly uniforms: BotWebGLUniforms;
-    }
-  | {
-      readonly kind: 'standard';
-      readonly program: WebGLProgram;
-      readonly uniforms: StandardUniforms;
-    };
+interface CachedProgram {
+  readonly program: WebGLProgram;
+  readonly uniforms: StandardUniforms;
+}
 
 export interface BadgeWebglRuntime {
   isAvailable(): boolean;
@@ -71,13 +59,12 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 function fragmentSourceFor(kind: BadgeShaderKind): string {
   if (kind === 'workspace') return BADGE_FRAG_WORKSPACE;
   if (kind === 'tasks') return BADGE_FRAG_TASKS;
-  if (kind === 'workflows') return BADGE_FRAG_WORKFLOWS;
-  return BADGE_FRAG_BOT;
+  return BADGE_FRAG_WORKFLOWS;
 }
 
 /**
- * Shared single-context offscreen WebGL runtime for all four 3D badges.
- * Lazily compiles each badge shader and blits sub-rect frames onto lightweight 2D display canvases.
+ * Shared single-context offscreen WebGL runtime for the three 3D geometric badges
+ * (workspace, tasks, workflows). Lazily compiles each shader and blits frames onto 2D canvases.
  */
 export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): BadgeWebglRuntime {
   const glCanvas = document.createElement('canvas');
@@ -166,21 +153,17 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
       ctx.deleteShader(vs);
       ctx.deleteShader(fs);
 
-      const entry: CachedProgram =
-        kind === 'bot'
-          ? { kind: 'bot', program, uniforms: getBotWebGLUniforms(ctx, program) }
-          : {
-              kind: 'standard',
-              program,
-              uniforms: {
-                aPos: ctx.getAttribLocation(program, 'aPos'),
-                uSpin: ctx.getUniformLocation(program, 'uSpin'),
-                uTiltX: ctx.getUniformLocation(program, 'uTiltX'),
-                uTiltZ: ctx.getUniformLocation(program, 'uTiltZ'),
-                uScale: ctx.getUniformLocation(program, 'uScale'),
-                uPxSize: ctx.getUniformLocation(program, 'uPxSize'),
-              },
-            };
+      const entry: CachedProgram = {
+        program,
+        uniforms: {
+          aPos: ctx.getAttribLocation(program, 'aPos'),
+          uSpin: ctx.getUniformLocation(program, 'uSpin'),
+          uTiltX: ctx.getUniformLocation(program, 'uTiltX'),
+          uTiltZ: ctx.getUniformLocation(program, 'uTiltZ'),
+          uScale: ctx.getUniformLocation(program, 'uScale'),
+          uPxSize: ctx.getUniformLocation(program, 'uPxSize'),
+        },
+      };
       programs.set(kind, entry);
       return entry;
     } catch {
@@ -213,21 +196,17 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
-      if (cached.kind === 'bot') {
-        drawBotWebGL(gl, cached.program, cached.uniforms, quadBuffer, pxSize, params.botPose);
-      } else {
-        const u = cached.uniforms;
-        gl.useProgram(cached.program);
-        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
-        gl.enableVertexAttribArray(u.aPos);
-        gl.vertexAttribPointer(u.aPos, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform1f(u.uSpin, params.spinAngle);
-        gl.uniform1f(u.uTiltX, params.tiltX);
-        gl.uniform1f(u.uTiltZ, params.tiltZ);
-        gl.uniform1f(u.uScale, params.scale);
-        gl.uniform1f(u.uPxSize, pxSize);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
+      const u = cached.uniforms;
+      gl.useProgram(cached.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+      gl.enableVertexAttribArray(u.aPos);
+      gl.vertexAttribPointer(u.aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform1f(u.uSpin, params.spinAngle);
+      gl.uniform1f(u.uTiltX, params.tiltX);
+      gl.uniform1f(u.uTiltZ, params.tiltZ);
+      gl.uniform1f(u.uScale, params.scale);
+      gl.uniform1f(u.uPxSize, pxSize);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
 
       targetCtx2d.clearRect(0, 0, pxSize, pxSize);
       targetCtx2d.drawImage(glCanvas, 0, 0, pxSize, pxSize, 0, 0, pxSize, pxSize);
@@ -253,12 +232,8 @@ export function paintBadgeFallback2D(
   kind: BadgeShaderKind,
   ctx: CanvasRenderingContext2D,
   pxSize: number,
-  params: { readonly scale: number; readonly spinAngle: number; readonly botPose: BotPose },
+  params: { readonly scale: number; readonly spinAngle: number },
 ): void {
-  if (kind === 'bot') {
-    paintBotSphere2D(ctx, pxSize, params.botPose, { showShadow: true });
-    return;
-  }
   ctx.clearRect(0, 0, pxSize, pxSize);
   ctx.save();
   ctx.translate(pxSize / 2, pxSize / 2);

@@ -11,8 +11,10 @@ import {
 import {
   createBadgeWebglRuntime,
   paintBadgeFallback2D,
+  type BadgeShaderKind,
   type BadgeWebglRuntime,
 } from './badgeWebglRuntime';
+import { paintBotSphere2D } from './botCanvas2d';
 import { BOT_UNREAD_NUDGE_INTERVAL_MS } from './botMotion';
 
 export type BadgeKind = 'workspace' | 'tasks' | 'workflows' | 'bot';
@@ -35,6 +37,7 @@ interface BadgeController {
 }
 
 const ALL_BADGE_KINDS: readonly BadgeKind[] = ['workspace', 'tasks', 'workflows', 'bot'];
+const WEBGL_BADGE_KINDS: readonly BadgeShaderKind[] = ['workspace', 'tasks', 'workflows'];
 const BADGE_CSS_SIZE = 74;
 const MAX_BADGE_DPR = 2;
 const TAU = Math.PI * 2;
@@ -84,24 +87,31 @@ function ensureRuntime(): BadgeWebglRuntime {
 
 function paintBadge2D(ctrl: BadgeController): void {
   if (!ctrl.ctx2d) return;
+  if (ctrl.kind === 'bot') {
+    paintBotSphere2D(ctrl.ctx2d, ctrl.canvas.width, ctrl.botState.pose, { showShadow: true });
+    return;
+  }
   paintBadgeFallback2D(ctrl.kind, ctrl.ctx2d, ctrl.canvas.width, {
     scale: ctrl.scale,
     spinAngle: ctrl.spinAngle,
-    botPose: ctrl.botState.pose,
   });
+}
+
+function isBotAnimating(): boolean {
+  const c = controllers.bot;
+  return Boolean(
+    c?.visible && !c.contextLost && c.botState.mode !== 'idle' && c.botState.mode !== 'unread_rest',
+  );
+}
+
+function canRunBotTimer(ctrl: BadgeController | undefined): ctrl is BadgeController {
+  return Boolean(ctrl?.visible && !ctrl.contextLost && !document.hidden && !isReducedMotion());
 }
 
 function syncUnreadNudgeTimer(): void {
   if (typeof window === 'undefined') return;
   const ctrl = controllers.bot;
-  if (
-    !ctrl ||
-    !ctrl.visible ||
-    ctrl.contextLost ||
-    document.hidden ||
-    isReducedMotion() ||
-    !shouldScheduleUnreadNudge(ctrl.botState)
-  ) {
+  if (!canRunBotTimer(ctrl) || !shouldScheduleUnreadNudge(ctrl.botState)) {
     cancelUnreadNudgeTimer();
     return;
   }
@@ -109,18 +119,8 @@ function syncUnreadNudgeTimer(): void {
   unreadNudgeTimerId = window.setTimeout(() => {
     unreadNudgeTimerId = null;
     const botCtrl = controllers.bot;
-    if (
-      !botCtrl ||
-      !botCtrl.visible ||
-      botCtrl.contextLost ||
-      document.hidden ||
-      isReducedMotion()
-    ) {
-      return;
-    }
-    if (triggerBotUnreadNudgeState(botCtrl.botState, performance.now())) {
-      ensureLoop();
-    }
+    if (!canRunBotTimer(botCtrl)) return;
+    if (triggerBotUnreadNudgeState(botCtrl.botState, performance.now())) ensureLoop();
   }, BOT_UNREAD_NUDGE_INTERVAL_MS);
 }
 
@@ -144,43 +144,32 @@ function resetControllerPose(ctrl: BadgeController): void {
   }
 }
 
+function notifyWebglListeners(listeners: Set<(kind: BadgeKind) => void>): void {
+  for (const kind of WEBGL_BADGE_KINDS) {
+    for (const listener of listeners) listener(kind);
+  }
+}
+
 function handleSharedContextLost(): void {
-  cancelLoop();
-  cancelUnreadNudgeTimer();
-  for (const kind of ALL_BADGE_KINDS) {
+  if (!isBotAnimating()) cancelLoop();
+  for (const kind of WEBGL_BADGE_KINDS) {
     const ctrl = controllers[kind];
     if (!ctrl) continue;
     ctrl.contextLost = true;
     resetControllerPose(ctrl);
     paintBadge2D(ctrl);
   }
-  for (const kind of ALL_BADGE_KINDS) {
-    for (const listener of contextLostListeners) {
-      listener(kind);
-    }
-  }
+  notifyWebglListeners(contextLostListeners);
 }
 
 function handleSharedContextRestored(): void {
-  for (const kind of ALL_BADGE_KINDS) {
+  for (const kind of WEBGL_BADGE_KINDS) {
     const ctrl = controllers[kind];
     if (!ctrl) continue;
-    ctrl.contextLost = false;
-    ctrl.render();
+    ctrl.contextLost = !ctrl.ctx2d;
+    if (!ctrl.contextLost) ctrl.render();
   }
-  const botCtrl = controllers.bot;
-  if (botCtrl && botCtrl.visible && !document.hidden) {
-    if (botCtrl.botState.mode === 'working' && !isReducedMotion()) {
-      ensureLoop();
-    } else {
-      syncUnreadNudgeTimer();
-    }
-  }
-  for (const kind of ALL_BADGE_KINDS) {
-    for (const listener of contextRestoredListeners) {
-      listener(kind);
-    }
-  }
+  notifyWebglListeners(contextRestoredListeners);
 }
 
 function ensureVisibilityListener(): void {
@@ -197,15 +186,8 @@ function handleDocumentVisibilityChange(): void {
       const ctrl = controllers[kind];
       if (!ctrl) continue;
       if (kind === 'bot') {
-        if (
-          ctrl.botState.mode === 'greet' ||
-          ctrl.botState.mode === 'settling' ||
-          ctrl.botState.mode === 'unread_alert' ||
-          ctrl.botState.mode === 'unread_nudge' ||
-          ctrl.botState.mode === 'unread_clear'
-        ) {
-          resetControllerPose(ctrl);
-        }
+        const m = ctrl.botState.mode;
+        if (m !== 'idle' && m !== 'unread_rest' && m !== 'working') resetControllerPose(ctrl);
       } else if (ctrl.spinning) {
         resetControllerPose(ctrl);
       }
@@ -213,13 +195,7 @@ function handleDocumentVisibilityChange(): void {
     return;
   }
   const botCtrl = controllers.bot;
-  if (
-    botCtrl &&
-    botCtrl.visible &&
-    botCtrl.botState.mode === 'working' &&
-    !botCtrl.contextLost &&
-    !isReducedMotion()
-  ) {
+  if (botCtrl && canRunBotTimer(botCtrl) && botCtrl.botState.mode === 'working') {
     ensureLoop();
   } else {
     syncUnreadNudgeTimer();
@@ -227,7 +203,7 @@ function handleDocumentVisibilityChange(): void {
 }
 
 function createBadgeController(kind: BadgeKind, cssSize: number): BadgeController {
-  const runtime = ensureRuntime();
+  const runtime = kind === 'bot' ? null : ensureRuntime();
   const canvas = document.createElement('canvas');
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_BADGE_DPR);
   const pxSize = Math.round(cssSize * dpr);
@@ -252,20 +228,20 @@ function createBadgeController(kind: BadgeKind, cssSize: number): BadgeControlle
       kind === 'bot' ? desiredBotWorking : false,
       kind === 'bot' ? desiredBotUnread : false,
     ),
-    contextLost: runtime.isContextLost(),
+    contextLost: kind === 'bot' ? !ctx2d : !ctx2d || Boolean(runtime?.isContextLost()),
     render: () => {},
   };
 
   ctrl.render = () => {
     if (!ctrl.ctx2d) return;
     if (
+      kind !== 'bot' &&
       !ctrl.contextLost &&
-      runtime.renderTo2D(ctrl.kind, ctrl.ctx2d, ctrl.canvas.width, {
+      runtime?.renderTo2D(kind, ctrl.ctx2d, ctrl.canvas.width, {
         spinAngle: ctrl.spinAngle,
         tiltX: ctrl.tiltX,
         tiltZ: ctrl.tiltZ,
         scale: ctrl.scale,
-        botPose: ctrl.botState.pose,
       })
     ) {
       return;
@@ -371,20 +347,18 @@ function syncBotFlags(): void {
 
 export function onBadgeContextLost(listener: (kind: BadgeKind) => void): () => void {
   contextLostListeners.add(listener);
-  return () => {
-    contextLostListeners.delete(listener);
-  };
+  return () => void contextLostListeners.delete(listener);
 }
 
 export function onBadgeContextRestored(listener: (kind: BadgeKind) => void): () => void {
   contextRestoredListeners.add(listener);
-  return () => {
-    contextRestoredListeners.delete(listener);
-  };
+  return () => void contextRestoredListeners.delete(listener);
 }
 
 export function isBadgeContextLost(kind: BadgeKind): boolean {
-  return Boolean(controllers[kind]?.contextLost || sharedRuntime?.isContextLost());
+  const ctrl = controllers[kind];
+  if (kind === 'bot') return Boolean(ctrl && !ctrl.ctx2d);
+  return Boolean((ctrl && !ctrl.ctx2d) || ctrl?.contextLost || sharedRuntime?.isContextLost());
 }
 
 export function attachBadgeCanvas(
@@ -395,7 +369,7 @@ export function attachBadgeCanvas(
   if (typeof document === 'undefined') return false;
   ensureVisibilityListener();
   const ctrl = getBadgeController(kind, options?.cssSize ?? BADGE_CSS_SIZE);
-  if (ctrl.contextLost) return false;
+  if (!ctrl.ctx2d || ctrl.contextLost) return false;
   ctrl.visible = true;
   if (ctrl.canvas.parentElement !== slot) {
     slot.appendChild(ctrl.canvas);

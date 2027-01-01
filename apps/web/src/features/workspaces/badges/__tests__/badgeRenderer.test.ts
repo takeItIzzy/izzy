@@ -219,7 +219,7 @@ describe('badgeRenderer', () => {
     vi.stubGlobal('performance', origPerformance);
   });
 
-  it('shares a single WebGL context across all four badge kinds', () => {
+  it('shares a single WebGL context across the three 3D badges and keeps bot pure 2D', () => {
     const slots = [createFakeSlot(), createFakeSlot(), createFakeSlot(), createFakeSlot()];
     expect(
       attachBadgeCanvas('workspace', slots[0] as unknown as HTMLElement, { cssSize: 34 }),
@@ -230,16 +230,25 @@ describe('badgeRenderer', () => {
     expect(
       attachBadgeCanvas('workflows', slots[2] as unknown as HTMLElement, { cssSize: 34 }),
     ).toBe(true);
-    expect(attachBadgeCanvas('bot', slots[3] as unknown as HTMLElement, { cssSize: 77 })).toBe(
+    expect(attachBadgeCanvas('bot', slots[3] as unknown as HTMLElement, { cssSize: 66 })).toBe(
       true,
     );
 
     expect(webglCreates).toBe(1);
     expect(glCanvases).toHaveLength(1);
-    // Grow-only offscreen canvas expanded to bot size (77 * 2 = 154)
-    expect(glCanvases[0]!.width).toBe(154);
-    expect(glCanvases[0]!.height).toBe(154);
-    expect(lastDrawImageCalls.length).toBeGreaterThanOrEqual(4);
+    // Grow-only offscreen canvas stays at 34 * 2 = 68 because bot does not touch WebGL
+    expect(glCanvases[0]!.width).toBe(68);
+    expect(glCanvases[0]!.height).toBe(68);
+    expect(lastDrawImageCalls).toHaveLength(3);
+  });
+
+  it('does not create a WebGL context when attaching bot alone', () => {
+    const botSlot = createFakeSlot();
+    expect(attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 66 })).toBe(true);
+    expect(webglCreates).toBe(0);
+    expect(glCanvases).toHaveLength(0);
+    expect(botSlot.children[0]!.width).toBe(132);
+    expect(botSlot.children[0]!.height).toBe(132);
   });
 
   it('preserves mobile cssSize when triggerBadgeSpin is called', () => {
@@ -253,9 +262,11 @@ describe('badgeRenderer', () => {
     expect(displayCanvas.height).toBe(68);
   });
 
-  it('notifies on context lost and recovers cleanly on context restored', () => {
-    const slot = createFakeSlot();
-    attachBadgeCanvas('workspace', slot as unknown as HTMLElement, { cssSize: 34 });
+  it('notifies only WebGL badges on context lost/restored and leaves bot unaffected', () => {
+    const wsSlot = createFakeSlot();
+    const botSlot = createFakeSlot();
+    attachBadgeCanvas('workspace', wsSlot as unknown as HTMLElement, { cssSize: 34 });
+    attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 66 });
 
     const lostKinds: string[] = [];
     const restoredKinds: string[] = [];
@@ -272,7 +283,9 @@ describe('badgeRenderer', () => {
 
     expect(prevented).toBe(true);
     expect(isBadgeContextLost('workspace')).toBe(true);
+    expect(isBadgeContextLost('bot')).toBe(false);
     expect(lostKinds).toContain('workspace');
+    expect(lostKinds).not.toContain('bot');
     expect(attachBadgeCanvas('tasks', createFakeSlot() as unknown as HTMLElement)).toBe(false);
 
     const drawCountBeforeRestore = lastDrawImageCalls.length;
@@ -280,7 +293,9 @@ describe('badgeRenderer', () => {
     glCanvases[0]!.dispatch('webglcontextrestored');
 
     expect(isBadgeContextLost('workspace')).toBe(false);
+    expect(isBadgeContextLost('bot')).toBe(false);
     expect(restoredKinds).toContain('workspace');
+    expect(restoredKinds).not.toContain('bot');
     expect(lastDrawImageCalls.length).toBeGreaterThan(drawCountBeforeRestore);
     expect(createdCanvases.length).toBeGreaterThan(1);
 

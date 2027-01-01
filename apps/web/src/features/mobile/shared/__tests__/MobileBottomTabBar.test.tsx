@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const lostState = vi.hoisted(() => ({ lost: false }));
+const lostState = vi.hoisted(() => ({ lostKinds: new Set<string>() }));
 
 vi.mock('@/features/workspaces/badges/badgeRenderer', () => ({
-  attachBadgeCanvas: () => !lostState.lost,
+  attachBadgeCanvas: (kind: string) => !lostState.lostKinds.has(kind),
   detachBadgeCanvas: () => {},
-  isBadgeContextLost: () => lostState.lost,
+  isBadgeContextLost: (kind: string) => lostState.lostKinds.has(kind),
   onBadgeContextLost: () => () => {},
   onBadgeContextRestored: () => () => {},
   setBadgeVisible: () => {},
@@ -19,11 +19,10 @@ import { MobileBottomTabBar } from '../MobileBottomTabBar';
 
 describe('MobileBottomTabBar', () => {
   afterEach(() => {
-    lostState.lost = false;
+    lostState.lostKinds.clear();
   });
 
-  it('renders badge slot spans without fallback svg icons when WebGL is healthy', () => {
-    lostState.lost = false;
+  it('renders badge slot spans without fallback svg icons when all badges are healthy', () => {
     const html = renderToStaticMarkup(
       <MobileBottomTabBar
         activeTab="workspaces"
@@ -38,10 +37,34 @@ describe('MobileBottomTabBar', () => {
     expect(html).toContain('任务');
     expect(html).toContain('工作流');
     expect(html).toContain('data-mobile-butler-btn=""');
+    expect(html).toContain('translate-y-[2px]');
+    expect(html).toContain('width:66px;height:66px');
   });
 
-  it('renders clean fallback icons without canvas elements when WebGL context is lost', () => {
-    lostState.lost = true;
+  it('falls back only the three WebGL badges while keeping bot slot on WebGL context loss', () => {
+    lostState.lostKinds.add('workspace');
+    lostState.lostKinds.add('tasks');
+    lostState.lostKinds.add('workflows');
+    const html = renderToStaticMarkup(
+      <MobileBottomTabBar
+        activeTab="workspaces"
+        hasAttention={false}
+        onSelectTab={() => {}}
+        onOpenButler={() => {}}
+      />,
+    );
+
+    expect(html.match(/<svg/g)?.length).toBe(3);
+    const butlerMarkup = html.slice(html.indexOf('data-mobile-butler-btn=""'));
+    expect(butlerMarkup).toContain('width:66px;height:66px');
+    expect(butlerMarkup).not.toContain('<svg');
+  });
+
+  it('renders four clean fallback icons without canvas elements when all contexts are unavailable', () => {
+    lostState.lostKinds.add('workspace');
+    lostState.lostKinds.add('tasks');
+    lostState.lostKinds.add('workflows');
+    lostState.lostKinds.add('bot');
     const html = renderToStaticMarkup(
       <MobileBottomTabBar
         activeTab="workspaces"
