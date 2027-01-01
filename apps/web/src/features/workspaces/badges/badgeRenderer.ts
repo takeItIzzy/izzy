@@ -172,10 +172,26 @@ function handleSharedContextRestored(): void {
   notifyWebglListeners(contextRestoredListeners);
 }
 
+function repaintVisibleBadgesAndResume(): void {
+  for (const kind of ALL_BADGE_KINDS) {
+    const ctrl = controllers[kind];
+    if (ctrl?.visible && !ctrl.contextLost) ctrl.render();
+  }
+  const botCtrl = controllers.bot;
+  if (botCtrl && canRunBotTimer(botCtrl) && botCtrl.botState.mode === 'working') ensureLoop();
+  else syncUnreadNudgeTimer();
+}
+
+function handlePageShow(): void {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  repaintVisibleBadgesAndResume();
+}
+
 function ensureVisibilityListener(): void {
   if (visibilityBound || typeof document === 'undefined') return;
   visibilityBound = true;
   document.addEventListener('visibilitychange', handleDocumentVisibilityChange);
+  if (typeof window !== 'undefined') window.addEventListener?.('pageshow', handlePageShow);
 }
 
 function handleDocumentVisibilityChange(): void {
@@ -194,12 +210,7 @@ function handleDocumentVisibilityChange(): void {
     }
     return;
   }
-  const botCtrl = controllers.bot;
-  if (botCtrl && canRunBotTimer(botCtrl) && botCtrl.botState.mode === 'working') {
-    ensureLoop();
-  } else {
-    syncUnreadNudgeTimer();
-  }
+  repaintVisibleBadgesAndResume();
 }
 
 function createBadgeController(kind: BadgeKind, cssSize: number): BadgeController {
@@ -388,21 +399,17 @@ export function setBadgeVisible(kind: BadgeKind, visible: boolean): void {
   const ctrl = controllers[kind];
   if (!ctrl || ctrl.visible === visible) return;
   ctrl.visible = visible;
-  if (visible) {
-    if (!ctrl.contextLost) {
-      ctrl.render();
-    }
-    if (kind === 'bot' && !ctrl.contextLost && !document.hidden) {
-      if (ctrl.botState.mode !== 'idle' && ctrl.botState.mode !== 'unread_rest') {
-        ensureLoop();
-      } else {
-        syncUnreadNudgeTimer();
-      }
-    } else if (ctrl.spinning && !ctrl.contextLost && !document.hidden) {
-      ensureLoop();
-    }
-  } else if (kind === 'bot') {
-    cancelUnreadNudgeTimer();
+  if (!visible) {
+    if (kind === 'bot') cancelUnreadNudgeTimer();
+    return;
+  }
+  if (!ctrl.contextLost) ctrl.render();
+  if (ctrl.contextLost || document.hidden) return;
+  if (kind === 'bot') {
+    if (ctrl.botState.mode !== 'idle' && ctrl.botState.mode !== 'unread_rest') ensureLoop();
+    else syncUnreadNudgeTimer();
+  } else if (ctrl.spinning) {
+    ensureLoop();
   }
 }
 
@@ -439,8 +446,10 @@ export function setBotBadgeUnread(unread: boolean): void {
 export function resetBadgeRendererForTests(): void {
   cancelLoop();
   cancelUnreadNudgeTimer();
-  if (visibilityBound && typeof document !== 'undefined') {
-    document.removeEventListener('visibilitychange', handleDocumentVisibilityChange);
+  if (visibilityBound) {
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', handleDocumentVisibilityChange);
+    if (typeof window !== 'undefined') window.removeEventListener?.('pageshow', handlePageShow);
     visibilityBound = false;
   }
   for (const kind of ALL_BADGE_KINDS) {

@@ -63,8 +63,49 @@ function fragmentSourceFor(kind: BadgeShaderKind): string {
 }
 
 /**
+ * Copies bottom-up premultiplied RGBA pixels from WebGL readPixels into
+ * a top-down straight-alpha Canvas 2D ImageData buffer.
+ */
+export function blitWebglPixelsToImageData(
+  src: Uint8Array,
+  dst: Uint8ClampedArray,
+  width: number,
+  height: number,
+): void {
+  if (width <= 0 || height <= 0) return;
+  const rowBytes = width * 4;
+  for (let dstY = 0; dstY < height; dstY++) {
+    const srcRow = (height - 1 - dstY) * rowBytes;
+    const dstRow = dstY * rowBytes;
+    for (let x = 0; x < rowBytes; x += 4) {
+      const si = srcRow + x;
+      const di = dstRow + x;
+      const a = src[si + 3]!;
+      if (a === 255) {
+        dst[di] = src[si]!;
+        dst[di + 1] = src[si + 1]!;
+        dst[di + 2] = src[si + 2]!;
+        dst[di + 3] = 255;
+      } else if (a === 0) {
+        dst[di] = 0;
+        dst[di + 1] = 0;
+        dst[di + 2] = 0;
+        dst[di + 3] = 0;
+      } else {
+        const inv = 255 / a;
+        dst[di] = Math.min(255, Math.round(src[si]! * inv));
+        dst[di + 1] = Math.min(255, Math.round(src[si + 1]! * inv));
+        dst[di + 2] = Math.min(255, Math.round(src[si + 2]! * inv));
+        dst[di + 3] = a;
+      }
+    }
+  }
+}
+
+/**
  * Shared single-context offscreen WebGL runtime for the three 3D geometric badges
- * (workspace, tasks, workflows). Lazily compiles each shader and blits frames onto 2D canvases.
+ * (workspace, tasks, workflows). Reads rendered pixels synchronously into 2D ImageData
+ * buffers to avoid iOS cross-context drawImage(glCanvas) corruption.
  */
 export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): BadgeWebglRuntime {
   const glCanvas = document.createElement('canvas');
@@ -75,6 +116,8 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
   let quadBuffer: WebGLBuffer | null = null;
   let lost = false;
   let disposed = false;
+  let pixelBuf = new Uint8Array(0);
+  const imageDataCache = new WeakMap<CanvasRenderingContext2D, ImageData>();
   const programs = new Map<BadgeShaderKind, CachedProgram>();
 
   const initQuadBuffer = (ctx: WebGLRenderingContext) => {
@@ -92,7 +135,7 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
   try {
     gl = glCanvas.getContext('webgl', {
       alpha: true,
-      antialias: true,
+      antialias: false,
       premultipliedAlpha: true,
       preserveDrawingBuffer: false,
     });
@@ -189,10 +232,9 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
         glCanvas.height = Math.max(glCanvas.height, pxSize);
       }
 
-      const yOffset = glCanvas.height - pxSize;
       gl.enable(gl.SCISSOR_TEST);
-      gl.viewport(0, yOffset, pxSize, pxSize);
-      gl.scissor(0, yOffset, pxSize, pxSize);
+      gl.viewport(0, 0, pxSize, pxSize);
+      gl.scissor(0, 0, pxSize, pxSize);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
@@ -208,8 +250,21 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
       gl.uniform1f(u.uPxSize, pxSize);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      targetCtx2d.clearRect(0, 0, pxSize, pxSize);
-      targetCtx2d.drawImage(glCanvas, 0, 0, pxSize, pxSize, 0, 0, pxSize, pxSize);
+      const byteLen = pxSize * pxSize * 4;
+      if (pixelBuf.length < byteLen) {
+        pixelBuf = new Uint8Array(byteLen);
+      }
+      const readView = pixelBuf.length === byteLen ? pixelBuf : pixelBuf.subarray(0, byteLen);
+      gl.readPixels(0, 0, pxSize, pxSize, gl.RGBA, gl.UNSIGNED_BYTE, readView);
+      if (gl.isContextLost()) return false;
+
+      let imageData = imageDataCache.get(targetCtx2d);
+      if (!imageData || imageData.width !== pxSize || imageData.height !== pxSize) {
+        imageData = targetCtx2d.createImageData(pxSize, pxSize);
+        imageDataCache.set(targetCtx2d, imageData);
+      }
+      blitWebglPixelsToImageData(readView, imageData.data, pxSize, pxSize);
+      targetCtx2d.putImageData(imageData, 0, 0);
       return true;
     },
     dispose: () => {
@@ -218,6 +273,7 @@ export function createBadgeWebglRuntime(callbacks: BadgeWebglRuntimeCallbacks): 
       glCanvas.removeEventListener('webglcontextrestored', handleContextRestored);
       programs.clear();
       quadBuffer = null;
+      pixelBuf = new Uint8Array(0);
       try {
         gl?.getExtension('WEBGL_lose_context')?.loseContext();
       } catch {
