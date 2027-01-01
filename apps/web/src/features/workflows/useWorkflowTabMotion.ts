@@ -77,6 +77,8 @@ export interface CollapseGhostState {
   readonly nonce: number;
 }
 
+const lastConsumedFissionNonceByWorkspace = new Map<string, number>();
+
 export interface UseWorkflowTabMotionOptions {
   readonly workspaceId: string | null;
   readonly workflowGroups: readonly ResolvedWorkflowTabGroup[];
@@ -133,6 +135,9 @@ export function useWorkflowTabMotion({
     if (!tabFissionSignal || !workspaceId || tabFissionSignal.workspaceId !== workspaceId) {
       return;
     }
+    if ((lastConsumedFissionNonceByWorkspace.get(workspaceId) ?? 0) >= tabFissionSignal.nonce) {
+      return;
+    }
 
     let cancelMotion = () => {};
     let ghostAnim: Animation | null = null;
@@ -141,6 +146,10 @@ export function useWorkflowTabMotion({
     const raf = window.requestAnimationFrame(() => {
       const barEl = barRef.current;
       if (!barEl) return;
+      if ((lastConsumedFissionNonceByWorkspace.get(workspaceId) ?? 0) >= tabFissionSignal.nonce) {
+        return;
+      }
+      lastConsumedFissionNonceByWorkspace.set(workspaceId, tabFissionSignal.nonce);
       const hostRect = barEl.getBoundingClientRect();
       const toLocal = (r: DOMRect) => ({
         left: r.left - hostRect.left,

@@ -1,5 +1,18 @@
-import { parseWorkflowNodeRunLink, type Session, type WorkflowRun } from '@izzy/shared';
+import type { Session } from '@izzy/shared';
 import type { StoreApi } from 'zustand';
+import {
+  clearWorkflowTabGroupPreviews,
+  clearWorkspacePeekPatch,
+  executePinWorkflowNodeTab,
+  resolveRememberedRunPath,
+  resolveSessionRootRunId,
+} from './workflowTabMutations';
+export {
+  clearWorkflowTabGroupPreviews,
+  clearWorkspacePeekPatch,
+  resolveRememberedRunPath,
+  resolveSessionRootRunId,
+};
 import { reportSessionRead } from '@/api/wsSessionBridge';
 import {
   findRootRunId,
@@ -26,16 +39,6 @@ let tabFissionNonce = 0;
 export function nextTabFissionNonce(): number {
   tabFissionNonce += 1;
   return tabFissionNonce;
-}
-
-export function resolveSessionRootRunId(
-  state: Pick<WorkbenchState, 'workflowRunsById'>,
-  session: Pick<Session, 'kind' | 'workflowNodeRunId'> | null | undefined,
-): string | null {
-  if (!session || session.kind !== 'workflow_node') return null;
-  const link = parseWorkflowNodeRunLink(session.workflowNodeRunId);
-  if (!link || !state.workflowRunsById[link.runId]) return null;
-  return findRootRunId(state.workflowRunsById, link.runId);
 }
 
 export function resolveWorkspaceActiveRootRunId(
@@ -146,62 +149,6 @@ export function computeLeaveWorkflowGroupFissionSignal(
   return buildTabFissionSignal(workspaceId, {
     collapse: buildCollapsePayload(state, workspaceId, prevActiveRootId),
   });
-}
-
-export function resolveRememberedRunPath(
-  runsById: Readonly<Record<string, WorkflowRun>>,
-  rememberedRunStackByRoot: Readonly<Record<string, readonly string[]>>,
-  rootRunId: string,
-): string[] {
-  const saved = rememberedRunStackByRoot[rootRunId];
-  if (!saved || saved.length === 0 || saved[0] !== rootRunId || !runsById[rootRunId]) {
-    return [rootRunId];
-  }
-  const valid: string[] = [];
-  for (let i = 0; i < saved.length; i += 1) {
-    const id = saved[i]!;
-    const run = runsById[id];
-    if (!run) break;
-    if (i > 0 && run.parentRunId !== saved[i - 1]) break;
-    valid.push(id);
-  }
-  return valid.length > 0 ? valid : [rootRunId];
-}
-
-export function clearWorkspacePeekPatch(
-  state: Pick<WorkbenchState, 'workflowPeekByWorkspace'>,
-  workspaceId: string,
-): Partial<Pick<WorkbenchState, 'workflowPeekByWorkspace'>> {
-  if (!state.workflowPeekByWorkspace[workspaceId]) return {};
-  return {
-    workflowPeekByWorkspace: {
-      ...state.workflowPeekByWorkspace,
-      [workspaceId]: null,
-    },
-  };
-}
-
-export function clearWorkflowTabGroupPreviews(
-  state: Pick<WorkbenchState, 'workflowTabGroupByWorkspace'>,
-  workspaceId: string,
-  rootRunIds: readonly string[],
-): Partial<Pick<WorkbenchState, 'workflowTabGroupByWorkspace'>> {
-  const wsGroups = state.workflowTabGroupByWorkspace[workspaceId];
-  if (!wsGroups || rootRunIds.length === 0) return {};
-  let nextWsGroups: Record<string, WorkflowTabGroupClientState> | null = null;
-  for (const rootId of rootRunIds) {
-    if (wsGroups[rootId]?.previewSessionId) {
-      nextWsGroups ??= { ...wsGroups };
-      nextWsGroups[rootId] = { previewSessionId: null };
-    }
-  }
-  if (!nextWsGroups) return {};
-  return {
-    workflowTabGroupByWorkspace: {
-      ...state.workflowTabGroupByWorkspace,
-      [workspaceId]: nextWsGroups,
-    },
-  };
 }
 
 export function clearMatchingPreviewSession(
@@ -417,23 +364,15 @@ export function createWorkflowUxActions(
       void get().selectSessionTab(wsId, sessionId);
     },
 
-    pinWorkflowNodeTab: async (workspaceId, rootRunId, sessionId) => {
-      const state = get();
-      if (state.workspacesById[workspaceId]?.status === 'archived') return;
-      const ses = state.sessionsById[sessionId];
-      if (!ses) return;
-      if (ses.closedAt !== undefined) {
-        await get().reopenSessionTab(sessionId);
-      }
-      set((s) => {
-        if (
-          s.workflowTabGroupByWorkspace[workspaceId]?.[rootRunId]?.previewSessionId !== sessionId
-        ) {
-          return s;
-        }
-        return clearWorkflowTabGroupPreviews(s, workspaceId, [rootRunId]);
-      });
-    },
+    pinWorkflowNodeTab: (workspaceId, rootRunId, sessionId) =>
+      executePinWorkflowNodeTab(
+        set,
+        get,
+        workspaceId,
+        rootRunId,
+        sessionId,
+        syncSubscribedSessions,
+      ),
 
     closeWorkflowNodeGroupTab: async (workspaceId, rootRunId, sessionId) => {
       const state = get();

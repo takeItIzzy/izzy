@@ -196,9 +196,9 @@ describe('Workflow run rename and cross-type tab closing', () => {
   });
 
   it('closes right tabs across workflow, session, and draft tabs while preserving focus rules', async () => {
-    const wf1 = run('wf_1', 300);
-    const wf2 = run('wf_2', 200);
-    const wf3 = run('wf_3', 100);
+    const wf1 = run('wf_1', 300, { createdAt: 100 });
+    const wf2 = run('wf_2', 200, { createdAt: 200 });
+    const wf3 = run('wf_3', 100, { createdAt: 300 });
     const s1 = ses('ses_1');
     vi.spyOn(workflowApi, 'patchRunTab').mockImplementation(async (id) => ({
       run: { ...(id === 'wf_3' ? wf3 : wf2), tabOpen: false, updatedAt: 500 },

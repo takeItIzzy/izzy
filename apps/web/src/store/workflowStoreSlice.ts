@@ -13,10 +13,8 @@ import {
   updateWorkflowsRightDrawerPref,
 } from './rightDrawerPreferences';
 import { clearComposerAttachmentsForKeys } from './composerAttachmentsSlice';
-import { clearDraftTabState } from './sessionTabsSlice';
-import { resolveActiveMainSessionId, type WorkbenchState } from './storeTypes';
+import type { WorkbenchState } from './storeTypes';
 import {
-  markWorkflowRunTabsClosed,
   upsertWorkflowRunsBatchState,
   upsertWorkflowRunState,
   upsertWorkflowTemplateState,
@@ -24,12 +22,8 @@ import {
 import { createWorkflowTemplateAndGraphActions } from './workflowGraphMutations';
 import { createWorkflowRunNavActions } from './workflowRunNavActions';
 import { INITIAL_WORKFLOW_STORE_STATE, type WorkflowStoreSlice } from './workflowStoreTypes';
-import {
-  clearWorkflowTabGroupPreviews,
-  clearWorkspacePeekPatch,
-  createWorkflowUxActions,
-  resolveRememberedRunPath,
-} from './workflowUxActions';
+import { executeCloseWorkflowRunTab } from './workflowTabMutations';
+import { clearWorkspacePeekPatch, createWorkflowUxActions } from './workflowUxActions';
 
 export { applyWorkflowWsEventWithDrawer } from './workflowWsDrawer';
 
@@ -47,94 +41,8 @@ export function createWorkflowStoreSlice(
     ...createWorkflowRunNavActions(set, get, syncSubscribedSessions),
     ...createWorkflowUxActions(set, get, syncSubscribedSessions),
 
-    closeWorkflowRunTab: async (workspaceId, runId, scope = 'single') => {
-      const state = get();
-      const ws = state.workspacesById[workspaceId];
-      if (ws?.status === 'archived') return;
-      const openRunIds = (state.openWorkflowRunTabsByWorkspace[workspaceId] ?? []).filter((id) =>
-        Boolean(state.workflowRunsById[id]),
-      );
-      const anchorIdx = openRunIds.indexOf(runId);
-      if (anchorIdx === -1) return;
-      const targetRunIds =
-        scope === 'single'
-          ? [runId]
-          : scope === 'others'
-            ? openRunIds.filter((id) => id !== runId)
-            : openRunIds.slice(anchorIdx + 1);
-      const targetSet = new Set(targetRunIds);
-      const remainingRunIds = openRunIds.filter((id) => !targetSet.has(id));
-      const closeSessionsAndDraft = scope !== 'single';
-      const openSessionIds = closeSessionsAndDraft
-        ? Object.values(state.sessionsById)
-            .filter(
-              (ses) =>
-                ses.workspaceId === workspaceId &&
-                (ses.kind === 'primary' || ses.kind === 'workflow_node') &&
-                ses.closedAt === undefined,
-            )
-            .map((ses) => ses.id)
-        : [];
-      const currentActiveRunId = state.activeWorkflowRunIdByWorkspace[workspaceId] ?? null;
-      const nextActiveRunId =
-        scope === 'single'
-          ? currentActiveRunId === runId
-            ? (openRunIds[anchorIdx + 1] ?? openRunIds[anchorIdx - 1] ?? null)
-            : currentActiveRunId
-          : scope === 'others'
-            ? runId
-            : currentActiveRunId !== null && remainingRunIds.includes(currentActiveRunId)
-              ? currentActiveRunId
-              : runId;
-      set((s) => ({
-        ...(closeSessionsAndDraft ? clearDraftTabState(s, workspaceId) : {}),
-        ...markWorkflowRunTabsClosed(s, workspaceId, targetRunIds),
-        ...clearWorkflowTabGroupPreviews(s, workspaceId, targetRunIds),
-        ...clearWorkspacePeekPatch(s, workspaceId),
-        activeWorkflowRunIdByWorkspace: {
-          ...s.activeWorkflowRunIdByWorkspace,
-          [workspaceId]: nextActiveRunId,
-        },
-        ...(nextActiveRunId !== currentActiveRunId
-          ? {
-              workflowRunStackByWorkspace: {
-                ...s.workflowRunStackByWorkspace,
-                [workspaceId]: nextActiveRunId
-                  ? resolveRememberedRunPath(
-                      s.workflowRunsById,
-                      s.rememberedRunStackByRoot,
-                      nextActiveRunId,
-                    )
-                  : [],
-              },
-              workflowInspectorTarget: null,
-              workflowStackedArtifactId: null,
-              ...(s.rightDrawerMode === 'workflow'
-                ? { rightDrawerMode: 'closed' as const, mainPaneCollapsed: false }
-                : {}),
-            }
-          : {}),
-      }));
-      syncSubscribedSessions?.();
-      const fallbackSesId =
-        nextActiveRunId === null && !closeSessionsAndDraft
-          ? resolveActiveMainSessionId({ ...get(), workspaceId })
-          : null;
-      if (fallbackSesId) void get().ensureSessionHydrated(fallbackSesId);
-      await Promise.all([
-        ...targetRunIds.map((id) =>
-          workflowApi
-            .patchRunTab(id, { open: false })
-            .then((res) => set((cur) => upsertWorkflowRunState(cur, res.run)))
-            .catch((err) =>
-              notifyToast('error', err instanceof Error ? err.message : '关闭工作流标签页失败'),
-            ),
-        ),
-        ...(closeSessionsAndDraft && openSessionIds.length > 0
-          ? [get().closeSessionTab(openSessionIds[0]!, 'all')]
-          : []),
-      ]);
-    },
+    closeWorkflowRunTab: (workspaceId, runId, scope = 'single') =>
+      executeCloseWorkflowRunTab(set, get, workspaceId, runId, scope, syncSubscribedSessions),
 
     renameWorkflowRun: async (runId, name) => {
       const trimmed = name.trim();

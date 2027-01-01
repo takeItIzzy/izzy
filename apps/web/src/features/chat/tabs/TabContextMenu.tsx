@@ -16,6 +16,7 @@ export interface TabContextMenuProps {
   readonly sideChatOpen: boolean;
   readonly hasOtherOpenTabs: boolean;
   readonly hasRightOpenTabs: boolean;
+  readonly allowBulkClose?: boolean;
   readonly onCopySessionId: () => void;
   readonly onStartRename: () => void;
   readonly onToggleSideChat: () => void;
@@ -30,6 +31,7 @@ export function TabContextMenu({
   sideChatOpen,
   hasOtherOpenTabs,
   hasRightOpenTabs,
+  allowBulkClose = true,
   onCopySessionId,
   onStartRename,
   onToggleSideChat,
@@ -94,15 +96,19 @@ export function TabContextMenu({
               <span>关闭标签页</span>
             </ContextMenuItem>
 
-            <ContextMenuItem disabled={!hasOtherOpenTabs} onSelect={() => onClose('others')}>
-              <CopyX className="text-muted-foreground" />
-              <span>关闭其他标签页</span>
-            </ContextMenuItem>
+            {allowBulkClose ? (
+              <>
+                <ContextMenuItem disabled={!hasOtherOpenTabs} onSelect={() => onClose('others')}>
+                  <CopyX className="text-muted-foreground" />
+                  <span>关闭其他标签页</span>
+                </ContextMenuItem>
 
-            <ContextMenuItem disabled={!hasRightOpenTabs} onSelect={() => onClose('right')}>
-              <ArrowRightFromLine className="text-muted-foreground" />
-              <span>关闭右侧标签页</span>
-            </ContextMenuItem>
+                <ContextMenuItem disabled={!hasRightOpenTabs} onSelect={() => onClose('right')}>
+                  <ArrowRightFromLine className="text-muted-foreground" />
+                  <span>关闭右侧标签页</span>
+                </ContextMenuItem>
+              </>
+            ) : null}
           </>
         ) : null}
       </ContextMenuContent>

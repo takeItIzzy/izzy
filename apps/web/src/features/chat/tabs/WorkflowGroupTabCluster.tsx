@@ -238,6 +238,7 @@ function WorkflowGroupChildTab({
         sideChatOpen={sideChatOpen}
         hasOtherOpenTabs={hasOtherOpenTabs}
         hasRightOpenTabs={hasRightOpenTabs}
+        allowBulkClose={false}
         onCopySessionId={() => {
           void copyTextToClipboard(session.id).then((ok) => {
             notifyToast(ok ? 'success' : 'error', ok ? `已复制 ${session.id}` : '复制失败');
