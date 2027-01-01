@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TabSideChatPanel } from '@/features/sidechat/TabSideChatPanel';
+import { WorkflowCompass } from '@/features/workflows/compass/WorkflowCompass';
+import {
+  findRootRunId,
+  parseWorkflowNodeRunLink,
+} from '@/features/workflows/workflowHierarchySelectors';
 import { WorkflowRunView } from '@/features/workflows/WorkflowRunView';
 import { cn } from '@/lib/utils';
 import { MIN_MAIN_CHAT_WIDTH } from '@/store/sideChatLayout';
@@ -9,12 +14,29 @@ import { ChatView } from './ChatView';
 import { Composer } from './Composer';
 import { WorkspaceCreationView } from './WorkspaceCreationView';
 
+export interface TabStageProps {
+  readonly onSelectWorkflowNodeSession?: (sessionId: string) => void;
+  readonly onJumpToWorkflowRun?: (runId: string) => void;
+  readonly onAdvanceWorkflowRun?: (runId: string, explicitEdgeId?: string) => void;
+}
+
+const noop = () => {};
+
 /**
- * Main tab stage housing the active main chat stream and the tab-scoped sliding SideChat drawer.
+ * Main tab stage housing the active main chat stream, node-chat WorkflowCompass overlay, and
+ * the tab-scoped sliding SideChat drawer.
+ *
+ * TODO(n_fe_logic): Wire `onSelectWorkflowNodeSession` -> `openWorkflowNodeSessionPreview`,
+ * `onJumpToWorkflowRun` -> `openWorkflowRunPath`, and `onAdvanceWorkflowRun` -> `advanceWorkflowRun`.
  */
-export function TabStage() {
+export function TabStage({
+  onSelectWorkflowNodeSession,
+  onJumpToWorkflowRun,
+  onAdvanceWorkflowRun,
+}: TabStageProps = {}) {
   const stageRef = useRef<HTMLDivElement>(null);
   const stageWidthRef = useRef(1000);
+  const [stageWidth, setStageWidth] = useState(1000);
   const [previewSideWidth, setPreviewSideWidth] = useState<number | null>(null);
   const [overlayMode, setOverlayMode] = useState(false);
 
@@ -59,6 +81,20 @@ export function TabStage() {
       ? workflowRunsById[activeWorkflowRunId]
       : undefined;
 
+  const activeSession = activeMainSessionId ? sessionsById[activeMainSessionId] : undefined;
+  const chatCompassTarget = useMemo(() => {
+    if (isActiveCreationJob || activeWorkflowRun || !workspace || !activeSession) return null;
+    if (activeSession.kind !== 'workflow_node') return null;
+    const link = parseWorkflowNodeRunLink(activeSession.workflowNodeRunId);
+    if (!link || !workflowRunsById[link.runId]) return null;
+    return {
+      rootRunId: findRootRunId(workflowRunsById, link.runId),
+      runId: link.runId,
+      nodeId: link.nodeId,
+      sessionId: activeSession.id,
+    };
+  }, [activeSession, activeWorkflowRun, isActiveCreationJob, workflowRunsById, workspace]);
+
   const sideChatOpen = Boolean(
     !isActiveCreationJob &&
     !activeWorkflowRun &&
@@ -93,6 +129,7 @@ export function TabStage() {
       const nextWidth = Math.round(el.getBoundingClientRect().width);
       if (nextWidth > 0) {
         stageWidthRef.current = nextWidth;
+        setStageWidth((prev) => (prev === nextWidth ? prev : nextWidth));
         const nextOverlay = nextWidth < thresholdRef.current;
         setOverlayMode((prev) => (prev === nextOverlay ? prev : nextOverlay));
       }
@@ -122,6 +159,10 @@ export function TabStage() {
 
   const isResizing = previewSideWidth !== null;
   const mainPaddingRight = sideChatOpen && !overlayMode ? `${effectiveWidth}px` : undefined;
+  const mainPaneWidth = Math.max(
+    320,
+    stageWidth - (sideChatOpen && !overlayMode ? effectiveWidth : 0),
+  );
 
   return (
     <div ref={stageRef} className="relative flex min-h-0 flex-1 overflow-x-clip">
@@ -142,10 +183,24 @@ export function TabStage() {
         ) : activeWorkflowRun ? (
           <WorkflowRunView runId={activeWorkflowRun.id} />
         ) : (
-          <>
+          <div className="relative flex min-h-0 flex-1 flex-col">
             <ChatView />
             <Composer />
-          </>
+            {chatCompassTarget && workspace ? (
+              <WorkflowCompass
+                mode="chat"
+                containerWidth={mainPaneWidth}
+                workspaceId={workspace.id}
+                rootRunId={chatCompassTarget.rootRunId}
+                viewedRunId={chatCompassTarget.runId}
+                focusedNodeId={chatCompassTarget.nodeId}
+                focusedSessionId={chatCompassTarget.sessionId}
+                onSelectNodeSession={onSelectWorkflowNodeSession ?? noop}
+                onJumpToRun={onJumpToWorkflowRun ?? noop}
+                onAdvanceRun={onAdvanceWorkflowRun ?? noop}
+              />
+            ) : null}
+          </div>
         )}
       </div>
 

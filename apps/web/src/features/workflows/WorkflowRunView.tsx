@@ -1,41 +1,142 @@
-import { useCallback, useMemo } from 'react';
-import { isSubworkflowNode, type WorkflowNodeDef } from '@izzy/shared';
-import { BookmarkPlus, Link2, Pause, Play, Plus, Square } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { UserInputAnswer, WorkflowEdgeDef } from '@izzy/shared';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import type { WorkflowGraphScope, WorkflowNodePeekTarget } from '@/store/workflowStoreTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
-import { WorkflowBreadcrumb, type WorkflowBreadcrumbItem } from './WorkflowBreadcrumb';
-import { WorkflowGraphCanvas } from './WorkflowGraphCanvas';
-import { selectSubworkflowRuntimeSummary } from './workflowHierarchySelectors';
+import { WorkflowCompass } from './compass/WorkflowCompass';
+import { selectRunAncestryPath } from './workflowHierarchySelectors';
+import { WorkflowRuntimeStage } from './stage/WorkflowRuntimeStage';
+
+export interface WorkflowRunViewActions {
+  readonly onDrillIntoRun: (workspaceId: string, childRunId: string) => void;
+  readonly onFloatUp: (workspaceId: string, targetIndex: number) => void;
+  readonly onJumpToRun: (workspaceId: string, runId: string) => void;
+  readonly onOpenPeek: (workspaceId: string, target: WorkflowNodePeekTarget) => void;
+  readonly onClosePeek: (workspaceId: string) => void;
+  readonly onExpandSession: (sessionId: string) => void;
+  readonly onSelectNode: (nodeId: string) => void;
+  readonly onClearSelection: () => void;
+  readonly onOpenArtifact: (artifactId: string, nodeId?: string) => void;
+  readonly onOpenSession: (sessionId: string) => void;
+  readonly onUpdateEdge: (
+    scope: WorkflowGraphScope,
+    edgeId: string,
+    patch: Partial<Omit<WorkflowEdgeDef, 'id'>>,
+  ) => void;
+  readonly onDeleteEdge: (scope: WorkflowGraphScope, edgeId: string) => void;
+  readonly onAddNode: () => void;
+  readonly onAddEdge: () => void;
+  readonly onStartDraftRun: (runId: string) => void;
+  readonly onTogglePause: (runId: string) => void;
+  readonly onConfirmTerminate: (runId: string) => void;
+  readonly onSaveTemplate: (runId: string) => void;
+  readonly onSendMessage: (sessionId: string, text: string, isRunning: boolean) => void;
+  readonly onChangeUserInputAnswer: (
+    requestId: string,
+    questionId: string,
+    answer: UserInputAnswer,
+  ) => void;
+  readonly onResolveUserInput: (
+    sessionId: string,
+    requestId: string,
+    action: 'submit' | 'skip',
+    answers?: Record<string, UserInputAnswer>,
+  ) => void;
+  readonly onAdvanceRun: (runId: string, explicitEdgeId?: string) => void;
+  readonly onResolveLimit: (
+    runId: string,
+    action: 'branch' | 'add_round' | 'terminate',
+    branchEdgeId?: string,
+  ) => void;
+  readonly onRetryNode: (runId: string) => void;
+  readonly onRetryLoadTurns: (sessionId: string) => void;
+}
 
 export interface WorkflowRunViewProps {
   readonly runId: string;
+  readonly actions?: Partial<WorkflowRunViewActions>;
 }
 
-export function WorkflowRunView({ runId }: WorkflowRunViewProps) {
+const noop = () => {};
+
+/**
+ * Desktop workflow runtime view composing the single-parent optical deep-dive stage, top-right
+ * WorkflowCompass, and an always-mounted terminate confirmation AlertDialog.
+ *
+ * TODO(n_fe_logic): Wire store/API orchestration (`useEnsureSessionHydrated`, workflow mutators,
+ * peek actions, `openWorkflowNodeSessionPreview`, `openWorkflowRunPath`, `sendMessage` /
+ * `enqueueMessage`, `resolveUserInput`, `advanceWorkflowRun`, `resolveWorkflowRunLimit`,
+ * `retryWorkflowRunNode`) and remove local UI preview overlay state.
+ */
+export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
   const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
   const workflowsById = useWorkbenchStore((s) => s.workflowsById);
+  const artifactsById = useWorkbenchStore((s) => s.artifactsById);
+  const tasksById = useWorkbenchStore((s) => s.tasksById);
+  const sessionsById = useWorkbenchStore((s) => s.sessionsById);
+  const turnsBySession = useWorkbenchStore((s) => s.turnsBySession);
+  const loadingTurnsBySession = useWorkbenchStore((s) => s.loadingTurnsBySession);
+  const turnLoadErrorBySession = useWorkbenchStore((s) => s.turnLoadErrorBySession);
+  const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
+  const userInputDraftsByRequestId = useWorkbenchStore((s) => s.userInputDraftsByRequestId);
+  const submittingUserInputBySession = useWorkbenchStore((s) => s.submittingUserInputBySession);
+  const theme = useWorkbenchStore((s) => s.theme);
+  const selectedTarget = useWorkbenchStore((s) => s.workflowInspectorTarget);
+
   const rootRun = workflowRunsById[runId];
   const rawStack = useWorkbenchStore((s) =>
     rootRun ? s.workflowRunStackByWorkspace[rootRun.workspaceId] : undefined,
   );
-  const selectedTarget = useWorkbenchStore((s) => s.workflowInspectorTarget);
-  const openWorkflowInspector = useWorkbenchStore((s) => s.openWorkflowInspector);
-  const closeWorkflowInspector = useWorkbenchStore((s) => s.closeWorkflowInspector);
-  const openWorkflowNodeSession = useWorkbenchStore((s) => s.openWorkflowNodeSession);
-  const openWorkflowStackedArtifact = useWorkbenchStore((s) => s.openWorkflowStackedArtifact);
-  const drillIntoWorkflowRun = useWorkbenchStore((s) => s.drillIntoWorkflowRun);
-  const navigateWorkflowRunStack = useWorkbenchStore((s) => s.navigateWorkflowRunStack);
-  const addWorkflowNode = useWorkbenchStore((s) => s.addWorkflowNode);
-  const openAddEdgeDialog = useWorkbenchStore((s) => s.openAddEdgeDialog);
-  const updateWorkflowEdge = useWorkbenchStore((s) => s.updateWorkflowEdge);
-  const deleteWorkflowEdge = useWorkbenchStore((s) => s.deleteWorkflowEdge);
-  const startDraftWorkflowRun = useWorkbenchStore((s) => s.startDraftWorkflowRun);
-  const saveWorkflowRunAsTemplate = useWorkbenchStore((s) => s.saveWorkflowRunAsTemplate);
-  const togglePauseWorkflowRun = useWorkbenchStore((s) => s.togglePauseWorkflowRun);
-  const terminateWorkflowRun = useWorkbenchStore((s) => s.terminateWorkflowRun);
+  const storePeek = useWorkbenchStore((s) =>
+    rootRun ? (s.workflowPeekByWorkspace[rootRun.workspaceId] ?? null) : null,
+  );
 
-  const stack = useMemo(() => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(1180);
+  const [terminateRunId, setTerminateRunId] = useState<string | null>(null);
+
+  // Local UI-only preview overlay so navigation & peek interactions can be self-checked before n_fe_logic wires store actions.
+  const [previewStack, setPreviewStack] = useState<string[] | null>(null);
+  const [previewPeek, setPreviewPeek] = useState<WorkflowNodePeekTarget | null | undefined>(
+    undefined,
+  );
+  const stackSyncKey = `${runId}:${rawStack?.join('/') ?? ''}`;
+  const [prevStackSyncKey, setPrevStackSyncKey] = useState(stackSyncKey);
+  if (stackSyncKey !== prevStackSyncKey) {
+    setPrevStackSyncKey(stackSyncKey);
+    setPreviewStack(null);
+  }
+  const peekSyncKey = `${runId}:${storePeek?.runId ?? ''}:${storePeek?.nodeId ?? ''}:${storePeek?.sessionId ?? ''}`;
+  const [prevPeekSyncKey, setPrevPeekSyncKey] = useState(peekSyncKey);
+  if (peekSyncKey !== prevPeekSyncKey) {
+    setPrevPeekSyncKey(peekSyncKey);
+    setPreviewPeek(undefined);
+  }
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setContainerWidth((prev) => (prev === w ? prev : w));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(measure);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const baseStack = useMemo(() => {
     if (!rootRun) return [];
     if (rawStack && rawStack.length > 0 && rawStack[0] === rootRun.id) {
       const valid = rawStack.filter((id) => Boolean(workflowRunsById[id]));
@@ -44,190 +145,229 @@ export function WorkflowRunView({ runId }: WorkflowRunViewProps) {
     return [rootRun.id];
   }, [rawStack, rootRun, workflowRunsById]);
 
-  const displayedRun = stack.length > 0 ? workflowRunsById[stack[stack.length - 1]!] : rootRun;
+  const stack = useMemo(() => {
+    if (!previewStack || previewStack.length === 0) return baseStack;
+    const valid = previewStack.filter((id) => Boolean(workflowRunsById[id]));
+    return valid.length > 0 ? valid : baseStack;
+  }, [baseStack, previewStack, workflowRunsById]);
 
-  const breadcrumbItems = useMemo<WorkflowBreadcrumbItem[]>(() => {
-    return stack.map((id, idx) => {
-      const r = workflowRunsById[id];
-      return {
-        id,
-        label: r?.name ?? id,
-        round: r?.roundInParent ?? undefined,
-        isSub: idx > 0,
-      };
-    });
-  }, [stack, workflowRunsById]);
+  const depth = Math.max(0, stack.length - 1);
+  const displayedRun = stack.length > 0 ? workflowRunsById[stack[depth]!] : rootRun;
+  const immediateParentRun = depth > 0 ? (workflowRunsById[stack[depth - 1]!] ?? null) : null;
 
-  const resolveSubTemplate = useCallback(
-    (templateId: string) => workflowsById[templateId],
-    [workflowsById],
-  );
+  const activePeek = previewPeek !== undefined ? previewPeek : storePeek;
+  const stagePeekTarget =
+    activePeek && displayedRun && activePeek.runId === displayedRun.id
+      ? {
+          runId: activePeek.runId,
+          nodeId: activePeek.nodeId,
+          sessionId: activePeek.sessionId,
+        }
+      : null;
 
-  const resolveSubSummary = useCallback(
-    (node: WorkflowNodeDef) =>
-      displayedRun ? selectSubworkflowRuntimeSummary(displayedRun, node, workflowRunsById) : null,
-    [displayedRun, workflowRunsById],
-  );
+  const workspaceId = rootRun?.workspaceId ?? '';
+  const rootRunId = rootRun?.id ?? runId;
 
-  const resolveSubNodeCount = useCallback(
-    (node: WorkflowNodeDef) => {
-      if (!displayedRun || !isSubworkflowNode(node)) return 0;
-      const summary = selectSubworkflowRuntimeSummary(displayedRun, node, workflowRunsById);
-      const childNodes = summary?.activeChildRun?.graph.nodes;
-      if (childNodes) return childNodes.length;
-      return workflowsById[node.subTemplateId]?.graph.nodes.length ?? 0;
+  const handleDrillIntoRun = useCallback(
+    (childRunId: string) => {
+      if (actions?.onDrillIntoRun) {
+        actions.onDrillIntoRun(workspaceId, childRunId);
+        return;
+      }
+      if (!workflowRunsById[childRunId]) return;
+      setPreviewPeek(null);
+      setPreviewStack(selectRunAncestryPath(workflowRunsById, childRunId));
     },
-    [displayedRun, workflowRunsById, workflowsById],
+    [actions, workflowRunsById, workspaceId],
+  );
+
+  const handleFloatUpCommit = useCallback(() => {
+    const nextIndex = Math.max(0, depth - 1);
+    if (actions?.onFloatUp) {
+      actions.onFloatUp(workspaceId, nextIndex);
+      return;
+    }
+    setPreviewPeek(null);
+    setPreviewStack(stack.slice(0, nextIndex + 1));
+  }, [actions, depth, stack, workspaceId]);
+
+  const handleJumpToRun = useCallback(
+    (targetRunId: string) => {
+      if (actions?.onJumpToRun) {
+        actions.onJumpToRun(workspaceId, targetRunId);
+        return;
+      }
+      if (!workflowRunsById[targetRunId]) return;
+      setPreviewPeek(null);
+      setPreviewStack(selectRunAncestryPath(workflowRunsById, targetRunId));
+    },
+    [actions, workflowRunsById, workspaceId],
+  );
+
+  const handleOpenPeek = useCallback(
+    (targetRunId: string, nodeId: string, sessionId: string) => {
+      const target: WorkflowNodePeekTarget = {
+        rootRunId,
+        runId: targetRunId,
+        nodeId,
+        sessionId,
+      };
+      if (actions?.onOpenPeek) {
+        actions.onOpenPeek(workspaceId, target);
+        return;
+      }
+      if (displayedRun?.id !== targetRunId && workflowRunsById[targetRunId]) {
+        setPreviewStack(selectRunAncestryPath(workflowRunsById, targetRunId));
+      }
+      setPreviewPeek(target);
+    },
+    [actions, displayedRun?.id, rootRunId, workflowRunsById, workspaceId],
+  );
+
+  const handleClosePeek = useCallback(() => {
+    if (actions?.onClosePeek) {
+      actions.onClosePeek(workspaceId);
+      return;
+    }
+    setPreviewPeek(null);
+  }, [actions, workspaceId]);
+
+  const handleExpandSession = useCallback(
+    (sessionId: string) => {
+      actions?.onExpandSession?.(sessionId);
+    },
+    [actions],
+  );
+
+  const handleSelectNode = useCallback(
+    (nodeId: string) => {
+      actions?.onSelectNode?.(nodeId);
+    },
+    [actions],
+  );
+
+  const handleAdvanceRun = useCallback(
+    (targetRunId: string, explicitEdgeId?: string) => {
+      actions?.onAdvanceRun?.(targetRunId, explicitEdgeId);
+    },
+    [actions],
   );
 
   if (!rootRun || !displayedRun) return null;
 
-  const isDrilled = stack.length > 1;
+  const focusedNodeId =
+    stagePeekTarget?.nodeId ?? (selectedTarget?.type === 'node' ? selectedTarget.id : null);
+  const focusedSessionId = stagePeekTarget?.sessionId ?? null;
+  const terminateRunName = terminateRunId ? workflowRunsById[terminateRunId]?.name : undefined;
 
   return (
     <div
+      ref={rootRef}
       data-workflow-run-view={displayedRun.id}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center">
-          <div
-            data-workflow-floating-toolbar
-            className="pointer-events-auto flex min-h-[34px] w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-border bg-card p-1 shadow-card"
-          >
-            {isDrilled ? (
-              <>
-                <WorkflowBreadcrumb
-                  compact
-                  items={breadcrumbItems}
-                  onNavigate={(idx) => navigateWorkflowRunStack(rootRun.workspaceId, idx)}
-                />
-                {displayedRun.status !== 'completed' ? (
-                  <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-strong/60" />
-                ) : null}
-              </>
-            ) : null}
-            {!isDrilled ? (
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-toolbar-add-node
-                  onClick={() => addWorkflowNode('instance')}
-                  className="h-[26px] gap-1 rounded-full px-2.5 text-[11.5px] text-secondary-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Plus className="size-3" />
-                  <span>添加节点</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-toolbar-add-edge
-                  onClick={() => openAddEdgeDialog('instance')}
-                  className="h-[26px] gap-1 rounded-full px-2.5 text-[11.5px] text-secondary-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Link2 className="size-3" />
-                  <span>添加连线</span>
-                </Button>
-              </>
-            ) : null}
-            {displayedRun.status === 'draft' ? (
-              <>
-                {!isDrilled ? (
-                  <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-strong/60" />
-                ) : null}
-                <Button
-                  type="button"
-                  size="xs"
-                  data-toolbar-start-run
-                  onClick={() => startDraftWorkflowRun(displayedRun.id)}
-                  className="h-[26px] gap-1 rounded-full px-3 text-[11.5px]"
-                >
-                  <Play className="size-3" />
-                  <span>开始运行</span>
-                </Button>
-              </>
-            ) : displayedRun.status !== 'completed' ? (
-              <>
-                {!isDrilled ? (
-                  <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-strong/60" />
-                ) : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-toolbar-pause
-                  onClick={() => togglePauseWorkflowRun(displayedRun.id)}
-                  className="h-[26px] gap-1 rounded-full px-2.5 text-[11.5px] text-secondary-foreground hover:bg-accent hover:text-foreground"
-                >
-                  {displayedRun.status === 'paused' || displayedRun.status === 'error' ? (
-                    <>
-                      <Play className="size-3" />
-                      <span>恢复</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="size-3" />
-                      <span>暂停</span>
-                    </>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-toolbar-terminate
-                  onClick={() => terminateWorkflowRun(displayedRun.id)}
-                  className="h-[26px] gap-1 rounded-full px-2.5 text-[11.5px] text-destructive hover:bg-destructive-soft hover:text-destructive"
-                >
-                  <Square className="size-3" />
-                  <span>终止运行</span>
-                </Button>
-              </>
-            ) : null}
-            <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-strong/60" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  data-toolbar-save-template
-                  aria-label="存为模板"
-                  onClick={() => saveWorkflowRunAsTemplate(displayedRun.id)}
-                  className="size-[26px] rounded-full text-secondary-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <BookmarkPlus className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" sideOffset={8}>
-                存为模板
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
+      <WorkflowRuntimeStage
+        displayedRun={displayedRun}
+        immediateParentRun={immediateParentRun}
+        depth={depth}
+        theme={theme}
+        selectedTarget={selectedTarget}
+        peekTarget={stagePeekTarget}
+        workflowRunsById={workflowRunsById}
+        workflowsById={workflowsById}
+        artifactsById={artifactsById}
+        peekFeed={{
+          tasksById,
+          sessionsById,
+          onExpandSession: handleExpandSession,
+          onSendMessage: actions?.onSendMessage ?? noop,
+          onOpenSession: actions?.onOpenSession,
+          onRetryLoadTurns: actions?.onRetryLoadTurns,
+          onChangeUserInputAnswer: actions?.onChangeUserInputAnswer,
+          onResolveUserInput: actions?.onResolveUserInput,
+          onAdvanceRun: handleAdvanceRun,
+          onResolveLimit: actions?.onResolveLimit,
+          onRetryNode: actions?.onRetryNode,
+        }}
+        turnsBySession={turnsBySession}
+        loadingTurnsBySession={loadingTurnsBySession}
+        turnLoadErrorBySession={turnLoadErrorBySession}
+        pendingUserInputsBySession={pendingUserInputsBySession}
+        userInputDraftsByRequestId={userInputDraftsByRequestId}
+        submittingUserInputBySession={submittingUserInputBySession}
+        onStageWidthChange={setContainerWidth}
+        onDrillIntoRun={handleDrillIntoRun}
+        onFloatUpCommit={handleFloatUpCommit}
+        onOpenPeek={handleOpenPeek}
+        onClosePeek={handleClosePeek}
+        onSelectNode={handleSelectNode}
+        onClearSelection={actions?.onClearSelection ?? noop}
+        onOpenArtifact={actions?.onOpenArtifact}
+        onUpdateEdge={actions?.onUpdateEdge ?? noop}
+        onDeleteEdge={actions?.onDeleteEdge ?? noop}
+        onStartDraftRun={actions?.onStartDraftRun ?? noop}
+        onTogglePause={actions?.onTogglePause ?? noop}
+        onRequestTerminate={(targetRunId) => setTerminateRunId(targetRunId)}
+        onAddNode={actions?.onAddNode ?? noop}
+        onAddEdge={actions?.onAddEdge ?? noop}
+        onSaveTemplate={actions?.onSaveTemplate ?? noop}
+      />
 
-        <WorkflowGraphCanvas
-          scope="instance"
-          graphKey={displayedRun.id}
-          graph={displayedRun.graph}
-          run={displayedRun}
-          selectedTarget={selectedTarget}
-          onSelectNode={(nodeId) => openWorkflowInspector({ type: 'node', id: nodeId })}
-          onUpdateEdge={updateWorkflowEdge}
-          onDeleteEdge={deleteWorkflowEdge}
-          onOpenSession={openWorkflowNodeSession}
-          onOpenArtifact={openWorkflowStackedArtifact}
-          onClearSelection={closeWorkflowInspector}
-          resolveSubNodeCount={resolveSubNodeCount}
-          resolveSubTemplate={resolveSubTemplate}
-          resolveSubSummary={resolveSubSummary}
-          onDrillIntoRun={(childRunId) => drillIntoWorkflowRun(rootRun.workspaceId, childRunId)}
-          hasTopOverlay
-        />
-      </div>
+      <WorkflowCompass
+        mode="graph"
+        containerWidth={containerWidth}
+        workspaceId={rootRun.workspaceId}
+        rootRunId={rootRun.id}
+        viewedRunId={displayedRun.id}
+        focusedNodeId={focusedNodeId}
+        focusedSessionId={focusedSessionId}
+        hasPeekOpen={Boolean(stagePeekTarget)}
+        onSelectNodeInGraph={handleOpenPeek}
+        onSelectNodeSession={handleExpandSession}
+        onJumpToRun={handleJumpToRun}
+        onAdvanceRun={handleAdvanceRun}
+        onFocusAttentionNode={(targetRunId, nodeId, sid) => {
+          if (sid) {
+            handleOpenPeek(targetRunId, nodeId, sid);
+            return;
+          }
+          handleJumpToRun(targetRunId);
+          handleSelectNode(nodeId);
+        }}
+      />
+
+      <AlertDialog
+        open={terminateRunId !== null}
+        onOpenChange={(open) => {
+          if (!open) setTerminateRunId(null);
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>终止工作流运行？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {terminateRunName
+                ? `确认终止「${terminateRunName}」的当前执行。`
+                : '确认终止当前工作流执行。'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-confirm-terminate-run=""
+              onClick={() => {
+                if (!terminateRunId) return;
+                const targetId = terminateRunId;
+                setTerminateRunId(null);
+                actions?.onConfirmTerminate?.(targetId);
+              }}
+            >
+              终止运行
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -18,7 +18,6 @@ import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { HeaderTaskCapsule } from '@/features/tasks/HeaderTaskCapsule';
-import { HeaderWorkflowCapsule } from '@/features/workflows/HeaderWorkflowCapsule';
 import { resolveBrowserWorkspaceKey } from '@/store/browserStoreSlice';
 import { selectWorkspaceUnreadByTargetKind } from '@/store/shareStoreSlice';
 import { resolveActiveMainSessionId } from '@/store/storeTypes';
@@ -243,9 +242,6 @@ export function MainHeader() {
               {adoptLabel}
             </TooltipContent>
           </Tooltip>
-        ) : null}
-        {activeSession?.kind === 'workflow_node' ? (
-          <HeaderWorkflowCapsule session={activeSession} />
         ) : null}
         {workspace && !isProvisioningWorkspace ? (
           <HeaderTaskCapsule workspaceId={workspace.id} />
