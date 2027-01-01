@@ -7,20 +7,17 @@ import { useHostDirectoryBrowser } from './useHostDirectoryBrowser';
 
 export interface HostDirectoryBrowserDialogProps {
   readonly open: boolean;
-  readonly prefetch?: boolean;
   readonly onClose: () => void;
   readonly onSelectPath: (absPath: string) => void;
 }
 
 export function HostDirectoryBrowserDialog({
   open,
-  prefetch = false,
   onClose,
   onSelectPath,
 }: HostDirectoryBrowserDialogProps) {
   const { query, setQuery, displayResult, confirmPath, navigateTo } = useHostDirectoryBrowser({
     open,
-    prefetch,
   });
 
   const handleClose = () => {

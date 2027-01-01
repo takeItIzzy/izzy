@@ -22,7 +22,6 @@ export const resolveMobileDirectoryBrowseState = resolveHostDirectoryBrowseState
 
 export interface MobileDirectoryBrowserSheetProps {
   readonly open: boolean;
-  readonly prefetch?: boolean;
   readonly selectedDirectoryId?: string | null;
   readonly hasPendingPath?: boolean;
   readonly onClose: () => void;
@@ -33,7 +32,6 @@ export interface MobileDirectoryBrowserSheetProps {
 
 export function MobileDirectoryBrowserSheet({
   open,
-  prefetch = false,
   selectedDirectoryId,
   hasPendingPath = false,
   onClose,
@@ -45,7 +43,6 @@ export function MobileDirectoryBrowserSheet({
   const directoriesById = useWorkbenchStore((s) => s.directoriesById);
   const { query, setQuery, displayResult, confirmPath, navigateTo } = useHostDirectoryBrowser({
     open,
-    prefetch,
   });
 
   return (

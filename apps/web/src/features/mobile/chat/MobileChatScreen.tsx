@@ -443,7 +443,6 @@ export function MobileChatScreen({
         />
         <MobileDirectoryBrowserSheet
           open={dirSheetOpen}
-          prefetch={controller.isCenteredDraft}
           selectedDirectoryId={ws ? ws.directoryId : controller.draftComposer.directoryId}
           hasPendingPath={!ws && Boolean(controller.draftComposer.pendingDirectoryPath)}
           onClose={() => setDirSheetOpen(false)}

@@ -51,13 +51,7 @@ export function resolveHostDirectoryBrowseState(opts: {
   };
 }
 
-export function useHostDirectoryBrowser({
-  open,
-  prefetch = false,
-}: {
-  readonly open: boolean;
-  readonly prefetch?: boolean;
-}) {
+export function useHostDirectoryBrowser({ open }: { readonly open: boolean }) {
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState('');
   const [fetched, setFetched] = useState<{
@@ -76,24 +70,6 @@ export function useHostDirectoryBrowser({
     fetched,
     cachedForCurrent,
   });
-
-  useEffect(() => {
-    if (!prefetch || open || browseResultCache.has(ROOT_CACHE_KEY)) return;
-    let active = true;
-    void mobileApi
-      .browseDirectories({ limit: 100 })
-      .then((res) => {
-        writeBrowseCache(ROOT_CACHE_KEY, res);
-        writeBrowseCache(res.currentPath, res);
-        if (active) {
-          setFetched({ key: `${ROOT_CACHE_KEY}::`, data: res });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [prefetch, open]);
 
   useEffect(() => {
     if (!open) return;

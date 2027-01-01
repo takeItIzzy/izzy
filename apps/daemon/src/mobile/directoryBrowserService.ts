@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { DirectoryBreadcrumb, DirectoryBrowseEntry } from '@izzy/shared';
 import type { DirectoryRepo } from '../db/repos/directoryRepo';
@@ -21,6 +22,25 @@ const SENSITIVE_DIR_NAMES = new Set([
   'node_modules',
   '.git',
 ]);
+
+export const MAC_TCC_PROTECTED_HOME_DIRS: ReadonlySet<string> = new Set([
+  'desktop',
+  'documents',
+  'downloads',
+  'movies',
+  'music',
+  'pictures',
+]);
+
+export interface DirectoryBrowserOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly homeDir?: string;
+}
+
+function isPermissionError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'EACCES' || code === 'EPERM';
+}
 
 function isBlockedDirName(name: string, queryLower: string): boolean {
   const lower = name.toLowerCase();
@@ -90,18 +110,42 @@ function buildBreadcrumbs(realRoot: string, realCurrent: string): DirectoryBread
 }
 
 export class DirectoryBrowserService {
+  private readonly platform: NodeJS.Platform;
+  private readonly homeDir: string;
   private realRootPromise: Promise<string> | null = null;
+  private realHomePromise: Promise<string> | null = null;
 
   constructor(
     private readonly browseRoot: string,
     private readonly directoryRepo: DirectoryRepo,
-  ) {}
+    options: DirectoryBrowserOptions = {},
+  ) {
+    this.platform = options.platform ?? process.platform;
+    this.homeDir = options.homeDir ?? os.homedir();
+  }
 
   private getRealRoot(): Promise<string> {
     if (!this.realRootPromise) {
       this.realRootPromise = fs.realpath(path.resolve(this.browseRoot));
     }
     return this.realRootPromise;
+  }
+
+  private getRealHome(): Promise<string> {
+    if (!this.realHomePromise) {
+      const resolved = path.resolve(this.homeDir);
+      this.realHomePromise = fs.realpath(resolved).catch(() => resolved);
+    }
+    return this.realHomePromise;
+  }
+
+  private isMacTccProtectedDir(realEntryPath: string, realHome: string | null): boolean {
+    return (
+      this.platform === 'darwin' &&
+      realHome !== null &&
+      path.dirname(realEntryPath) === realHome &&
+      MAC_TCC_PROTECTED_HOME_DIRS.has(path.basename(realEntryPath).toLowerCase())
+    );
   }
 
   private assertContained(realRoot: string, realCandidate: string): void {
@@ -156,7 +200,10 @@ export class DirectoryBrowserService {
     let stat;
     try {
       stat = await fs.stat(realCurrent);
-    } catch {
+    } catch (err) {
+      if (isPermissionError(err)) {
+        throw new AppError(403, 'FORBIDDEN', 'Directory access denied by system permissions');
+      }
       throw new AppError(404, 'NOT_FOUND', `Directory not accessible: ${realCurrent}`);
     }
     if (!stat.isDirectory()) {
@@ -167,7 +214,15 @@ export class DirectoryBrowserService {
     const limit = Math.max(1, Math.min(MAX_LIMIT, opts.limit ?? DEFAULT_LIMIT));
     const addedPaths = new Set(this.directoryRepo.listAll().map((d) => d.path));
 
-    const dirents = await fs.readdir(realCurrent, { withFileTypes: true });
+    let dirents;
+    try {
+      dirents = await fs.readdir(realCurrent, { withFileTypes: true });
+    } catch (err) {
+      if (isPermissionError(err)) {
+        throw new AppError(403, 'FORBIDDEN', 'Directory access denied by system permissions');
+      }
+      throw err;
+    }
     const filtered: Array<{ readonly name: string; readonly fullPath: string }> = [];
 
     for (const dirent of dirents) {
@@ -198,7 +253,17 @@ export class DirectoryBrowserService {
     const truncated = validEntries.length > limit;
     const sliced = truncated ? validEntries.slice(0, limit) : validEntries;
 
+    const realHome = this.platform === 'darwin' ? await this.getRealHome() : null;
     const entries = await mapWithConcurrency(sliced, STAT_CONCURRENCY, async (item) => {
+      if (this.isMacTccProtectedDir(item.realPath, realHome)) {
+        return {
+          name: item.name,
+          path: item.realPath,
+          isGitRepo: false,
+          hasChildren: true,
+          alreadyAdded: addedPaths.has(item.realPath),
+        };
+      }
       const [isGitRepo, hasChildren] = await Promise.all([
         isGitRepoDir(item.realPath),
         hasVisibleChildDir(item.realPath),
