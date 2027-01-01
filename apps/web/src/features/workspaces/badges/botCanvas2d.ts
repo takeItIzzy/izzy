@@ -32,7 +32,7 @@ function getGrainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
 
 /**
  * Shared reference-accurate 2D renderer for the velvety matte Bot sphere
- * (used by both in-page Butler avatars and badgeRenderer's WebGL fallback).
+ * (used by both in-page Butler avatars and badgeRenderer's Bot badge).
  */
 export function paintBotSphere2D(
   ctx: CanvasRenderingContext2D,

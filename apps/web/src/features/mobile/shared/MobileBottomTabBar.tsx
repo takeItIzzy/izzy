@@ -39,11 +39,13 @@ function TabBadgeCanvas({
   active,
   unread = false,
   size = 34,
+  showShadow,
 }: {
   readonly kind: BadgeKind;
   readonly active: boolean;
   readonly unread?: boolean;
   readonly size?: number;
+  readonly showShadow?: boolean;
 }) {
   const slotRef = useRef<HTMLSpanElement>(null);
   const renderActive = useRenderActive();
@@ -66,14 +68,14 @@ function TabBadgeCanvas({
     if (contextLost) return;
     const slot = slotRef.current;
     if (!slot) return;
-    if (!attachBadgeCanvas(kind, slot, { cssSize: size })) {
+    if (!attachBadgeCanvas(kind, slot, { cssSize: size, showShadow })) {
       setContextLost(true);
       return;
     }
     return () => {
       detachBadgeCanvas(kind, slot);
     };
-  }, [kind, size, contextLost]);
+  }, [kind, size, showShadow, contextLost]);
 
   useEffect(() => {
     setBadgeVisible(kind, renderActive && !contextLost);
@@ -229,8 +231,14 @@ export function MobileBottomTabBar({
           }}
           className="pointer-events-auto relative flex size-[68px] shrink-0 items-center justify-center overflow-hidden rounded-full border-0 [background:var(--ds-mobile-dock-bg)] p-0 [box-shadow:var(--ds-mobile-dock-shadow)] backdrop-blur-2xl backdrop-saturate-180 hover:bg-transparent active:scale-95 active:translate-y-0"
         >
-          <span className="pointer-events-none relative flex translate-y-[1px] items-center justify-center">
-            <TabBadgeCanvas kind="bot" active={butlerActive} unread={butlerUnread} size={77} />
+          <span className="pointer-events-none relative flex items-center justify-center">
+            <TabBadgeCanvas
+              kind="bot"
+              active={butlerActive}
+              unread={butlerUnread}
+              size={64}
+              showShadow={false}
+            />
           </span>
         </Button>
       ) : null}
