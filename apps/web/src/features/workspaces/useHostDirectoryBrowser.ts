@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrowseDirectoriesResponse } from '@izzy/shared';
 import { mobileApi } from '@/api/mobileApi';
 import { notifyToast } from '@/components/patterns/notifyToast';
@@ -58,6 +58,7 @@ export function useHostDirectoryBrowser({ open }: { readonly open: boolean }) {
     readonly key: string;
     readonly data: BrowseDirectoriesResponse;
   } | null>(null);
+  const lastSyncedPathRef = useRef<string | undefined>(undefined);
 
   const trimmedQuery = query.trim();
   const requestKey = `${currentPath ?? ROOT_CACHE_KEY}::${trimmedQuery}`;
@@ -70,6 +71,12 @@ export function useHostDirectoryBrowser({ open }: { readonly open: boolean }) {
     fetched,
     cachedForCurrent,
   });
+
+  useEffect(() => {
+    if (confirmPath !== null) {
+      lastSyncedPathRef.current = confirmPath;
+    }
+  }, [confirmPath]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,12 +96,20 @@ export function useHostDirectoryBrowser({ open }: { readonly open: boolean }) {
             }
           }
           if (active) {
+            lastSyncedPathRef.current = res.currentPath;
             setFetched({ key: requestKey, data: res });
           }
         })
         .catch((err) => {
-          if (active) {
-            notifyToast('error', err instanceof Error ? err.message : '读取宿主机目录失败');
+          if (!active) return;
+          notifyToast('error', err instanceof Error ? err.message : '读取宿主机目录失败');
+          if (!trimmedQuery && currentPath !== undefined) {
+            const fallbackPath = lastSyncedPathRef.current;
+            if (fallbackPath !== undefined) {
+              setCurrentPath((prev) =>
+                prev === currentPath && prev !== fallbackPath ? fallbackPath : prev,
+              );
+            }
           }
         });
     };

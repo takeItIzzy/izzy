@@ -261,4 +261,55 @@ describe('Controlled Host Directory Browser', () => {
       readdirSpy.mockRestore();
     }
   });
+
+  it('returns 403 FORBIDDEN when fs.realpath fails with EPERM or EACCES inside browse root', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'izzy-browse-realpath-perm-'));
+    const root = path.join(tmp, 'home');
+    const target = path.join(root, 'Documents', 'project');
+    tempDirs.push(tmp);
+
+    await fs.mkdir(root, { recursive: true });
+
+    const config = loadDaemonConfig({ izzyHome: path.join(tmp, 'izzy'), token: 'tok', browseRoot: root });
+    const container = createDaemonContainer(config);
+    containers.push(container);
+
+    const service = new DirectoryBrowserService(root, container.directoryRepo, {
+      platform: 'darwin',
+      homeDir: root,
+    });
+    const authHeaders = { authorization: 'Bearer tok' };
+
+    const realRoot = await fs.realpath(root);
+    const realpathOrig = fs.realpath.bind(fs);
+
+    for (const code of ['EPERM', 'EACCES'] as const) {
+      const err = Object.assign(new Error(`${code}: operation not permitted`), { code });
+      const realpathSpy = vi.spyOn(fs, 'realpath').mockImplementation(async (p, opts) => {
+        if (p === target) throw err;
+        if (p === path.resolve(root)) return realRoot;
+        return realpathOrig(p, opts);
+      });
+
+      await expect(service.browse({ path: target })).rejects.toMatchObject({
+        name: AppError.name,
+        status: 403,
+        code: 'FORBIDDEN',
+        message: 'Directory access denied by system permissions',
+      });
+
+      const httpRes = await container.app.request(
+        `http://127.0.0.1/api/directories/browse?path=${encodeURIComponent(target)}`,
+        { headers: authHeaders },
+      );
+      expect(httpRes.status).toBe(403);
+      expect(await httpRes.json()).toEqual({
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Directory access denied by system permissions',
+        },
+      });
+      realpathSpy.mockRestore();
+    }
+  });
 });

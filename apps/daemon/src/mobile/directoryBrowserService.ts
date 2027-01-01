@@ -192,7 +192,10 @@ export class DirectoryBrowserService {
     let realCurrent: string;
     try {
       realCurrent = await fs.realpath(rawTarget);
-    } catch {
+    } catch (err) {
+      if (isPermissionError(err)) {
+        throw new AppError(403, 'FORBIDDEN', 'Directory access denied by system permissions');
+      }
       throw new AppError(404, 'NOT_FOUND', `Directory not found: ${rawTarget}`);
     }
     this.assertContained(realRoot, realCurrent);

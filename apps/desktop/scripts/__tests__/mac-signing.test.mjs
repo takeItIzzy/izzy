@@ -214,6 +214,7 @@ describe('buildPackagerOsxSignOptions', () => {
 
     assert.ok(opts && typeof opts === 'object');
     assert.equal(opts.identity, 'Developer ID Application: Example Dev (TEAM123456)');
+    assert.equal(opts.identityValidation, true);
     assert.equal(opts.keychain, '/tmp/custom.keychain-db');
     assert.equal(opts.continueOnError, false);
     assert.equal(opts.preAutoEntitlements, false);
@@ -261,6 +262,7 @@ describe('buildPackagerOsxSignOptions', () => {
     );
 
     assert.ok(opts && typeof opts === 'object');
+    assert.equal(opts.identityValidation, false);
     assert.equal('keychain' in opts, false);
     assert.deepEqual(
       opts.optionsForFile('/out/Izzy.app/Contents/Frameworks/Izzy Helper (Renderer).app'),
@@ -271,6 +273,24 @@ describe('buildPackagerOsxSignOptions', () => {
       timestamp: 'none',
       entitlements: entitlementsPath,
     });
+  });
+
+  it('disables identityValidation for Apple Development certs so codesign evaluates the codesigning policy', () => {
+    const opts = buildPackagerOsxSignOptions(
+      {
+        mode: 'identity',
+        identity: 'Apple Development: Example Dev (TEAM123456)',
+        isDeveloperId: false,
+        hardenedRuntime: false,
+        timestamp: 'none',
+        keychain: undefined,
+      },
+      entitlementsPath,
+    );
+
+    assert.ok(opts && typeof opts === 'object');
+    assert.equal(opts.identityValidation, false);
+    assert.equal(opts.continueOnError, false);
   });
 });
 

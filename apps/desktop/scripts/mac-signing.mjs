@@ -152,6 +152,7 @@ export function buildPackagerOsxSignOptions(signingConfig, entitlementsPath) {
 
   return {
     identity: signingConfig.identity,
+    identityValidation: signingConfig.isDeveloperId,
     ...(signingConfig.keychain ? { keychain: signingConfig.keychain } : {}),
     continueOnError: false,
     preAutoEntitlements: false,
