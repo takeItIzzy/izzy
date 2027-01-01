@@ -405,4 +405,62 @@ describe('workflowUxActions', () => {
     useWorkbenchStore.getState().selectWorkflowRunTab('ws_1', 'wf_1');
     expect(useWorkbenchStore.getState().workflowRunStackByWorkspace['ws_1']).toEqual(['wf_1']);
   });
+
+  it('tracks peeked running session subscription via syncSubscribedSessions and marks turns stale on close/nav', () => {
+    const r1 = makeRun('wf_root_1', 100);
+    const child = makeRun('wf_child', 110, { parentRunId: 'wf_root_1', depth: 1 });
+    const freeSes = makeSes('ses_free', 50, { kind: 'primary' });
+    const runningNodeSes = makeSes('ses_running_peek', 120, {
+      workflowNodeRunId: 'wf_child:n1',
+      status: 'running',
+      closedAt: 500,
+    });
+
+    seed({
+      sessionsById: { [freeSes.id]: freeSes, [runningNodeSes.id]: runningNodeSes },
+      primarySessionIdsByWorkspace: { ws_1: ['ses_free'] },
+      activeSessionIdByWorkspace: { ws_1: 'ses_free' },
+      turnsBySession: { ses_running_peek: [] },
+      workflowRunsById: { [r1.id]: r1, [child.id]: child },
+      openWorkflowRunTabsByWorkspace: { ws_1: ['wf_root_1'] },
+      activeWorkflowRunIdByWorkspace: { ws_1: 'wf_root_1' },
+      workflowRunStackByWorkspace: { ws_1: ['wf_root_1'] },
+      staleTurnsBySession: {},
+    });
+
+    useWorkbenchStore.getState().openWorkflowNodePeek('ws_1', {
+      rootRunId: 'wf_root_1',
+      runId: 'wf_child',
+      nodeId: 'n1',
+      sessionId: 'ses_running_peek',
+    });
+    expect(useWorkbenchStore.getState().staleTurnsBySession['ses_running_peek']).toBeUndefined();
+
+    useWorkbenchStore.getState().closeWorkflowNodePeek('ws_1');
+    expect(useWorkbenchStore.getState().staleTurnsBySession['ses_running_peek']).toBe(true);
+
+    // Re-open peek, clear stale flag, and verify navigateWorkflowRunStack clears peek + marks stale
+    useWorkbenchStore.setState({ staleTurnsBySession: {} });
+    useWorkbenchStore.getState().openWorkflowNodePeek('ws_1', {
+      rootRunId: 'wf_root_1',
+      runId: 'wf_child',
+      nodeId: 'n1',
+      sessionId: 'ses_running_peek',
+    });
+    useWorkbenchStore.getState().navigateWorkflowRunStack('ws_1', 0);
+    expect(useWorkbenchStore.getState().workflowPeekByWorkspace['ws_1']).toBeNull();
+    expect(useWorkbenchStore.getState().staleTurnsBySession['ses_running_peek']).toBe(true);
+
+    // Re-open peek, clear stale flag, and verify openWorkflowRunPath clears peek + marks stale
+    useWorkbenchStore.setState({ staleTurnsBySession: {} });
+    useWorkbenchStore.getState().openWorkflowNodePeek('ws_1', {
+      rootRunId: 'wf_root_1',
+      runId: 'wf_child',
+      nodeId: 'n1',
+      sessionId: 'ses_running_peek',
+    });
+    useWorkbenchStore.getState().openWorkflowRunPath('ws_1', ['wf_root_1']);
+    expect(useWorkbenchStore.getState().workflowPeekByWorkspace['ws_1']).toBeNull();
+    expect(useWorkbenchStore.getState().staleTurnsBySession['ses_running_peek']).toBe(true);
+  });
 });

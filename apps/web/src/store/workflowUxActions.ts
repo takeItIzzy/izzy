@@ -243,6 +243,7 @@ export function findPreviewRootRunId(
 export function createWorkflowUxActions(
   set: StoreSet,
   get: StoreGet,
+  syncSubscribedSessions?: () => void,
 ): Pick<
   WorkflowStoreActions,
   | 'openWorkflowNodePeek'
@@ -300,13 +301,19 @@ export function createWorkflowUxActions(
           : {}),
         ...(fissionSignal ? { tabFissionSignal: fissionSignal } : {}),
       }));
+      syncSubscribedSessions?.();
     },
 
-    closeWorkflowNodePeek: (workspaceId) =>
+    closeWorkflowNodePeek: (workspaceId) => {
+      let changed = false;
       set((s) => {
         const patch = clearWorkspacePeekPatch(s, workspaceId);
-        return patch.workflowPeekByWorkspace ? patch : s;
-      }),
+        if (!patch.workflowPeekByWorkspace) return s;
+        changed = true;
+        return patch;
+      });
+      if (changed) syncSubscribedSessions?.();
+    },
 
     openWorkflowNodeSessionPreview: (sessionId) => {
       const state = get();
@@ -380,6 +387,7 @@ export function createWorkflowUxActions(
         if (seqToReport !== null) {
           reportSessionRead(sessionId, seqToReport);
         }
+        syncSubscribedSessions?.();
         void get().ensureSessionHydrated(sessionId);
         return;
       }

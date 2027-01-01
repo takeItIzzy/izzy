@@ -23,6 +23,7 @@ type StoreGet = StoreApi<WorkbenchState>['getState'];
 export function createWorkflowRunNavActions(
   set: StoreSet,
   get: StoreGet,
+  syncSubscribedSessions?: () => void,
 ): Pick<
   WorkflowStoreActions,
   | 'openWorkflowTemplates'
@@ -93,6 +94,7 @@ export function createWorkflowRunNavActions(
         mainPaneCollapsed: false,
       };
     });
+    syncSubscribedSessions?.();
     if (!isArchived && !rootRun.tabOpen) {
       void workflowApi
         .patchRunTab(rootRunId, { open: true })
@@ -154,10 +156,12 @@ export function createWorkflowRunNavActions(
       openRunPath(workspaceId, selectRunAncestryPath(state.workflowRunsById, childRunId));
     },
 
-    navigateWorkflowRunStack: (workspaceId, targetIndex) =>
+    navigateWorkflowRunStack: (workspaceId, targetIndex) => {
+      let changed = false;
       set((s) => {
         const currentStack = s.workflowRunStackByWorkspace[workspaceId];
         if (!currentStack || currentStack.length === 0) return s;
+        changed = true;
         const clamped = Math.max(0, Math.min(targetIndex, currentStack.length - 1));
         const nextStack = currentStack.slice(0, clamped + 1);
         const rootRunId = nextStack[0];
@@ -181,7 +185,9 @@ export function createWorkflowRunNavActions(
             ? { rightDrawerMode: 'closed' as const, mainPaneCollapsed: false }
             : {}),
         };
-      }),
+      });
+      if (changed) syncSubscribedSessions?.();
+    },
 
     openWorkflowRunPath: openRunPath,
   };

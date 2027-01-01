@@ -36,12 +36,16 @@ export { applyWorkflowWsEventWithDrawer } from './workflowWsDrawer';
 type StoreSet = StoreApi<WorkbenchState>['setState'];
 type StoreGet = StoreApi<WorkbenchState>['getState'];
 
-export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): WorkflowStoreSlice {
+export function createWorkflowStoreSlice(
+  set: StoreSet,
+  get: StoreGet,
+  syncSubscribedSessions?: () => void,
+): WorkflowStoreSlice {
   return {
     ...INITIAL_WORKFLOW_STORE_STATE,
     ...createWorkflowTemplateAndGraphActions(set, get),
-    ...createWorkflowRunNavActions(set, get),
-    ...createWorkflowUxActions(set, get),
+    ...createWorkflowRunNavActions(set, get, syncSubscribedSessions),
+    ...createWorkflowUxActions(set, get, syncSubscribedSessions),
 
     closeWorkflowRunTab: async (workspaceId, runId, scope = 'single') => {
       const state = get();
@@ -111,6 +115,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             }
           : {}),
       }));
+      syncSubscribedSessions?.();
       const fallbackSesId =
         nextActiveRunId === null && !closeSessionsAndDraft
           ? resolveActiveMainSessionId({ ...get(), workspaceId })

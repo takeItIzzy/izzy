@@ -227,7 +227,11 @@ export interface WorkflowNodePeekCardProps {
   readonly cardRef?: React.RefObject<HTMLDivElement | null>;
   readonly onClose: () => void;
   readonly onExpandSession: (sessionId: string) => void;
-  readonly onSendMessage: (sessionId: string, text: string, isRunning: boolean) => void;
+  readonly onSendMessage: (
+    sessionId: string,
+    text: string,
+    isRunning: boolean,
+  ) => void | boolean | Promise<void | boolean>;
   readonly onOpenArtifact?: (artifactId: string) => void;
   readonly onDrillIntoRun?: (runId: string) => void;
   readonly onOpenSession?: (sessionId: string) => void;
@@ -288,6 +292,7 @@ export function WorkflowNodePeekCard({
   onRetryNode,
 }: WorkflowNodePeekCardProps) {
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevSessionRef = useRef<string | null>(null);
   const prevTurnCountRef = useRef<number>(0);
@@ -309,16 +314,23 @@ export function WorkflowNodePeekCard({
 
   const status = nodeState?.status ?? 'pending';
   const isNodeRunning = status === 'running';
-  const isSessionRunning = sessionStatus === 'running' || isNodeRunning;
+  const isSessionRunning = sessionStatus ? sessionStatus === 'running' : isNodeRunning;
   const isWaiting = status === 'waiting_input';
   const isError = status === 'error';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed) return;
-    onSendMessage(sessionId, trimmed, isSessionRunning);
-    setDraft('');
+    if (!trimmed || sending) return;
+    setSending(true);
+    try {
+      const result = await onSendMessage(sessionId, trimmed, isSessionRunning);
+      if (result !== false) {
+        setDraft('');
+      }
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -440,7 +452,7 @@ export function WorkflowNodePeekCard({
           />
         </div>
 
-        <form onSubmit={handleSubmit} className="relative z-10 mx-3.5 mb-3 shrink-0">
+        <form onSubmit={(e) => void handleSubmit(e)} className="relative z-10 mx-3.5 mb-3 shrink-0">
           <div className="flex items-center gap-1.5 rounded-full bg-secondary/75 p-1 pl-3.5 ring-1 ring-border/65 transition-[background-color,box-shadow] duration-150 focus-within:bg-card/95 focus-within:ring-2 focus-within:ring-primary/30">
             <Input
               type="text"
@@ -454,7 +466,7 @@ export function WorkflowNodePeekCard({
             <Button
               type="submit"
               size="icon-xs"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || sending}
               aria-label="发送"
               data-peek-send=""
               className="size-7 shrink-0 rounded-full"

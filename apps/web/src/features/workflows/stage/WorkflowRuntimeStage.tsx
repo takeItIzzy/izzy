@@ -142,7 +142,8 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
     if (!el) return;
     const measure = () => {
       const r = el.getBoundingClientRect();
-      if (r.width > 0) onStageWidthChange?.(Math.round(r.width));
+      if (r.width <= 0 || r.height <= 0) return;
+      onStageWidthChange?.(Math.round(r.width));
       setStageSize((prev) =>
         Math.abs(prev.w - r.width) < 1 && Math.abs(prev.h - r.height) < 1
           ? prev

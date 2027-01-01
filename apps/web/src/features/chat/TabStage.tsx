@@ -4,6 +4,7 @@ import { WorkflowCompass } from '@/features/workflows/compass/WorkflowCompass';
 import {
   findRootRunId,
   parseWorkflowNodeRunLink,
+  selectRunAncestryPath,
 } from '@/features/workflows/workflowHierarchySelectors';
 import { WorkflowRunView } from '@/features/workflows/WorkflowRunView';
 import { cn } from '@/lib/utils';
@@ -20,14 +21,9 @@ export interface TabStageProps {
   readonly onAdvanceWorkflowRun?: (runId: string, explicitEdgeId?: string) => void;
 }
 
-const noop = () => {};
-
 /**
  * Main tab stage housing the active main chat stream, node-chat WorkflowCompass overlay, and
  * the tab-scoped sliding SideChat drawer.
- *
- * TODO(n_fe_logic): Wire `onSelectWorkflowNodeSession` -> `openWorkflowNodeSessionPreview`,
- * `onJumpToWorkflowRun` -> `openWorkflowRunPath`, and `onAdvanceWorkflowRun` -> `advanceWorkflowRun`.
  */
 export function TabStage({
   onSelectWorkflowNodeSession,
@@ -53,6 +49,9 @@ export function TabStage({
   const sideSessionIdsByParent = useWorkbenchStore((s) => s.sideSessionIdsByParent);
   const toggleTabSideChat = useWorkbenchStore((s) => s.toggleTabSideChat);
   const setSideChatWidth = useWorkbenchStore((s) => s.setSideChatWidth);
+  const openWorkflowNodeSessionPreview = useWorkbenchStore((s) => s.openWorkflowNodeSessionPreview);
+  const openWorkflowRunPath = useWorkbenchStore((s) => s.openWorkflowRunPath);
+  const advanceWorkflowRun = useWorkbenchStore((s) => s.advanceWorkflowRun);
 
   const effectiveWidth = previewSideWidth ?? sideChatWidth;
   const thresholdRef = useRef(MIN_MAIN_CHAT_WIDTH + effectiveWidth);
@@ -195,9 +194,29 @@ export function TabStage({
                 viewedRunId={chatCompassTarget.runId}
                 focusedNodeId={chatCompassTarget.nodeId}
                 focusedSessionId={chatCompassTarget.sessionId}
-                onSelectNodeSession={onSelectWorkflowNodeSession ?? noop}
-                onJumpToRun={onJumpToWorkflowRun ?? noop}
-                onAdvanceRun={onAdvanceWorkflowRun ?? noop}
+                onSelectNodeSession={(sid) =>
+                  onSelectWorkflowNodeSession
+                    ? onSelectWorkflowNodeSession(sid)
+                    : openWorkflowNodeSessionPreview(sid)
+                }
+                onJumpToRun={(targetRunId) => {
+                  if (onJumpToWorkflowRun) {
+                    onJumpToWorkflowRun(targetRunId);
+                    return;
+                  }
+                  const path = selectRunAncestryPath(
+                    useWorkbenchStore.getState().workflowRunsById,
+                    targetRunId,
+                  );
+                  if (path.length > 0) openWorkflowRunPath(workspace.id, path);
+                }}
+                onAdvanceRun={(targetRunId, explicitEdgeId) => {
+                  if (onAdvanceWorkflowRun) {
+                    onAdvanceWorkflowRun(targetRunId, explicitEdgeId);
+                    return;
+                  }
+                  void advanceWorkflowRun(targetRunId, explicitEdgeId);
+                }}
               />
             ) : null}
           </div>
