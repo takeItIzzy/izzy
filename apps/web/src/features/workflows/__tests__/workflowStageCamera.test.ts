@@ -5,6 +5,7 @@ import type {
   WorkflowRun,
 } from '@izzy/shared';
 import { describe, expect, it } from 'vitest';
+import { buildStageRunGeometrySignature } from '../stage/useWorkflowStageGestures';
 import {
   clampCameraPan,
   computeChildStartCameraFromParent,
@@ -372,5 +373,42 @@ describe('workflowStageCamera', () => {
     const siblingScreen = getScreenRect(parentModel.getNodeRect('p_start')!, parentTargetCam);
     expect(siblingScreen.cx).toBeGreaterThan(0);
     expect(siblingScreen.cx).toBeLessThan(STAGE.w);
+  });
+
+  it('builds geometry signatures invariant to non-layout run updates and sensitive to layout changes', () => {
+    const { parent } = makeParentAndChildRuns();
+    const baseSig = buildStageRunGeometrySignature(parent, () => 2, STAGE);
+
+    const summaryUpdated: WorkflowRun = {
+      ...parent,
+      updatedAt: 9999,
+      goal: 'new goal text',
+      nodeStates: {
+        ...parent.nodeStates,
+        p_start: { ...parent.nodeStates.p_start!, summary: 'streaming...', round: 3 },
+      },
+    };
+    expect(buildStageRunGeometrySignature(summaryUpdated, () => 2, STAGE)).toBe(baseSig);
+
+    const runningChanged: WorkflowRun = {
+      ...parent,
+      nodeStates: {
+        ...parent.nodeStates,
+        p_start: { ...parent.nodeStates.p_start!, status: 'running' },
+      },
+    };
+    expect(buildStageRunGeometrySignature(runningChanged, () => 2, STAGE)).not.toBe(baseSig);
+
+    expect(buildStageRunGeometrySignature(parent, () => 3, STAGE)).not.toBe(baseSig);
+    expect(buildStageRunGeometrySignature(parent, () => 2, { w: 1200, h: 900 })).not.toBe(baseSig);
+
+    const edgeChanged: WorkflowRun = {
+      ...parent,
+      graph: {
+        ...parent.graph,
+        edges: [makeEdge('ep1', 'p_start', 'p_sub', { label: 'renamed' })],
+      },
+    };
+    expect(buildStageRunGeometrySignature(edgeChanged, () => 2, STAGE)).not.toBe(baseSig);
   });
 });

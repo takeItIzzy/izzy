@@ -185,7 +185,7 @@ export function WorkflowCompass({
       if (targetShell) {
         animateSizeFlip(targetShell, sizeAnimRef, prevSizeRef, 'both', {
           duration: 280,
-          prevRadius: prevCompact ? '22px' : '999px',
+          prevRadius: prevCompact ? '999px' : '22px',
           nextRadius: shouldCompactToCapsule ? '999px' : '22px',
         });
       }

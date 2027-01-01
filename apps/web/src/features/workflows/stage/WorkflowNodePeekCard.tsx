@@ -15,6 +15,7 @@ import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import type { PanCameraTarget } from './useWorkflowStageCamera';
 import { startPeekCardWaapiMotion, type CameraVisualFrame } from './useWorkflowStageGestures';
 import { prefersReducedMotion } from '@/features/workflows/workflowFlipMotion';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
@@ -44,7 +45,7 @@ export function useStagePeekOverlay(opts: {
   readonly currentModel: StageGraphModel | null;
   readonly stageSize: { readonly w: number; readonly h: number };
   readonly getCamera: () => StageCamera;
-  readonly panToCamera: (cam: StageCamera, durationMs?: number) => void;
+  readonly panToCamera: (target: PanCameraTarget, durationMs?: number) => void;
 }) {
   const { stageRef, peekCardRef, displayedRunId, peekTarget, stageSize, getCamera, panToCamera } =
     opts;
@@ -60,7 +61,11 @@ export function useStagePeekOverlay(opts: {
 
   const [closingPeek, setClosingPeek] = useState<StagePeekTarget | null>(null);
   const [prevPeekTarget, setPrevPeekTarget] = useState<StagePeekTarget | null>(peekTarget);
-  if (peekTarget !== prevPeekTarget) {
+  const peekChanged =
+    peekTarget?.runId !== prevPeekTarget?.runId ||
+    peekTarget?.nodeId !== prevPeekTarget?.nodeId ||
+    peekTarget?.sessionId !== prevPeekTarget?.sessionId;
+  if (peekChanged) {
     setPrevPeekTarget(peekTarget);
     setClosingPeek(
       !peekTarget && prevPeekTarget?.runId === displayedRunId && !prefersReducedMotion()
@@ -163,14 +168,15 @@ export function useStagePeekOverlay(opts: {
           ? Math.max(248, Math.round(stageRect.right - compassRect.left + 20))
           : 24;
       panToCamera(
-        computePeekFocusCamera({
-          localNodeRect: localNode,
-          contentRect: model.contentRect,
-          currentCam: liveCam,
-          stageSize: stageSizeRef.current,
-          cardH,
-          compassReserveRight,
-        }),
+        (settledCam) =>
+          computePeekFocusCamera({
+            localNodeRect: localNode,
+            contentRect: model.contentRect,
+            currentCam: settledCam,
+            stageSize: stageSizeRef.current,
+            cardH,
+            compassReserveRight,
+          }),
         420,
       );
     }

@@ -27,12 +27,7 @@ import { WorkflowNodeCard } from '@/features/workflows/WorkflowNodeCard';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import { WorkflowSubworkflowNodeCard } from '@/features/workflows/WorkflowSubworkflowNodeCard';
 import { cn } from '@/lib/utils';
-import {
-  formatLayerFilter,
-  formatLayerTransform,
-  type StageCamera,
-  type StageGraphModel,
-} from './workflowStageCamera';
+import type { StageGraphModel } from './workflowStageCamera';
 
 export interface StagePeekTarget {
   readonly runId: string;
@@ -44,11 +39,7 @@ export interface WorkflowRuntimeGraphLayerProps {
   readonly run: WorkflowRun;
   readonly model: StageGraphModel;
   readonly role: 'active' | 'parent';
-  readonly camera: StageCamera;
-  readonly opacity: number;
-  readonly blurPx: number;
   readonly portalNodeId?: string | null;
-  readonly portalMiniOpacity: number;
   readonly fadeInOnMount?: boolean;
   readonly layerRef?: React.RefObject<HTMLDivElement | null>;
   readonly transformRef?: React.RefObject<HTMLDivElement | null>;
@@ -80,11 +71,7 @@ export function WorkflowRuntimeGraphLayer({
   run,
   model,
   role,
-  camera,
-  opacity,
-  blurPx,
   portalNodeId,
-  portalMiniOpacity,
   fadeInOnMount = false,
   layerRef,
   transformRef,
@@ -123,14 +110,19 @@ export function WorkflowRuntimeGraphLayer({
   const activeOpenEdgeId =
     isActive && openEdgeId && run.graph.edges.some((e) => e.id === openEdgeId) ? openEdgeId : null;
 
+  const peekActiveNodeId =
+    isActive && peekTarget && peekTarget.runId === run.id && !peekClosing
+      ? peekTarget.nodeId
+      : null;
+  const selectedType = selectedTarget?.type ?? null;
+  const selectedId = selectedTarget?.id ?? null;
+
   const effectiveSelectedTarget: WorkflowInspectorTarget = useMemo(() => {
     if (!isActive) return null;
     if (activeOpenEdgeId) return { type: 'edge', id: activeOpenEdgeId };
-    if (peekTarget && peekTarget.runId === run.id && !peekClosing) {
-      return { type: 'node', id: peekTarget.nodeId };
-    }
-    return selectedTarget;
-  }, [activeOpenEdgeId, isActive, peekClosing, peekTarget, run.id, selectedTarget]);
+    if (peekActiveNodeId) return { type: 'node', id: peekActiveNodeId };
+    return selectedType && selectedId ? { type: selectedType, id: selectedId } : null;
+  }, [activeOpenEdgeId, isActive, peekActiveNodeId, selectedId, selectedType]);
 
   const nodeTitleById = useMemo(
     () => new Map(run.graph.nodes.map((n) => [n.id, n.title])),
@@ -248,11 +240,6 @@ export function WorkflowRuntimeGraphLayer({
       data-parent-ghost={!isActive ? run.id : undefined}
       aria-hidden={!isActive ? true : undefined}
       onClick={!isActive ? onBackdropClick : undefined}
-      style={{
-        opacity,
-        filter: formatLayerFilter(blurPx),
-        ['--portal-mini-opacity' as string]: portalMiniOpacity.toFixed(3),
-      }}
       className={cn(
         'absolute inset-0 overflow-hidden',
         isActive ? 'pointer-events-none z-10' : 'z-0 cursor-pointer',
@@ -265,7 +252,6 @@ export function WorkflowRuntimeGraphLayer({
             width: `${layout.totalW}px`,
             height: `${layout.totalH}px`,
             transformOrigin: '0 0',
-            transform: formatLayerTransform(camera),
           }}
           className="pointer-events-none relative select-none"
         >

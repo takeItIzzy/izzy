@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { UserInputAnswer, WorkflowEdgeDef } from '@izzy/shared';
+import { useCallback, useMemo, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,69 +12,20 @@ import {
 import { useEnsureSessionHydrated } from '@/features/chat/useEnsureSessionHydrated';
 import type { WorkflowGraphScope, WorkflowNodePeekTarget } from '@/store/workflowStoreTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import type { UserInputAnswer, WorkflowEdgeDef } from '@izzy/shared';
 import { WorkflowCompass } from './compass/WorkflowCompass';
 import { selectRunAncestryPath } from './workflowHierarchySelectors';
 import { WorkflowRuntimeStage } from './stage/WorkflowRuntimeStage';
 
-export interface WorkflowRunViewActions {
-  readonly onDrillIntoRun: (workspaceId: string, childRunId: string) => void;
-  readonly onFloatUp: (workspaceId: string, targetIndex: number) => void;
-  readonly onJumpToRun: (workspaceId: string, runId: string) => void;
-  readonly onOpenPeek: (workspaceId: string, target: WorkflowNodePeekTarget) => void;
-  readonly onClosePeek: (workspaceId: string) => void;
-  readonly onExpandSession: (sessionId: string) => void;
-  readonly onSelectNode: (nodeId: string) => void;
-  readonly onClearSelection: () => void;
-  readonly onOpenArtifact: (artifactId: string, nodeId?: string) => void;
-  readonly onOpenSession: (sessionId: string) => void;
-  readonly onUpdateEdge: (
-    scope: WorkflowGraphScope,
-    edgeId: string,
-    patch: Partial<Omit<WorkflowEdgeDef, 'id'>>,
-  ) => void;
-  readonly onDeleteEdge: (scope: WorkflowGraphScope, edgeId: string) => void;
-  readonly onAddNode: () => void;
-  readonly onAddEdge: () => void;
-  readonly onStartDraftRun: (runId: string) => void;
-  readonly onTogglePause: (runId: string) => void;
-  readonly onConfirmTerminate: (runId: string) => void;
-  readonly onSaveTemplate: (runId: string) => void;
-  readonly onSendMessage: (
-    sessionId: string,
-    text: string,
-    isRunning: boolean,
-  ) => void | boolean | Promise<void | boolean>;
-  readonly onChangeUserInputAnswer: (
-    requestId: string,
-    questionId: string,
-    answer: UserInputAnswer,
-  ) => void;
-  readonly onResolveUserInput: (
-    sessionId: string,
-    requestId: string,
-    action: 'submit' | 'skip',
-    answers?: Record<string, UserInputAnswer>,
-  ) => void;
-  readonly onAdvanceRun: (runId: string, explicitEdgeId?: string) => void;
-  readonly onResolveLimit: (
-    runId: string,
-    action: 'branch' | 'add_round' | 'terminate',
-    branchEdgeId?: string,
-  ) => void;
-  readonly onRetryNode: (runId: string) => void;
-  readonly onRetryLoadTurns: (sessionId: string) => void;
-}
-
 export interface WorkflowRunViewProps {
   readonly runId: string;
-  readonly actions?: Partial<WorkflowRunViewActions>;
 }
 
 /**
  * Desktop workflow runtime view composing the single-parent optical deep-dive stage, top-right
  * WorkflowCompass, live peek hydration/actions, and an always-mounted terminate confirmation dialog.
  */
-export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
+export function WorkflowRunView({ runId }: WorkflowRunViewProps) {
   const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
   const workflowsById = useWorkbenchStore((s) => s.workflowsById);
   const artifactsById = useWorkbenchStore((s) => s.artifactsById);
@@ -98,23 +48,8 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
     rootRun ? (s.workflowPeekByWorkspace[rootRun.workspaceId] ?? null) : null,
   );
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(1180);
   const [terminateRunId, setTerminateRunId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const measure = () => {
-      const w = Math.round(el.getBoundingClientRect().width);
-      if (w > 0) setContainerWidth((prev) => (prev === w ? prev : w));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const obs = new ResizeObserver(measure);
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
 
   const stack = useMemo(() => {
     if (!rootRun) return [];
@@ -129,13 +64,23 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
   const displayedRun = stack.length > 0 ? workflowRunsById[stack[depth]!] : rootRun;
   const immediateParentRun = depth > 0 ? (workflowRunsById[stack[depth - 1]!] ?? null) : null;
 
-  const stagePeekTarget =
+  const peekMatchesDisplayedNode = Boolean(
     storePeek &&
     displayedRun &&
     storePeek.runId === displayedRun.id &&
-    displayedRun.graph.nodes.some((n) => n.id === storePeek.nodeId)
-      ? { runId: storePeek.runId, nodeId: storePeek.nodeId, sessionId: storePeek.sessionId }
-      : null;
+    displayedRun.graph.nodes.some((n) => n.id === storePeek.nodeId),
+  );
+  const peekRunId = peekMatchesDisplayedNode ? (storePeek?.runId ?? null) : null;
+  const peekNodeId = peekMatchesDisplayedNode ? (storePeek?.nodeId ?? null) : null;
+  const peekSessionId = peekMatchesDisplayedNode ? (storePeek?.sessionId ?? null) : null;
+
+  const stagePeekTarget = useMemo(
+    () =>
+      peekRunId && peekNodeId && peekSessionId
+        ? { runId: peekRunId, nodeId: peekNodeId, sessionId: peekSessionId }
+        : null,
+    [peekNodeId, peekRunId, peekSessionId],
+  );
 
   useEnsureSessionHydrated({
     sessionId: stagePeekTarget?.sessionId ?? null,
@@ -147,29 +92,22 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
 
   const handleDrillIntoRun = useCallback(
     (childRunId: string) => {
-      if (actions?.onDrillIntoRun) actions.onDrillIntoRun(workspaceId, childRunId);
-      else useWorkbenchStore.getState().drillIntoWorkflowRun(workspaceId, childRunId);
+      useWorkbenchStore.getState().drillIntoWorkflowRun(workspaceId, childRunId);
     },
-    [actions, workspaceId],
+    [workspaceId],
   );
 
   const handleFloatUpCommit = useCallback(() => {
-    const nextIndex = Math.max(0, depth - 1);
-    if (actions?.onFloatUp) actions.onFloatUp(workspaceId, nextIndex);
-    else useWorkbenchStore.getState().navigateWorkflowRunStack(workspaceId, nextIndex);
-  }, [actions, depth, workspaceId]);
+    useWorkbenchStore.getState().navigateWorkflowRunStack(workspaceId, Math.max(0, depth - 1));
+  }, [depth, workspaceId]);
 
   const handleJumpToRun = useCallback(
     (targetRunId: string) => {
-      if (actions?.onJumpToRun) {
-        actions.onJumpToRun(workspaceId, targetRunId);
-        return;
-      }
       const st = useWorkbenchStore.getState();
       const path = selectRunAncestryPath(st.workflowRunsById, targetRunId);
       if (path.length > 0) st.openWorkflowRunPath(workspaceId, path);
     },
-    [actions, workspaceId],
+    [workspaceId],
   );
 
   const handleOpenPeek = useCallback(
@@ -180,130 +118,80 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
         nodeId,
         sessionId,
       };
-      if (actions?.onOpenPeek) actions.onOpenPeek(workspaceId, target);
-      else useWorkbenchStore.getState().openWorkflowNodePeek(workspaceId, target);
+      useWorkbenchStore.getState().openWorkflowNodePeek(workspaceId, target);
     },
-    [actions, rootRunId, workspaceId],
+    [rootRunId, workspaceId],
   );
 
   const handleClosePeek = useCallback(() => {
-    if (actions?.onClosePeek) actions.onClosePeek(workspaceId);
-    else useWorkbenchStore.getState().closeWorkflowNodePeek(workspaceId);
-  }, [actions, workspaceId]);
+    useWorkbenchStore.getState().closeWorkflowNodePeek(workspaceId);
+  }, [workspaceId]);
 
-  const handleExpandSession = useCallback(
-    (sessionId: string) => {
-      if (actions?.onExpandSession) actions.onExpandSession(sessionId);
-      else useWorkbenchStore.getState().openWorkflowNodeSessionPreview(sessionId);
-    },
-    [actions],
-  );
+  const handleExpandSession = useCallback((sessionId: string) => {
+    useWorkbenchStore.getState().openWorkflowNodeSessionPreview(sessionId);
+  }, []);
 
-  const handleOpenSession = useCallback(
-    (sessionId: string) => {
-      if (actions?.onOpenSession) {
-        actions.onOpenSession(sessionId);
-        return;
-      }
-      const st = useWorkbenchStore.getState();
-      const ses = st.sessionsById[sessionId];
-      const targetId =
-        ses?.kind === 'side' && ses.parentSessionId ? ses.parentSessionId : sessionId;
-      st.openWorkflowNodeSessionPreview(targetId);
-    },
-    [actions],
-  );
+  const handleOpenSession = useCallback((sessionId: string) => {
+    const st = useWorkbenchStore.getState();
+    const ses = st.sessionsById[sessionId];
+    const targetId = ses?.kind === 'side' && ses.parentSessionId ? ses.parentSessionId : sessionId;
+    st.openWorkflowNodeSessionPreview(targetId);
+  }, []);
 
   const handleSelectNode = useCallback(
     (nodeId: string) => {
-      if (actions?.onSelectNode) {
-        actions.onSelectNode(nodeId);
-        return;
-      }
       const st = useWorkbenchStore.getState();
       st.closeWorkflowNodePeek(workspaceId);
       st.openWorkflowInspector({ type: 'node', id: nodeId });
     },
-    [actions, workspaceId],
+    [workspaceId],
   );
 
   const handleClearSelection = useCallback(() => {
-    if (actions?.onClearSelection) actions.onClearSelection();
-    else useWorkbenchStore.getState().closeWorkflowInspector();
-  }, [actions]);
+    useWorkbenchStore.getState().closeWorkflowInspector();
+  }, []);
 
-  const handleOpenArtifact = useCallback(
-    (artifactId: string, nodeId?: string) => {
-      if (actions?.onOpenArtifact) actions.onOpenArtifact(artifactId, nodeId);
-      else useWorkbenchStore.getState().openWorkflowStackedArtifact(artifactId, nodeId);
-    },
-    [actions],
-  );
+  const handleOpenArtifact = useCallback((artifactId: string, nodeId?: string) => {
+    useWorkbenchStore.getState().openWorkflowStackedArtifact(artifactId, nodeId);
+  }, []);
 
   const handleUpdateEdge = useCallback(
     (scope: WorkflowGraphScope, edgeId: string, patch: Partial<Omit<WorkflowEdgeDef, 'id'>>) => {
-      if (actions?.onUpdateEdge) actions.onUpdateEdge(scope, edgeId, patch);
-      else useWorkbenchStore.getState().updateWorkflowEdge(scope, edgeId, patch);
+      useWorkbenchStore.getState().updateWorkflowEdge(scope, edgeId, patch);
     },
-    [actions],
+    [],
   );
 
-  const handleDeleteEdge = useCallback(
-    (scope: WorkflowGraphScope, edgeId: string) => {
-      if (actions?.onDeleteEdge) actions.onDeleteEdge(scope, edgeId);
-      else useWorkbenchStore.getState().deleteWorkflowEdge(scope, edgeId);
-    },
-    [actions],
-  );
+  const handleDeleteEdge = useCallback((scope: WorkflowGraphScope, edgeId: string) => {
+    useWorkbenchStore.getState().deleteWorkflowEdge(scope, edgeId);
+  }, []);
 
   const handleAddNode = useCallback(() => {
-    if (actions?.onAddNode) actions.onAddNode();
-    else useWorkbenchStore.getState().addWorkflowNode('instance');
-  }, [actions]);
+    useWorkbenchStore.getState().addWorkflowNode('instance');
+  }, []);
 
   const handleAddEdge = useCallback(() => {
-    if (actions?.onAddEdge) actions.onAddEdge();
-    else useWorkbenchStore.getState().openAddEdgeDialog('instance');
-  }, [actions]);
+    useWorkbenchStore.getState().openAddEdgeDialog('instance');
+  }, []);
 
-  const handleStartDraftRun = useCallback(
-    (targetRunId: string) => {
-      if (actions?.onStartDraftRun) actions.onStartDraftRun(targetRunId);
-      else void useWorkbenchStore.getState().startDraftWorkflowRun(targetRunId);
-    },
-    [actions],
-  );
+  const handleStartDraftRun = useCallback((targetRunId: string) => {
+    void useWorkbenchStore.getState().startDraftWorkflowRun(targetRunId);
+  }, []);
 
-  const handleTogglePause = useCallback(
-    (targetRunId: string) => {
-      if (actions?.onTogglePause) actions.onTogglePause(targetRunId);
-      else void useWorkbenchStore.getState().togglePauseWorkflowRun(targetRunId);
-    },
-    [actions],
-  );
+  const handleTogglePause = useCallback((targetRunId: string) => {
+    void useWorkbenchStore.getState().togglePauseWorkflowRun(targetRunId);
+  }, []);
 
-  const handleConfirmTerminate = useCallback(
-    (targetRunId: string) => {
-      if (actions?.onConfirmTerminate) actions.onConfirmTerminate(targetRunId);
-      else void useWorkbenchStore.getState().terminateWorkflowRun(targetRunId);
-    },
-    [actions],
-  );
+  const handleConfirmTerminate = useCallback((targetRunId: string) => {
+    void useWorkbenchStore.getState().terminateWorkflowRun(targetRunId);
+  }, []);
 
-  const handleSaveTemplate = useCallback(
-    (targetRunId: string) => {
-      if (actions?.onSaveTemplate) actions.onSaveTemplate(targetRunId);
-      else void useWorkbenchStore.getState().saveWorkflowRunAsTemplate(targetRunId);
-    },
-    [actions],
-  );
+  const handleSaveTemplate = useCallback((targetRunId: string) => {
+    void useWorkbenchStore.getState().saveWorkflowRunAsTemplate(targetRunId);
+  }, []);
 
   const handleSendMessage = useCallback(
     async (sessionId: string, text: string, isRunning: boolean): Promise<boolean> => {
-      if (actions?.onSendMessage) {
-        const result = await actions.onSendMessage(sessionId, text, isRunning);
-        return result !== false;
-      }
       const st = useWorkbenchStore.getState();
       const liveStatus = st.sessionsById[sessionId]?.status;
       if (liveStatus === 'running' || (liveStatus === undefined && isRunning)) {
@@ -312,18 +200,14 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
       }
       return st.sendMessage(sessionId, text);
     },
-    [actions],
+    [],
   );
 
   const handleChangeUserInputAnswer = useCallback(
     (requestId: string, questionId: string, answer: UserInputAnswer) => {
-      if (actions?.onChangeUserInputAnswer) {
-        actions.onChangeUserInputAnswer(requestId, questionId, answer);
-      } else {
-        useWorkbenchStore.getState().setUserInputDraftAnswer(requestId, questionId, answer);
-      }
+      useWorkbenchStore.getState().setUserInputDraftAnswer(requestId, questionId, answer);
     },
-    [actions],
+    [],
   );
 
   const handleResolveUserInput = useCallback(
@@ -333,49 +217,29 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
       action: 'submit' | 'skip',
       answers?: Record<string, UserInputAnswer>,
     ) => {
-      if (actions?.onResolveUserInput) {
-        actions.onResolveUserInput(sessionId, requestId, action, answers);
-      } else {
-        void useWorkbenchStore.getState().resolveUserInput(sessionId, requestId, action, answers);
-      }
+      void useWorkbenchStore.getState().resolveUserInput(sessionId, requestId, action, answers);
     },
-    [actions],
+    [],
   );
 
-  const handleAdvanceRun = useCallback(
-    (targetRunId: string, explicitEdgeId?: string) => {
-      if (actions?.onAdvanceRun) actions.onAdvanceRun(targetRunId, explicitEdgeId);
-      else void useWorkbenchStore.getState().advanceWorkflowRun(targetRunId, explicitEdgeId);
-    },
-    [actions],
-  );
+  const handleAdvanceRun = useCallback((targetRunId: string, explicitEdgeId?: string) => {
+    void useWorkbenchStore.getState().advanceWorkflowRun(targetRunId, explicitEdgeId);
+  }, []);
 
   const handleResolveLimit = useCallback(
     (targetRunId: string, action: 'branch' | 'add_round' | 'terminate', branchEdgeId?: string) => {
-      if (actions?.onResolveLimit) actions.onResolveLimit(targetRunId, action, branchEdgeId);
-      else
-        void useWorkbenchStore
-          .getState()
-          .resolveWorkflowRunLimit(targetRunId, action, branchEdgeId);
+      void useWorkbenchStore.getState().resolveWorkflowRunLimit(targetRunId, action, branchEdgeId);
     },
-    [actions],
+    [],
   );
 
-  const handleRetryNode = useCallback(
-    (targetRunId: string) => {
-      if (actions?.onRetryNode) actions.onRetryNode(targetRunId);
-      else void useWorkbenchStore.getState().retryWorkflowRunNode(targetRunId);
-    },
-    [actions],
-  );
+  const handleRetryNode = useCallback((targetRunId: string) => {
+    void useWorkbenchStore.getState().retryWorkflowRunNode(targetRunId);
+  }, []);
 
-  const handleRetryLoadTurns = useCallback(
-    (sessionId: string) => {
-      if (actions?.onRetryLoadTurns) actions.onRetryLoadTurns(sessionId);
-      else void useWorkbenchStore.getState().retrySessionTurns(sessionId);
-    },
-    [actions],
-  );
+  const handleRetryLoadTurns = useCallback((sessionId: string) => {
+    void useWorkbenchStore.getState().retrySessionTurns(sessionId);
+  }, []);
 
   if (!rootRun || !displayedRun) return null;
 
@@ -386,7 +250,6 @@ export function WorkflowRunView({ runId, actions }: WorkflowRunViewProps) {
 
   return (
     <div
-      ref={rootRef}
       data-workflow-run-view={displayedRun.id}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
     >

@@ -20,12 +20,7 @@ import {
   type StagePeekTarget,
   type WorkflowRuntimeGraphLayerProps,
 } from './WorkflowRuntimeGraphLayer';
-import {
-  computeCoupledParentCamera,
-  computeOpticalBlend,
-  computeWingsRect,
-  getScreenRect,
-} from './workflowStageCamera';
+import { getScreenRect } from './workflowStageCamera';
 import { ParentWingButton, WorkflowStageHudPill } from './WorkflowStageHudPill';
 
 const DEFAULT_STAGE_SIZE = { w: 1180, h: 800 };
@@ -178,7 +173,7 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
   }, []);
 
   const {
-    camera,
+    zoomScale,
     currentModel,
     parentModel,
     coupling,
@@ -256,10 +251,6 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
   const peekPendingInput = renderedPeek
     ? pendingUserInputsBySession[renderedPeek.sessionId]
     : undefined;
-  const blend = coupling ? computeOpticalBlend(camera.scale, coupling, theme) : null;
-  const parentCamera = coupling ? computeCoupledParentCamera(camera, coupling) : camera;
-  const contentScreenRect = getScreenRect(currentModel.contentRect, camera);
-  const wRect = computeWingsRect(currentModel.contentRect, camera, stageSize);
   const sharedLayerProps = {
     theme,
     workflowRunsById,
@@ -299,11 +290,7 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
             run={immediateParentRun}
             model={parentModel}
             role="parent"
-            camera={parentCamera}
-            opacity={blend?.parentOpacity ?? 0.3}
-            blurPx={blend?.parentBlurPx ?? 3.0}
             portalNodeId={displayedRun.parentNodeId}
-            portalMiniOpacity={blend?.portalMiniOpacity ?? 0}
             fadeInOnMount={fadeParentOnMount}
             layerRef={parentLayerRef}
             transformRef={parentTransformRef}
@@ -320,10 +307,6 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
           run={displayedRun}
           model={currentModel}
           role="active"
-          camera={camera}
-          opacity={blend?.childOpacity ?? 1}
-          blurPx={blend?.childBlurPx ?? 0}
-          portalMiniOpacity={1}
           layerRef={activeLayerRef}
           transformRef={activeTransformRef}
           selectedTarget={selectedTarget}
@@ -335,12 +318,6 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
       {parentWings && (parentWings.prevNode || parentWings.nextNode) ? (
         <div
           ref={wingsRef}
-          style={{
-            left: `${wRect.left}px`,
-            top: `${wRect.top}px`,
-            width: `${wRect.width}px`,
-            opacity: blend?.childOpacity ?? 1,
-          }}
           className="pointer-events-none absolute z-10 flex items-center justify-between gap-3 px-1"
         >
           <div>
@@ -407,9 +384,15 @@ export function WorkflowRuntimeStage(props: WorkflowRuntimeStageProps) {
       ) : null}
 
       <CanvasZoomBar
-        zoom={camera.scale}
-        onZoomOut={() => zoomByFactor(0.8, { x: contentScreenRect.cx, y: contentScreenRect.cy })}
-        onZoomIn={() => zoomByFactor(1.25, { x: contentScreenRect.cx, y: contentScreenRect.cy })}
+        zoom={zoomScale}
+        onZoomOut={() => {
+          const r = getScreenRect(currentModel.contentRect, getCamera());
+          zoomByFactor(0.8, { x: r.cx, y: r.cy });
+        }}
+        onZoomIn={() => {
+          const r = getScreenRect(currentModel.contentRect, getCamera());
+          zoomByFactor(1.25, { x: r.cx, y: r.cy });
+        }}
         onFitView={handleFitView}
       />
     </div>

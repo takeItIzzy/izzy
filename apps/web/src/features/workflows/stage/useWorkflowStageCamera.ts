@@ -1,33 +1,33 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkflowNodeDef, WorkflowRun } from '@izzy/shared';
 import { MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from '@/features/workflows/workflowCanvasZoom';
 import { prefersReducedMotion } from '@/features/workflows/workflowFlipMotion';
 import {
-  resolveDepthTransitionOverrides,
+  hasCameraDelta,
+  launchDepthTransition,
   startRafLoop,
+  useCachedStageGraphModels,
   useWorkflowStageGestures,
   writeLayerDomFrame,
   type BlendOverrides,
   type CameraVisualFrame,
+  type PendingPostDepthPan,
 } from './useWorkflowStageGestures';
 import {
   clampCameraPan,
-  computeChildStartCameraFromParent,
   computeCoupledParentCamera,
   computeFitCamera,
   computeFloatUpTargetChildCam,
-  computeParentChildCoupling,
-  computeStageGraphModel,
   easeOutCubic,
   easeOutQuart,
   interpolateCamera,
-  smoothstep,
   wheelFactor,
   zoomCameraAtPoint,
   type StageCamera,
 } from './workflowStageCamera';
 
 export type { CameraVisualFrame };
+export type PanCameraTarget = StageCamera | ((settledCam: StageCamera) => StageCamera);
 
 export interface UseWorkflowStageCameraOptions {
   readonly stageRef: React.RefObject<HTMLDivElement | null>;
@@ -105,8 +105,13 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
     readonly runId: string;
     readonly cam: StageCamera;
   } | null>(null);
+  const pendingPostDepthPanRef = useRef<PendingPostDepthPan | null>(null);
 
-  const [camera, setCamera] = useState<StageCamera>({ scale: 0.56, tx: 60, ty: 176 });
+  const [zoomScale, setZoomScale] = useState(0.56);
+  const syncZoomScale = useCallback((scale: number) => {
+    setZoomScale((prev) => (Math.round(prev * 100) === Math.round(scale * 100) ? prev : scale));
+  }, []);
+
   const [layerTrack, setLayerTrack] = useState<{
     readonly runId: string | null;
     readonly parentId: string | null;
@@ -114,6 +119,7 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
   }>({ runId: null, parentId: null, fadeParent: false });
 
   const displayedRunId = displayedRun?.id ?? null;
+  const displayedParentRunId = displayedRun?.parentRunId ?? null;
   const curParentId = immediateParentRun?.id ?? null;
   if (layerTrack.runId !== displayedRunId || layerTrack.parentId !== curParentId) {
     const fadeParent = Boolean(
@@ -122,31 +128,18 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
     setLayerTrack({ runId: displayedRunId, parentId: curParentId, fadeParent });
   }
 
-  const currentModel = useMemo(
-    () =>
-      displayedRun
-        ? computeStageGraphModel(displayedRun, stageSize, resolveSubNodeCountFor(displayedRun))
-        : null,
-    [displayedRun, resolveSubNodeCountFor, stageSize],
-  );
-  const parentModel = useMemo(
-    () =>
-      immediateParentRun
-        ? computeStageGraphModel(
-            immediateParentRun,
-            stageSize,
-            resolveSubNodeCountFor(immediateParentRun),
-          )
-        : null,
-    [immediateParentRun, resolveSubNodeCountFor, stageSize],
-  );
-  const coupling = useMemo(
-    () =>
-      parentModel && currentModel && displayedRun?.parentNodeId
-        ? computeParentChildCoupling(parentModel, currentModel, displayedRun.parentNodeId)
-        : null,
-    [currentModel, displayedRun, parentModel],
-  );
+  const { currentGeoSig, parentGeoSig, currentModel, parentModel, coupling } =
+    useCachedStageGraphModels({
+      displayedRun,
+      immediateParentRun,
+      stageSize,
+      resolveSubNodeCountFor,
+    });
+
+  const liveStateRef = useRef({ currentModel, parentModel, coupling, stageSize, theme });
+  useLayoutEffect(() => {
+    liveStateRef.current = { currentModel, parentModel, coupling, stageSize, theme };
+  });
 
   const stopAnim = useCallback(() => {
     if (animRafRef.current !== null) {
@@ -154,11 +147,16 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
       animRafRef.current = null;
     }
     depthAnimActiveRef.current = false;
+    pendingPostDepthPanRef.current = null;
   }, []);
   useEffect(() => stopAnim, [stopAnim]);
+  useEffect(() => {
+    if (!hasPeekNode) pendingPostDepthPanRef.current = null;
+  }, [hasPeekNode]);
 
   const applyVisualStateToDom = useCallback(
     (activeCam: StageCamera, overrides?: BlendOverrides) => {
+      const live = liveStateRef.current;
       const result = writeLayerDomFrame({
         activeCam,
         activeLayerEl: activeLayerRef.current,
@@ -166,37 +164,22 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
         parentLayerEl: parentLayerRef.current,
         parentTransformEl: parentTransformRef.current,
         wingsEl: wingsRef.current,
-        coupling,
-        currentModel,
-        stageSize,
-        theme,
+        coupling: live.coupling,
+        currentModel: live.currentModel,
+        stageSize: live.stageSize,
+        theme: live.theme,
         overrides,
       });
       if (result.parentCam) prevCoupledParentCamRef.current = result.parentCam;
       callbacksRef.current.onCameraVisualUpdate?.(result.frame);
     },
-    [
-      activeLayerRef,
-      activeTransformRef,
-      coupling,
-      currentModel,
-      parentLayerRef,
-      parentTransformRef,
-      stageSize,
-      theme,
-      wingsRef,
-    ],
+    [activeLayerRef, activeTransformRef, parentLayerRef, parentTransformRef, wingsRef],
   );
 
   const runRafTransition = useCallback(
-    (
-      durationMs: number,
-      drawFrame: (rawT: number) => void,
-      onComplete: () => void,
-      markDepth: boolean,
-    ) =>
+    (ms: number, drawFrame: (t: number) => void, onComplete: () => void, markDepth: boolean) =>
       startRafLoop({
-        durationMs,
+        durationMs: ms,
         reducedMotion: prefersReducedMotion(),
         drawFrame,
         onComplete,
@@ -209,86 +192,137 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
     [],
   );
 
+  const animateCameraTo = useCallback(
+    (
+      targetCam: StageCamera,
+      durationMs: number,
+      easing: (t: number) => number,
+      fitMode: boolean,
+    ) => {
+      const activeModel = liveStateRef.current.currentModel;
+      if (!activeModel) return;
+      stopAnim();
+      isFitModeRef.current = fitMode;
+      const startCam = cameraRef.current;
+      runRafTransition(
+        durationMs,
+        (rawT) => {
+          const curCam = interpolateCamera(
+            startCam,
+            targetCam,
+            activeModel.contentRect,
+            easing(rawT),
+          );
+          cameraRef.current = prevCameraRef.current = curCam;
+          applyVisualStateToDom(curCam);
+        },
+        () => {
+          cameraRef.current = prevCameraRef.current = targetCam;
+          applyVisualStateToDom(targetCam);
+          syncZoomScale(targetCam.scale);
+        },
+        false,
+      );
+    },
+    [applyVisualStateToDom, runRafTransition, stopAnim, syncZoomScale],
+  );
+
   useLayoutEffect(() => {
-    if (!currentModel || !displayedRun) return;
+    const live = liveStateRef.current;
+    if (!live.currentModel || !displayedRunId || !currentGeoSig) return;
+    const sameLayerPair =
+      prevRunIdRef.current === displayedRunId && prevParentRunIdRef.current === curParentId;
+    if (sameLayerPair && animRafRef.current !== null) return;
+
     stopAnim();
     const prevRunId = prevRunIdRef.current;
     const prevCam = prevCameraRef.current;
     const prevParentId = prevParentRunIdRef.current;
     const prevParentCam = prevCoupledParentCamRef.current;
-    prevRunIdRef.current = displayedRun.id;
-    prevParentRunIdRef.current = immediateParentRun?.id ?? null;
+    prevRunIdRef.current = displayedRunId;
+    prevParentRunIdRef.current = curParentId;
 
-    const setAndPaint = (cam: StageCamera, overrides?: BlendOverrides, syncState = false) => {
+    const setAndPaint = (cam: StageCamera, overrides?: BlendOverrides, syncZoom = false) => {
       cameraRef.current = prevCameraRef.current = cam;
       applyVisualStateToDom(cam, overrides);
-      if (syncState) setCamera(cam);
+      if (syncZoom) syncZoomScale(cam.scale);
     };
 
-    if (pendingInheritedCamRef.current?.runId === displayedRun.id) {
+    if (pendingInheritedCamRef.current?.runId === displayedRunId) {
       const inherited = pendingInheritedCamRef.current.cam;
       pendingInheritedCamRef.current = null;
       isFitModeRef.current = false;
-      setAndPaint(inherited, { childOpacity: 1, childBlurPx: 0 });
+      setAndPaint(inherited, { childOpacity: 1, childBlurPx: 0 }, true);
       return;
     }
 
+    const activeModel = live.currentModel;
+    const activeCoupling = live.coupling;
+    const curStageSize = live.stageSize;
+    const curTheme = live.theme;
     const isFloatUp =
       prevRunId !== null &&
-      prevRunId !== displayedRun.id &&
-      displayedRun.id === prevParentId &&
+      prevRunId !== displayedRunId &&
+      displayedRunId === prevParentId &&
       prevParentCam !== null;
     const isDiveIn =
       prevRunId !== null &&
-      prevRunId !== displayedRun.id &&
-      displayedRun.parentRunId === prevRunId &&
+      prevRunId !== displayedRunId &&
+      displayedParentRunId === prevRunId &&
       prevCam !== null &&
-      coupling !== null;
+      activeCoupling !== null;
 
-    if ((isFloatUp && prevParentCam) || (isDiveIn && prevCam && coupling)) {
-      const kind = isFloatUp ? 'float' : 'dive';
-      const startCam = isFloatUp
-        ? prevParentCam!
-        : computeChildStartCameraFromParent(prevCam!, coupling!);
-      const targetCam = computeFitCamera(currentModel, stageSize, depth);
+    if ((isFloatUp && prevParentCam) || (isDiveIn && prevCam && activeCoupling)) {
       isFitModeRef.current = true;
-      cameraRef.current = prevCameraRef.current = startCam;
-      runRafTransition(
-        kind === 'float' ? 420 : 500,
-        (rawT) => {
-          const p = easeOutQuart(rawT);
-          const cam = interpolateCamera(startCam, targetCam, currentModel.contentRect, p);
-          setAndPaint(cam, resolveDepthTransitionOverrides(kind, p, smoothstep, theme));
+      launchDepthTransition({
+        kind: isFloatUp ? 'float' : 'dive',
+        prevCam,
+        prevParentCam,
+        activeModel,
+        activeCoupling,
+        stageSize: curStageSize,
+        depth,
+        theme: curTheme,
+        onFrameStart: (startCam) => {
+          cameraRef.current = prevCameraRef.current = startCam;
         },
-        () =>
-          setAndPaint(
-            targetCam,
-            kind === 'float' ? { childOpacity: 1, childBlurPx: 0 } : undefined,
-            true,
-          ),
-        true,
-      );
+        setAndPaint,
+        onSettled: (targetCam) => {
+          const pending = pendingPostDepthPanRef.current;
+          pendingPostDepthPanRef.current = null;
+          if (!pending || pending.runId !== displayedRunId) return;
+          const focusCam = pending.resolveTarget(targetCam);
+          if (hasCameraDelta(focusCam, targetCam)) {
+            animateCameraTo(focusCam, pending.durationMs, easeOutQuart, false);
+          }
+        },
+        runRafTransition,
+      });
       return;
     }
 
-    if (prevRunId !== displayedRun.id || isFitModeRef.current) {
-      const fitCam = computeFitCamera(currentModel, stageSize, depth);
+    if (prevRunId !== displayedRunId || isFitModeRef.current) {
+      const fitCam = computeFitCamera(activeModel, curStageSize, depth);
       isFitModeRef.current = true;
       setAndPaint(fitCam);
-      const rafId = window.requestAnimationFrame(() => setCamera(fitCam));
+      const rafId = window.requestAnimationFrame(() => syncZoomScale(fitCam.scale));
       return () => window.cancelAnimationFrame(rafId);
     }
     applyVisualStateToDom(cameraRef.current);
   }, [
+    animateCameraTo,
     applyVisualStateToDom,
-    coupling,
-    currentModel,
+    curParentId,
+    currentGeoSig,
     depth,
-    displayedRun,
-    immediateParentRun,
+    displayedParentRunId,
+    displayedRunId,
+    parentGeoSig,
     runRafTransition,
-    stageSize,
+    stageSize.h,
+    stageSize.w,
     stopAnim,
+    syncZoomScale,
     theme,
   ]);
 
@@ -300,22 +334,23 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
       pendingInheritedCamRef.current = { runId: immediateParentRun.id, cam: inherited };
       isFitModeRef.current = false;
       cameraRef.current = prevCameraRef.current = inherited;
-      setCamera(inherited);
+      syncZoomScale(inherited.scale);
       callbacksRef.current.onFloatUpCommit();
     },
-    [coupling, immediateParentRun, stopAnim],
+    [coupling, immediateParentRun, stopAnim, syncZoomScale],
   );
 
   const applyInteractiveZoom = useCallback(
     (nextScaleRaw: number, stagePoint: { readonly x: number; readonly y: number }) => {
-      if (!currentModel) return;
+      const { currentModel: model, coupling: cpl } = liveStateRef.current;
+      if (!model) return;
       stopAnim();
       callbacksRef.current.onInteractiveCameraMove?.();
       isFitModeRef.current = false;
-      const isRoot = depth === 0 || !coupling || !immediateParentRun;
+      const isRoot = depth === 0 || !cpl || !immediateParentRun;
       const capped = Math.min(MAX_CANVAS_SCALE, nextScaleRaw);
-      if (!isRoot && capped <= coupling.commitScale) {
-        commitFloatUp(zoomCameraAtPoint(cameraRef.current, coupling.commitScale, stagePoint));
+      if (!isRoot && capped <= cpl.commitScale) {
+        commitFloatUp(zoomCameraAtPoint(cameraRef.current, cpl.commitScale, stagePoint));
         return;
       }
       const nextCam = zoomCameraAtPoint(
@@ -325,44 +360,33 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
       );
       cameraRef.current = prevCameraRef.current = nextCam;
       applyVisualStateToDom(nextCam);
-      setCamera(nextCam);
+      syncZoomScale(nextCam.scale);
     },
-    [
-      applyVisualStateToDom,
-      commitFloatUp,
-      coupling,
-      currentModel,
-      depth,
-      immediateParentRun,
-      stopAnim,
-    ],
+    [applyVisualStateToDom, commitFloatUp, depth, immediateParentRun, stopAnim, syncZoomScale],
   );
 
   const requestAnimatedFloatUp = useCallback(
     (focusParentNodeId?: string) => {
-      if (depth === 0 || !coupling || !currentModel || !immediateParentRun) return;
+      const live = liveStateRef.current;
+      if (depth === 0 || !live.coupling || !live.currentModel || !immediateParentRun) return;
       stopAnim();
       if (hasPeekNode) callbacksRef.current.onClosePeek();
       isFitModeRef.current = false;
       const startCam = cameraRef.current;
       const { targetCam, durationMs } = computeFloatUpTargetChildCam({
         startCam,
-        currentModel,
-        parentModel,
-        coupling,
-        stageSize,
+        currentModel: live.currentModel,
+        parentModel: live.parentModel,
+        coupling: live.coupling,
+        stageSize: live.stageSize,
         depth,
         focusParentNodeId,
       });
+      const anchor = live.currentModel.contentRect;
       runRafTransition(
         durationMs,
         (rawT) => {
-          const curCam = interpolateCamera(
-            startCam,
-            targetCam,
-            currentModel.contentRect,
-            easeOutCubic(rawT),
-          );
+          const curCam = interpolateCamera(startCam, targetCam, anchor, easeOutCubic(rawT));
           cameraRef.current = prevCameraRef.current = curCam;
           applyVisualStateToDom(curCam);
         },
@@ -373,35 +397,31 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
     [
       applyVisualStateToDom,
       commitFloatUp,
-      coupling,
-      currentModel,
       depth,
       hasPeekNode,
       immediateParentRun,
-      parentModel,
       runRafTransition,
-      stageSize,
       stopAnim,
     ],
   );
 
   const handlePan = useCallback(
     (dx: number, dy: number) => {
-      if (!currentModel) return;
+      const { currentModel: model, stageSize: sz } = liveStateRef.current;
+      if (!model) return;
       stopAnim();
       if (Math.hypot(dx, dy) > 0.5) callbacksRef.current.onInteractiveCameraMove?.();
       isFitModeRef.current = false;
       const cur = cameraRef.current;
       const nextCam = clampCameraPan(
         { scale: cur.scale, tx: cur.tx + dx, ty: cur.ty + dy },
-        currentModel.contentRect,
-        stageSize,
+        model.contentRect,
+        sz,
       );
       cameraRef.current = prevCameraRef.current = nextCam;
       applyVisualStateToDom(nextCam);
-      setCamera(nextCam);
     },
-    [applyVisualStateToDom, currentModel, stageSize, stopAnim],
+    [applyVisualStateToDom, stopAnim],
   );
 
   const handleWheelZoom = useCallback(
@@ -417,53 +437,24 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
     onWheelZoom: handleWheelZoom,
   });
 
-  const animateCameraTo = useCallback(
-    (
-      targetCam: StageCamera,
-      durationMs: number,
-      easing: (t: number) => number,
-      fitMode: boolean,
-    ) => {
-      if (!currentModel) return;
-      stopAnim();
-      isFitModeRef.current = fitMode;
-      const startCam = cameraRef.current;
-      runRafTransition(
-        durationMs,
-        (rawT) => {
-          const curCam = interpolateCamera(
-            startCam,
-            targetCam,
-            currentModel.contentRect,
-            easing(rawT),
-          );
-          cameraRef.current = prevCameraRef.current = curCam;
-          applyVisualStateToDom(curCam);
-        },
-        () => {
-          cameraRef.current = prevCameraRef.current = targetCam;
-          applyVisualStateToDom(targetCam);
-          setCamera(targetCam);
-        },
-        false,
-      );
-    },
-    [applyVisualStateToDom, currentModel, runRafTransition, stopAnim],
-  );
-
   const panToCamera = useCallback(
-    (targetCam: StageCamera, durationMs = 420) => {
-      if (!currentModel || depthAnimActiveRef.current) return;
-      const s = cameraRef.current;
-      if (
-        Math.hypot(targetCam.tx - s.tx, targetCam.ty - s.ty) < 1.5 &&
-        Math.abs(targetCam.scale - s.scale) < 0.001
-      ) {
+    (target: PanCameraTarget, durationMs = 420) => {
+      if (!liveStateRef.current.currentModel) return;
+      const resolveTarget = typeof target === 'function' ? target : () => target;
+      if (depthAnimActiveRef.current) {
+        pendingPostDepthPanRef.current = {
+          runId: displayedRunId ?? '',
+          resolveTarget,
+          durationMs,
+        };
         return;
       }
+      const s = cameraRef.current;
+      const targetCam = resolveTarget(s);
+      if (!hasCameraDelta(targetCam, s)) return;
       animateCameraTo(targetCam, durationMs, easeOutQuart, false);
     },
-    [animateCameraTo, currentModel],
+    [animateCameraTo, displayedRunId],
   );
 
   const handleFitView = useCallback(() => {
@@ -482,7 +473,7 @@ export function useWorkflowStageCamera(opts: UseWorkflowStageCameraOptions) {
   const getCamera = useCallback(() => cameraRef.current, []);
 
   return {
-    camera,
+    zoomScale,
     currentModel,
     parentModel,
     coupling,

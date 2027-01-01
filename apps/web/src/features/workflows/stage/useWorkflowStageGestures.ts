@@ -1,16 +1,170 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { isSubworkflowNode, type WorkflowNodeDef, type WorkflowRun } from '@izzy/shared';
 import { classifyCanvasWheelAction } from '@/features/workflows/workflowCanvasZoom';
 import { FLIP_EASE } from '@/features/workflows/workflowFlipMotion';
 import {
+  computeChildStartCameraFromParent,
   computeCoupledParentCamera,
+  computeFitCamera,
   computeOpticalBlend,
+  computeParentChildCoupling,
+  computeStageGraphModel,
   computeWingsRect,
+  easeOutQuart,
   formatLayerFilter,
   formatLayerTransform,
+  interpolateCamera,
+  smoothstep,
   type ParentChildCoupling,
   type StageCamera,
   type StageGraphModel,
 } from './workflowStageCamera';
+
+/**
+ * Pure layout geometry fingerprint so unrelated WS run updates (summaries, rounds, tokens, or
+ * other runs) do not invalidate stage layout models or interrupt running depth animations.
+ */
+export function buildStageRunGeometrySignature(
+  run: WorkflowRun,
+  resolveSubNodeCount: (node: WorkflowNodeDef) => number,
+  stageSize: { readonly w: number; readonly h: number },
+): string {
+  const nodesSig = run.graph.nodes
+    .map((n) => {
+      const widthBucket = isSubworkflowNode(n) ? (resolveSubNodeCount(n) >= 3 ? 'W' : 'S') : '';
+      const runningFlag = run.nodeStates[n.id]?.status === 'running' ? 'R' : '';
+      return `${n.id}:${n.kind}:${widthBucket}:${runningFlag}`;
+    })
+    .join(',');
+  const edgesSig = run.graph.edges
+    .map(
+      (e) =>
+        `${e.id}|${e.from}|${e.to ?? ''}|${e.sourceExitId ?? ''}|${e.targetExitId ?? ''}|${e.label}|${e.maxTraversals ?? ''}|${e.onLimitReached}`,
+    )
+    .join(',');
+  const exitsSig = (run.graph.exits ?? []).map((ex) => `${ex.id}|${ex.label}`).join(',');
+  return `${run.id}#${run.parentNodeId ?? ''}#${Math.round(stageSize.w)}x${Math.round(stageSize.h)}#N[${nodesSig}]#E[${edgesSig}]#X[${exitsSig}]`;
+}
+
+/**
+ * Memoizes active and immediate-parent graph models by geometry signature so unrelated WS run
+ * updates keep model object references and coupling stable.
+ */
+export function useCachedStageGraphModels(opts: {
+  readonly displayedRun: WorkflowRun | undefined;
+  readonly immediateParentRun: WorkflowRun | null;
+  readonly stageSize: { readonly w: number; readonly h: number };
+  readonly resolveSubNodeCountFor: (
+    run: WorkflowRun | undefined,
+  ) => (node: WorkflowNodeDef) => number;
+}) {
+  const { displayedRun, immediateParentRun, stageSize, resolveSubNodeCountFor } = opts;
+  const displayedParentNodeId = displayedRun?.parentNodeId ?? null;
+  const currentGeoSig = displayedRun
+    ? buildStageRunGeometrySignature(displayedRun, resolveSubNodeCountFor(displayedRun), stageSize)
+    : null;
+  const parentGeoSig = immediateParentRun
+    ? buildStageRunGeometrySignature(
+        immediateParentRun,
+        resolveSubNodeCountFor(immediateParentRun),
+        stageSize,
+      )
+    : null;
+
+  const [cache, setCache] = useState<{
+    readonly currentSig: string | null;
+    readonly currentModel: StageGraphModel | null;
+    readonly parentSig: string | null;
+    readonly parentModel: StageGraphModel | null;
+  }>({ currentSig: null, currentModel: null, parentSig: null, parentModel: null });
+
+  let currentModel = cache.currentModel;
+  let parentModel = cache.parentModel;
+  if (cache.currentSig !== currentGeoSig || cache.parentSig !== parentGeoSig) {
+    currentModel =
+      cache.currentSig === currentGeoSig
+        ? cache.currentModel
+        : displayedRun
+          ? computeStageGraphModel(displayedRun, stageSize, resolveSubNodeCountFor(displayedRun))
+          : null;
+    parentModel =
+      cache.parentSig === parentGeoSig
+        ? cache.parentModel
+        : immediateParentRun
+          ? computeStageGraphModel(
+              immediateParentRun,
+              stageSize,
+              resolveSubNodeCountFor(immediateParentRun),
+            )
+          : null;
+    setCache({ currentSig: currentGeoSig, currentModel, parentSig: parentGeoSig, parentModel });
+  }
+
+  const coupling = useMemo(
+    () =>
+      parentModel && currentModel && displayedParentNodeId
+        ? computeParentChildCoupling(parentModel, currentModel, displayedParentNodeId)
+        : null,
+    [currentModel, displayedParentNodeId, parentModel],
+  );
+
+  return { currentGeoSig, parentGeoSig, currentModel, parentModel, coupling };
+}
+
+export interface PendingPostDepthPan {
+  readonly runId: string;
+  readonly resolveTarget: (settledCam: StageCamera) => StageCamera;
+  readonly durationMs: number;
+}
+
+export function hasCameraDelta(a: StageCamera, b: StageCamera): boolean {
+  return Math.hypot(a.tx - b.tx, a.ty - b.ty) >= 1.5 || Math.abs(a.scale - b.scale) >= 0.001;
+}
+
+export function launchDepthTransition(opts: {
+  readonly kind: 'dive' | 'float';
+  readonly prevCam: StageCamera | null;
+  readonly prevParentCam: StageCamera | null;
+  readonly activeModel: StageGraphModel;
+  readonly activeCoupling: ParentChildCoupling | null;
+  readonly stageSize: { readonly w: number; readonly h: number };
+  readonly depth: number;
+  readonly theme: 'light' | 'dark';
+  readonly onFrameStart: (startCam: StageCamera) => void;
+  readonly setAndPaint: (cam: StageCamera, overrides?: BlendOverrides, syncZoom?: boolean) => void;
+  readonly onSettled: (targetCam: StageCamera) => void;
+  readonly runRafTransition: (
+    durationMs: number,
+    drawFrame: (rawT: number) => void,
+    onComplete: () => void,
+    markDepth: boolean,
+  ) => void;
+}): void {
+  const { kind, activeModel, activeCoupling, stageSize, depth, theme } = opts;
+  const startCam =
+    kind === 'float'
+      ? opts.prevParentCam!
+      : computeChildStartCameraFromParent(opts.prevCam!, activeCoupling!);
+  const targetCam = computeFitCamera(activeModel, stageSize, depth);
+  opts.onFrameStart(startCam);
+  opts.runRafTransition(
+    kind === 'float' ? 420 : 500,
+    (rawT) => {
+      const p = easeOutQuart(rawT);
+      const cam = interpolateCamera(startCam, targetCam, activeModel.contentRect, p);
+      opts.setAndPaint(cam, resolveDepthTransitionOverrides(kind, p, smoothstep, theme));
+    },
+    () => {
+      opts.setAndPaint(
+        targetCam,
+        kind === 'float' ? { childOpacity: 1, childBlurPx: 0 } : undefined,
+        true,
+      );
+      opts.onSettled(targetCam);
+    },
+    true,
+  );
+}
 
 export interface CameraVisualFrame {
   readonly camera: StageCamera;
