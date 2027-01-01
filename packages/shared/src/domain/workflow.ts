@@ -144,6 +144,9 @@ export const WorkflowTemplateSchema = z.object({
 });
 export type WorkflowTemplate = z.infer<typeof WorkflowTemplateSchema>;
 
+export const WorkflowSeedSummarySourceSchema = z.enum(['explicit', 'turn', 'fallback']);
+export type WorkflowSeedSummarySource = z.infer<typeof WorkflowSeedSummarySourceSchema>;
+
 export const WorkflowNodeRunStateSchema = z.object({
   status: WorkflowNodeRunStatusSchema,
   round: z.number().int().nonnegative(),
@@ -157,6 +160,8 @@ export const WorkflowNodeRunStateSchema = z.object({
   completedExitId: z.string().trim().min(1).nullable().optional(),
   dispatchedChildRunIds: z.array(z.string().trim().min(1)).optional(),
   waitingSubworkflowRunId: z.string().trim().min(1).nullable().optional(),
+  seedSummarySource: WorkflowSeedSummarySourceSchema.optional(),
+  seedSnapshotTurnSeq: z.number().int().nonnegative().optional(),
 });
 export type WorkflowNodeRunState = z.infer<typeof WorkflowNodeRunStateSchema>;
 

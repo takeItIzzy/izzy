@@ -26,9 +26,9 @@ import { collectExplicitVerifiedArtifacts } from './workflowHandoffArtifacts';
 import { buildWorkflowNodeKickoffMessage } from './workflowPromptBuilder';
 import {
   buildDraftInitialNodeStates,
-  buildSeedFallbackSummary,
   extractLatestTurnSummary,
   resolveSeedSessionHandoff,
+  shouldRefreshDraftSeedSummary,
 } from './workflowSeedHandoff';
 import {
   applyNodeDoneAndTraverse,
@@ -96,12 +96,12 @@ export async function startDraftRunOp(
       const hasExplicitSummary = Boolean(input?.summary?.trim());
       const hasExplicitArtifacts =
         (input?.artifactPaths?.length ?? 0) > 0 || (input?.artifactIds?.length ?? 0) > 0;
-      if (hasExplicitSummary) {
-        handoffSummary = fresh.summary;
-      } else if (
-        !firstNs.summary.trim() ||
-        firstNs.summary === buildSeedFallbackSummary(seed.title) ||
-        (fresh.latestTurn && fresh.latestTurn.createdAt > (firstNs.lastCompletedAt ?? 0))
+      if (
+        shouldRefreshDraftSeedSummary({
+          nodeState: firstNs,
+          fresh,
+          hasExplicitStartSummary: hasExplicitSummary,
+        })
       ) {
         handoffSummary = fresh.summary || firstNs.summary;
       }

@@ -5,6 +5,7 @@ import {
   type Turn,
   type WorkflowGraph,
   type WorkflowNodeRunState,
+  type WorkflowSeedSummarySource,
 } from '@izzy/shared';
 import type { ArtifactService } from '../artifacts/artifactService';
 import type { ArtifactRepo } from '../db/repos/artifactRepo';
@@ -17,22 +18,37 @@ import {
 import { createInitialNodeStates, mergeUniqueIds } from './workflowStateMachine';
 
 const DEFAULT_SUMMARY_LOOKBACK_TURNS = 5;
+const SEED_FALLBACK_SUMMARY_PREFIX = '来自会话「';
+const SEED_FALLBACK_SUMMARY_SUFFIX = '」的方案定稿';
 
 export function buildSeedFallbackSummary(sessionTitle: string): string {
-  return `来自会话「${sessionTitle}」的方案定稿`;
+  return `${SEED_FALLBACK_SUMMARY_PREFIX}${sessionTitle}${SEED_FALLBACK_SUMMARY_SUFFIX}`;
 }
 
-function findLatestAssistantSummary(turns: readonly Turn[]): string {
+export function isSeedFallbackSummary(summary: string): boolean {
+  return (
+    summary.startsWith(SEED_FALLBACK_SUMMARY_PREFIX) &&
+    summary.endsWith(SEED_FALLBACK_SUMMARY_SUFFIX) &&
+    summary.length > SEED_FALLBACK_SUMMARY_PREFIX.length + SEED_FALLBACK_SUMMARY_SUFFIX.length
+  );
+}
+
+function findLatestAssistantSummaryEntry(
+  turns: readonly Turn[],
+): { readonly text: string; readonly turnSeq: number } | undefined {
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     const turn = turns[i]!;
     const lastText = turn.items
       .filter((item): item is Extract<typeof item, { type: 'assistant_text' }> => item.type === 'assistant_text')
       .findLast((item) => item.text.trim().length > 0);
     if (lastText) {
-      return lastText.text.trim().slice(0, MAX_WORKFLOW_NODE_SUMMARY_CHARS);
+      return {
+        text: lastText.text.trim().slice(0, MAX_WORKFLOW_NODE_SUMMARY_CHARS),
+        turnSeq: turn.seq,
+      };
     }
   }
-  return '';
+  return undefined;
 }
 
 export function extractLatestTurnSummary(
@@ -41,7 +57,7 @@ export function extractLatestTurnSummary(
   lookbackLimit = DEFAULT_SUMMARY_LOOKBACK_TURNS,
 ): string {
   const { turns } = turnRepo.listBySessionCursor(sessionId, undefined, lookbackLimit);
-  return findLatestAssistantSummary(turns);
+  return findLatestAssistantSummaryEntry(turns)?.text ?? '';
 }
 
 export interface ResolveSeedSessionHandoffOpts {
@@ -60,9 +76,41 @@ export interface ResolveSeedSessionHandoffOpts {
 
 export interface ResolvedSeedSessionHandoff {
   readonly summary: string;
+  readonly summarySource: WorkflowSeedSummarySource;
+  readonly summaryTurnSeq?: number;
   readonly artifactIds: string[];
   readonly latestArtifactIds: string[];
   readonly latestTurn?: Turn;
+}
+
+export function shouldRefreshDraftSeedSummary(opts: {
+  readonly nodeState: Pick<
+    WorkflowNodeRunState,
+    'summary' | 'lastCompletedAt' | 'seedSummarySource' | 'seedSnapshotTurnSeq'
+  >;
+  readonly fresh: Pick<ResolvedSeedSessionHandoff, 'latestTurn' | 'summaryTurnSeq'>;
+  readonly hasExplicitStartSummary: boolean;
+}): boolean {
+  if (opts.hasExplicitStartSummary) return true;
+  if (!opts.nodeState.summary.trim()) return true;
+
+  const isFallbackPlaceholder =
+    opts.nodeState.seedSummarySource !== undefined
+      ? opts.nodeState.seedSummarySource === 'fallback'
+      : isSeedFallbackSummary(opts.nodeState.summary);
+  if (isFallbackPlaceholder) return true;
+
+  if (opts.nodeState.seedSnapshotTurnSeq !== undefined) {
+    return (
+      opts.fresh.summaryTurnSeq !== undefined &&
+      opts.fresh.summaryTurnSeq > opts.nodeState.seedSnapshotTurnSeq
+    );
+  }
+
+  return Boolean(
+    opts.fresh.latestTurn &&
+      opts.fresh.latestTurn.createdAt > (opts.nodeState.lastCompletedAt ?? 0),
+  );
 }
 
 export async function resolveSeedSessionHandoff(
@@ -74,12 +122,23 @@ export async function resolveSeedSessionHandoff(
     opts.lookbackLimit ?? DEFAULT_SUMMARY_LOOKBACK_TURNS,
   );
   const latestTurn = turns.at(-1);
+  const explicit = opts.explicitSummary?.trim();
+  const latestAssistant = findLatestAssistantSummaryEntry(turns);
+  const summarySource: WorkflowSeedSummarySource = explicit
+    ? 'explicit'
+    : latestAssistant
+      ? 'turn'
+      : 'fallback';
   const summary = (
-    opts.explicitSummary?.trim() ||
-    findLatestAssistantSummary(turns) ||
+    explicit ||
+    latestAssistant?.text ||
     opts.fallbackSummary ||
     buildSeedFallbackSummary(opts.seedSession.title)
   ).slice(0, MAX_WORKFLOW_NODE_SUMMARY_CHARS);
+  const summaryMeta = {
+    summarySource,
+    ...(latestAssistant ? { summaryTurnSeq: latestAssistant.turnSeq } : {}),
+  };
 
   const hasExplicitArtifacts =
     (opts.explicitArtifactPaths?.length ?? 0) > 0 || (opts.explicitArtifactIds?.length ?? 0) > 0;
@@ -99,7 +158,7 @@ export async function resolveSeedSessionHandoff(
       wsArtifactsAfter.filter((a) => a.sessionId === opts.seedSession.id).map((a) => a.id),
       latestArtifactIds,
     );
-    return { summary, artifactIds, latestArtifactIds, latestTurn };
+    return { summary, ...summaryMeta, artifactIds, latestArtifactIds, latestTurn };
   }
 
   const wsArtifacts = opts.artifactRepo.listByWorkspace(opts.workspaceId);
@@ -113,7 +172,7 @@ export async function resolveSeedSessionHandoff(
     latestTurnId: latestTurn?.id,
     wsArtifacts,
   });
-  return { summary, artifactIds, latestArtifactIds, latestTurn };
+  return { summary, ...summaryMeta, artifactIds, latestArtifactIds, latestTurn };
 }
 
 export async function buildDraftInitialNodeStates(opts: {
@@ -163,6 +222,8 @@ export async function buildDraftInitialNodeStates(opts: {
     latestArtifactIds: resolved.latestArtifactIds,
     lastCompletedAt: Date.now(),
     sessionIds: [seed.id],
+    seedSummarySource: resolved.summarySource,
+    seedSnapshotTurnSeq: resolved.latestTurn?.seq ?? 0,
   };
   return nodeStates;
 }

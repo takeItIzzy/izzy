@@ -1,13 +1,18 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { ModelDescriptor, WorkflowRun } from '@izzy/shared';
+import type { ModelDescriptor, Turn, WorkflowRun } from '@izzy/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDaemonContainer, type DaemonContainer } from '../app';
 import { loadDaemonConfig } from '../config';
 import { createAsyncEventQueue } from '../providers/asyncEventQueue';
 import type { CanonicalProviderEvent, OpenProviderSessionInput, ProviderAdapter } from '../providers/types';
-import { extractLatestTurnSummary } from '../workflows/workflowSeedHandoff';
+import {
+  buildSeedFallbackSummary,
+  extractLatestTurnSummary,
+  isSeedFallbackSummary,
+  shouldRefreshDraftSeedSummary,
+} from '../workflows/workflowSeedHandoff';
 
 const TEST_TOKEN = 'tok-wf-seed-start';
 
@@ -263,7 +268,6 @@ describe('Unified seed session adopt-and-start and handoff refresh', () => {
     draftId = created.run.id;
     expect(created.run.nodeStates.n_plan?.summary).toBe('Turn 2 finalized design summary');
 
-    await new Promise((r) => setTimeout(r, 15));
     await container.orchestrator.sendTurn(seed.id, { text: 'turn3 follow-up', attachmentIds: [] });
     await container.orchestrator.waitForIdle(seed.id);
 
@@ -350,5 +354,123 @@ describe('Unified seed session adopt-and-start and handoff refresh', () => {
     await container.workflowRunService.startDraftRun(placeholderDraft.run.id);
     await waitFor(() => container.workflowRunRepo.findById(placeholderDraft.run.id)?.status === 'completed');
     expect(seenKickoffs[1]).toContain('Final assistant reply after draft');
+
+    const { workspace: ws3, session: s3 } = container.workspaceService.createDraftWorkspace({
+      directoryId: null,
+      provider: 'antigravity',
+      modelId: 'claude-sonnet-4-6',
+      thinkingLevel: 'high',
+    });
+    const renamedDraft = await container.workflowRunService.createRun({
+      workspaceId: ws3.id,
+      templateId: tpl.id,
+      goal: 'Renamed',
+      mode: 'draft',
+      seedSessionId: s3.id,
+      attachmentIds: [],
+    });
+    expect(renamedDraft.run.nodeStates.n_plan?.seedSummarySource).toBe('fallback');
+    expect(renamedDraft.run.nodeStates.n_plan?.seedSnapshotTurnSeq).toBe(0);
+    container.sessionRepo.setTitle(s3.id, '重命名后的会话', Date.now());
+
+    await container.workflowRunService.startDraftRun(renamedDraft.run.id);
+    await waitFor(() => container.workflowRunRepo.findById(renamedDraft.run.id)?.status === 'completed');
+    expect(seenKickoffs[2]).toContain(buildSeedFallbackSummary('重命名后的会话'));
+  });
+});
+
+describe('shouldRefreshDraftSeedSummary and isSeedFallbackSummary', () => {
+  const makeTurn = (seq: number, createdAt: number): Turn => ({
+    id: `turn_${seq}`,
+    sessionId: 'ses_1',
+    seq,
+    userText: 'u',
+    userAttachments: [],
+    provider: 'antigravity',
+    modelId: 'claude-sonnet-4-6',
+    thinkingLevel: 'high',
+    status: 'completed',
+    items: [],
+    createdAt,
+  });
+
+  it('matches only non-empty fallback placeholder summaries', () => {
+    expect(isSeedFallbackSummary(buildSeedFallbackSummary('新会话'))).toBe(true);
+    expect(isSeedFallbackSummary(buildSeedFallbackSummary('重命名后的会话'))).toBe(true);
+    expect(isSeedFallbackSummary('来自会话「」的方案定稿')).toBe(false);
+    expect(isSeedFallbackSummary('Pinned explicit draft summary')).toBe(false);
+  });
+
+  it('refreshes on same-millisecond new turn via turn seq rather than createdAt', () => {
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: {
+          summary: 'Turn 1 summary',
+          lastCompletedAt: 1000,
+          seedSummarySource: 'turn',
+          seedSnapshotTurnSeq: 1,
+        },
+        fresh: { latestTurn: makeTurn(2, 1000), summaryTurnSeq: 2 },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('always refreshes fallback placeholder summaries regardless of title or turn timestamp', () => {
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: {
+          summary: buildSeedFallbackSummary('新会话'),
+          lastCompletedAt: 1000,
+          seedSummarySource: 'fallback',
+          seedSnapshotTurnSeq: 0,
+        },
+        fresh: { latestTurn: undefined, summaryTurnSeq: undefined },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('preserves explicit summary when snapshot turn finishes, and refreshes only on newer assistant turn', () => {
+    const explicitState = {
+      summary: 'Pinned explicit draft summary',
+      lastCompletedAt: 1000,
+      seedSummarySource: 'explicit' as const,
+      seedSnapshotTurnSeq: 2,
+    };
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: explicitState,
+        fresh: { latestTurn: makeTurn(2, 1005), summaryTurnSeq: 2 },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: explicitState,
+        fresh: { latestTurn: makeTurn(3, 1005), summaryTurnSeq: 2 },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: explicitState,
+        fresh: { latestTurn: makeTurn(3, 1000), summaryTurnSeq: 3 },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('refreshes legacy node states with fallback summary text even without new metadata', () => {
+    expect(
+      shouldRefreshDraftSeedSummary({
+        nodeState: {
+          summary: buildSeedFallbackSummary('新会话'),
+          lastCompletedAt: 1000,
+        },
+        fresh: { latestTurn: makeTurn(1, 1000), summaryTurnSeq: 1 },
+        hasExplicitStartSummary: false,
+      }),
+    ).toBe(true);
   });
 });

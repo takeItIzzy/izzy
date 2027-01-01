@@ -372,6 +372,8 @@ describe('Workflow domain and protocol contracts', () => {
           lastCompletedAt: NOW,
           lastEdgeId: 'e_1',
           sessionIds: ['ses_1'],
+          seedSummarySource: 'explicit',
+          seedSnapshotTurnSeq: 2,
         },
       },
       limitEdgeId: null,
@@ -384,6 +386,8 @@ describe('Workflow domain and protocol contracts', () => {
     });
     expect(runWithTrail.recentTransitions).toHaveLength(1);
     expect(runWithTrail.nodeStates.n_plan?.latestArtifactIds).toEqual(['art_latest']);
+    expect(runWithTrail.nodeStates.n_plan?.seedSummarySource).toBe('explicit');
+    expect(runWithTrail.nodeStates.n_plan?.seedSnapshotTurnSeq).toBe(2);
 
     // Over-cap transition array is rejected
     expect(
