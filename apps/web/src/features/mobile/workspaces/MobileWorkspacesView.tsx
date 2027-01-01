@@ -149,7 +149,7 @@ export function MobileWorkspacesView({
         directoryLabel={showDirLabel && dirName ? dirName : undefined}
         showTopBorder={idx > 0}
         canArchive={canArchive}
-        onOpen={() => onOpenWorkspace(ws.id, summary.targetSessionId)}
+        onOpen={() => onOpenWorkspace(ws.id)}
       />
     );
   };

@@ -159,7 +159,7 @@ describe('MobileSessionTabBar', () => {
     expect(wfTag).toContain('aria-selected="false"');
   });
 
-  it('keeps current session tab highlighted in push-stack mode even when activeWorkflowRunIdByWorkspace is set', () => {
+  it('highlights active workflow tab from store in single-layer workspace mode', () => {
     const s1 = makeSession('ses_1', 100);
     const wf = makeWorkflowRun('wfr_1');
 
@@ -174,27 +174,54 @@ describe('MobileSessionTabBar', () => {
     });
 
     const tabBarHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const s1Tab = tabBarHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     const wfTab = tabBarHtml.match(/<button[^>]*data-mobile-tab="wf:wfr_1"[^>]*>/)?.[0] ?? '';
-    expect(s1Tab).toContain('aria-selected="true"');
-    expect(wfTab).toContain('aria-selected="false"');
+    expect(s1Tab).toContain('aria-selected="false"');
+    expect(wfTab).toContain('aria-selected="true"');
 
     const sheetHtml = renderToStaticMarkup(
-      <MobileTabSheet open workspaceId="ws_tab" onOpenWorkflowRun={vi.fn()} onClose={vi.fn()} />,
+      <MobileTabSheet open workspaceId="ws_tab" onClose={vi.fn()} />,
     );
     const sesRowStart = sheetHtml.indexOf('Session ses_1');
     expect(sesRowStart).toBeGreaterThan(-1);
     const sesRowOpenIdx = sheetHtml.lastIndexOf('<div', sesRowStart);
     const sesRowContainer = sheetHtml.slice(sesRowOpenIdx, sesRowStart);
-    expect(sesRowContainer).toContain('border-primary/40 bg-primary-soft/50');
+    expect(sesRowContainer).not.toContain('bg-primary-soft/50');
     const wfRowStart = sheetHtml.indexOf('Release Flow');
     expect(wfRowStart).toBeGreaterThan(-1);
     const wfBtnOpenIdx = sheetHtml.lastIndexOf('<button', wfRowStart);
     const wfBtnTag = sheetHtml.slice(wfBtnOpenIdx, wfRowStart);
     expect(wfBtnTag).toContain('<button');
-    expect(wfBtnTag).not.toContain('bg-primary-soft');
+    expect(wfBtnTag).toContain('bg-primary-soft/50');
+  });
+
+  it('shows tab bar for a single root workflow when a preview or pinned child node is present', () => {
+    const wf = makeWorkflowRun('wfr_1');
+    const nodePreview = makeSession('ses_node_prev', 120, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wfr_1:n1',
+      closedAt: 200,
+    });
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [nodePreview.id]: nodePreview },
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: { ws_tab: nodePreview.id },
+      openWorkflowRunTabsByWorkspace: { ws_tab: [wf.id] },
+      activeWorkflowRunIdByWorkspace: { ws_tab: null },
+      workflowTabGroupByWorkspace: { ws_tab: { wfr_1: { previewSessionId: nodePreview.id } } },
+      workflowRunsById: { [wf.id]: wf },
+    });
+
+    const html = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(html).toContain('data-mobile-tab-bar="true"');
+    expect(html).toContain('data-mobile-tab="wf:wfr_1"');
+    expect(html).toContain('data-mobile-tab="ses:ses_node_prev"');
+    expect(html).toContain('data-preview="true"');
   });
 
   it('uses shared status icon colors for paused and stopped_without_handoff open workflow runs', () => {
@@ -258,7 +285,7 @@ describe('MobileSessionTabBar', () => {
       workflowRunsById: { [wf.id]: wf },
     });
     const nullHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const nullS1 = nullHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     expect(nullS1).toContain('aria-selected="false"');
@@ -277,7 +304,7 @@ describe('MobileSessionTabBar', () => {
       workflowRunsById: { [wf.id]: wf },
     });
     const adoptedHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const adoptedTab =
       adoptedHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';

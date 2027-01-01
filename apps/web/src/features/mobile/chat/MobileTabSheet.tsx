@@ -24,7 +24,6 @@ const EMPTY_IDS: readonly string[] = [];
 export interface MobileTabSheetProps {
   readonly open: boolean;
   readonly workspaceId: string | null;
-  readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
   readonly onClose: () => void;
   readonly workflowTabGroupByRoot?: Readonly<Record<string, WorkflowTabGroupClientState>>;
   readonly onSelectNodeSession?: (
@@ -39,7 +38,6 @@ export interface MobileTabSheetProps {
 export function MobileTabSheet({
   open,
   workspaceId,
-  onOpenWorkflowRun,
   onClose,
   workflowTabGroupByRoot,
   onSelectNodeSession,
@@ -87,11 +85,7 @@ export function MobileTabSheet({
   const openRunIds = workspaceId
     ? (openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS)
     : EMPTY_IDS;
-  const activeRunId = onOpenWorkflowRun
-    ? null
-    : workspaceId
-      ? (activeWorkflowRunIdByWorkspace[workspaceId] ?? null)
-      : null;
+  const activeRunId = workspaceId ? (activeWorkflowRunIdByWorkspace[workspaceId] ?? null) : null;
   const effectiveGroupByRoot =
     workflowTabGroupByRoot ?? (workspaceId ? workflowTabGroupByWorkspace[workspaceId] : undefined);
   const effectiveGroupByWorkspace =
@@ -207,8 +201,7 @@ export function MobileTabSheet({
                     size="sm"
                     onClick={() => {
                       if (workspaceId) {
-                        if (onOpenWorkflowRun) onOpenWorkflowRun(workspaceId, rootRun.id);
-                        else selectWorkflowRunTab(workspaceId, rootRun.id);
+                        selectWorkflowRunTab(workspaceId, rootRun.id);
                       }
                       onClose();
                     }}
@@ -415,8 +408,7 @@ export function MobileTabSheet({
                     variant="ghost"
                     onClick={() => {
                       if (workspaceId) {
-                        if (onOpenWorkflowRun) onOpenWorkflowRun(workspaceId, run.id);
-                        else selectWorkflowRunTab(workspaceId, run.id);
+                        selectWorkflowRunTab(workspaceId, run.id);
                       }
                       onClose();
                     }}

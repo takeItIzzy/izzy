@@ -158,7 +158,10 @@ export function useMobileWorkflowStageMotion({
     const dy = pullRef.current.dy;
     pullRef.current = { active: false, startY: 0, dy: 0 };
     resetPullVisuals();
-    if (dy >= PULL_FLOAT_COMMIT_PX) onFloatUp(parentNodeId ?? undefined);
+    if (dy >= PULL_FLOAT_COMMIT_PX) {
+      if (parentNodeId) pendingScrollTargetRef.current = parentNodeId;
+      onFloatUp(parentNodeId ?? undefined);
+    }
   };
 
   return {

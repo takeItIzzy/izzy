@@ -12,7 +12,6 @@ export type MobileStackEntry =
       readonly preview: LocalFilePreviewDescriptor;
     }
   | { readonly kind: 'browser'; readonly workspaceId: string; readonly url?: string }
-  | { readonly kind: 'workflow_run'; readonly workspaceId: string; readonly runId: string }
   | { readonly kind: 'butler' };
 
 export interface MobileRouteState {
@@ -43,8 +42,6 @@ export function getMobileStackKey(entry: MobileStackEntry): string {
       return `local_preview:${entry.workspaceId}:${entry.preview.rawUrl}`;
     case 'browser':
       return `browser:${entry.workspaceId}`;
-    case 'workflow_run':
-      return `wf:${entry.workspaceId}:${entry.runId}`;
     case 'butler':
       return 'butler';
   }
@@ -57,7 +54,10 @@ export function getMobileStackLayerKey(entry: MobileStackEntry, index: number): 
   return getMobileStackKey(entry);
 }
 
-export function buildMobileRouteQuery(route: MobileRouteState): string {
+export function buildMobileRouteQuery(
+  route: MobileRouteState,
+  activeWorkflowRunId?: string | null,
+): string {
   const params = new URLSearchParams();
   if (route.tab !== 'workspaces') {
     params.set('tab', route.tab);
@@ -66,6 +66,9 @@ export function buildMobileRouteQuery(route: MobileRouteState): string {
   if (top) {
     if (top.kind === 'workspace' && top.workspaceId) {
       params.set('ws', top.workspaceId);
+      if (activeWorkflowRunId) {
+        params.set('wf', activeWorkflowRunId);
+      }
     } else if (top.kind === 'artifacts') {
       params.set('ws', top.workspaceId);
       params.set('view', 'artifacts');
@@ -77,9 +80,6 @@ export function buildMobileRouteQuery(route: MobileRouteState): string {
     } else if (top.kind === 'browser') {
       params.set('ws', top.workspaceId);
       params.set('view', 'browser');
-    } else if (top.kind === 'workflow_run') {
-      params.set('ws', top.workspaceId);
-      params.set('wf', top.runId);
     } else if (top.kind === 'butler') {
       params.set('view', 'butler');
     }

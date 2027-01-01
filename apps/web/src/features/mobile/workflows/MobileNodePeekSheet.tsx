@@ -21,8 +21,14 @@ import { FLIP_EASE, prefersReducedMotion } from '@/features/workflows/workflowFl
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import { cn } from '@/lib/utils';
 
-const EXPAND_DRAG_THRESHOLD_PX = -52;
-const CLOSE_DRAG_THRESHOLD_PX = 58;
+export const EXPAND_DRAG_THRESHOLD_PX = -52;
+export const CLOSE_DRAG_THRESHOLD_PX = 58;
+
+export function resolvePeekDragOutcome(dy: number): 'expand' | 'close' | 'snap' {
+  if (dy <= EXPAND_DRAG_THRESHOLD_PX) return 'expand';
+  if (dy >= CLOSE_DRAG_THRESHOLD_PX) return 'close';
+  return 'snap';
+}
 
 export interface MobileNodePeekSheetProps {
   readonly rootRunId: string;
@@ -190,9 +196,10 @@ export function MobileNodePeekSheet({
       el.style.transition = '';
       el.style.transform = '';
     }
-    if (dy <= EXPAND_DRAG_THRESHOLD_PX) {
+    const outcome = resolvePeekDragOutcome(dy);
+    if (outcome === 'expand') {
       onExpandSession(sessionId);
-    } else if (dy >= CLOSE_DRAG_THRESHOLD_PX) {
+    } else if (outcome === 'close') {
       closeStartYRef.current = Math.max(0, dy * 0.85);
       onClose();
     }

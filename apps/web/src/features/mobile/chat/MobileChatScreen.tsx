@@ -14,6 +14,7 @@ import { shouldOpenWorkflowRunAfterLaunch } from '@/features/workflows/inlineWor
 import {
   findRootRunId,
   parseWorkflowNodeRunLink,
+  selectRunAncestryPath,
 } from '@/features/workflows/workflowHierarchySelectors';
 import { selectGroupedWorkspaceTabs } from '@/features/workflows/workflowTabGrouping';
 import { useVisualViewportInset } from '@/lib/visualViewport';
@@ -33,7 +34,6 @@ import { MobileSessionTabBar, shouldShowMobileSessionTabBar } from './MobileSess
 
 const EMPTY_TURNS: readonly Turn[] = [];
 const EMPTY_IDS: readonly string[] = [];
-const noop = () => {};
 
 export interface MobileChatScreenProps {
   readonly workspaceId: string | null;
@@ -57,9 +57,6 @@ export interface MobileChatScreenProps {
  * Unified single-layer mobile workspace container hosting Row 1 top bar, Row 2 desktop-ordered
  * grouped `MobileSessionTabBar`, active `MobileWorkflowRunScreen` OR `MobileChatStream` +
  * `MobileComposerDock`, and top-right `MobileWorkflowCompassOverlay(mode="chat")` on node chats.
- *
- * TODO(n_fe_logic): Wire `onSelectWorkflowNodeSession` -> `openWorkflowNodeSessionPreview`,
- * `onJumpToWorkflowRun` -> `openWorkflowRunPath`, and `onAdvanceWorkflowRun` -> `advanceWorkflowRun`.
  */
 export function MobileChatScreen({
   workspaceId,
@@ -130,8 +127,7 @@ export function MobileChatScreen({
     activeWorkflowRunId && s.workflowRunsById[activeWorkflowRunId]
       ? s.workflowRunsById[activeWorkflowRunId]
       : undefined;
-  const effectiveWorkflowRunSlot = workflowRunSlot ?? null;
-  const showingWorkflow = Boolean(effectiveWorkflowRunSlot || activeWorkflowRun);
+  const showingWorkflow = Boolean(workflowRunSlot || activeWorkflowRun);
 
   const groupedTabs = useMemo(
     () =>
@@ -238,6 +234,16 @@ export function MobileChatScreen({
     [activeMainSessionId, nav],
   );
   const handleOpenSideChat = useCallback(() => setActiveSheet('sideChat'), []);
+  const effectiveWorkflowRunActions = useMemo<Partial<MobileWorkflowRunScreenActions> | undefined>(
+    () =>
+      onSelectWorkflowNodeSession
+        ? {
+            ...workflowRunActions,
+            onExpandSession: workflowRunActions?.onExpandSession ?? onSelectWorkflowNodeSession,
+          }
+        : workflowRunActions,
+    [onSelectWorkflowNodeSession, workflowRunActions],
+  );
 
   const draftDirLabel = controller.draftComposer.pendingDirectoryPath
     ? (controller.draftComposer.pendingDirectoryPath.replace(/\/+$/, '').split('/').pop() ?? '目录')
@@ -343,18 +349,13 @@ export function MobileChatScreen({
               key={s.workspaceCreationJob.clientJobId}
               job={s.workspaceCreationJob}
             />
-          ) : effectiveWorkflowRunSlot ? (
-            effectiveWorkflowRunSlot
+          ) : workflowRunSlot ? (
+            workflowRunSlot
           ) : activeWorkflowRun ? (
             <MobileWorkflowRunScreen
               rootRunId={activeWorkflowRun.id}
               onOpenArtifact={(wsId, artId) => nav.openArtifact(artId, { workspaceId: wsId })}
-              onEnterNodeSession={
-                onSelectWorkflowNodeSession
-                  ? (_wsId, sid) => onSelectWorkflowNodeSession(sid)
-                  : (wsId, sid) => nav.openSession(wsId, sid)
-              }
-              actions={workflowRunActions}
+              actions={effectiveWorkflowRunActions}
             />
           ) : controller.isCenteredDraft && turns.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -407,9 +408,25 @@ export function MobileChatScreen({
                     open={chatCompassOpen}
                     onOpenChange={setChatCompassOpen}
                     workflowRunsById={s.workflowRunsById}
-                    onSelectNodeSession={onSelectWorkflowNodeSession ?? noop}
-                    onJumpToRun={onJumpToWorkflowRun ?? noop}
-                    onAdvanceRun={onAdvanceWorkflowRun}
+                    onSelectNodeSession={(sid) =>
+                      onSelectWorkflowNodeSession
+                        ? onSelectWorkflowNodeSession(sid)
+                        : useWorkbenchStore.getState().openWorkflowNodeSessionPreview(sid)
+                    }
+                    onJumpToRun={(targetRunId) => {
+                      if (onJumpToWorkflowRun) return onJumpToWorkflowRun(targetRunId);
+                      if (!workspaceId) return;
+                      const st = useWorkbenchStore.getState();
+                      const path = selectRunAncestryPath(st.workflowRunsById, targetRunId);
+                      if (path.length > 0) st.openWorkflowRunPath(workspaceId, path);
+                    }}
+                    onAdvanceRun={(targetRunId, explicitEdgeId) =>
+                      onAdvanceWorkflowRun
+                        ? onAdvanceWorkflowRun(targetRunId, explicitEdgeId)
+                        : void useWorkbenchStore
+                            .getState()
+                            .advanceWorkflowRun(targetRunId, explicitEdgeId)
+                    }
                   />
                   {chatCompassOpen ? (
                     <div

@@ -33,7 +33,6 @@ export function shouldShowMobileSessionTabBar(grouped: GroupedWorkspaceTabs): bo
 
 export interface MobileSessionTabBarProps {
   readonly workspaceId: string;
-  readonly onSelectWorkflowRun?: (runId: string) => void;
   readonly onNewTab: () => void;
   readonly workflowTabGroupByRoot?: Readonly<Record<string, WorkflowTabGroupClientState>>;
   readonly tabFissionSignal?: TabFissionSignal | null;
@@ -44,7 +43,6 @@ export interface MobileSessionTabBarProps {
 
 export function MobileSessionTabBar({
   workspaceId,
-  onSelectWorkflowRun,
   onNewTab,
   workflowTabGroupByRoot,
   tabFissionSignal,
@@ -54,9 +52,7 @@ export function MobileSessionTabBar({
 }: MobileSessionTabBarProps) {
   const s = useWorkbenchStore();
   const openRunIds = s.openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS;
-  const activeRunId = onSelectWorkflowRun
-    ? null
-    : (s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null);
+  const activeRunId = s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null;
   const effectiveGroupByRoot = workflowTabGroupByRoot ?? s.workflowTabGroupByWorkspace[workspaceId];
   const effectiveGroupByWorkspace = workflowTabGroupByRoot
     ? { ...s.workflowTabGroupByWorkspace, [workspaceId]: workflowTabGroupByRoot }
@@ -210,10 +206,7 @@ export function MobileSessionTabBar({
                         variant="ghost"
                         size="xs"
                         data-mobile-tab={`wf:${rootRun.id}`}
-                        onClick={() => {
-                          if (onSelectWorkflowRun) onSelectWorkflowRun(rootRun.id);
-                          else s.selectWorkflowRunTab(workspaceId, rootRun.id);
-                        }}
+                        onClick={() => s.selectWorkflowRunTab(workspaceId, rootRun.id)}
                         className={cn(
                           'h-8 shrink-0 gap-1.5 rounded-xl border px-2.5 text-[12px] active:translate-y-0',
                           wfActive

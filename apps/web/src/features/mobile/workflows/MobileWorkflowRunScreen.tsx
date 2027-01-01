@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isSubworkflowNode, type AgentWorkflowNodeDef } from '@izzy/shared';
+import { useEnsureSessionHydrated } from '@/features/chat/useEnsureSessionHydrated';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import {
   selectNodeArtifactsNewestFirst,
   selectRunAncestryPath,
@@ -7,7 +9,6 @@ import {
 } from '@/features/workflows/workflowHierarchySelectors';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import { cn } from '@/lib/utils';
-import type { WorkflowNodePeekTarget } from '@/store/workflowStoreTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileAgentNodeCard } from './MobileAgentNodeCard';
 import { MobileExitFork } from './MobileExitFork';
@@ -29,6 +30,7 @@ import {
   MobileWorkflowTerminateDialog,
   type MobileWorkflowRunScreenActions,
 } from './MobileWorkflowStageChrome';
+import { useMobileWorkflowRunActions } from './useMobileWorkflowRunActions';
 import { useMobileWorkflowStageMotion } from './useMobileWorkflowStageMotion';
 
 export type { MobileWorkflowRunScreenActions };
@@ -36,14 +38,8 @@ export type { MobileWorkflowRunScreenActions };
 const EMPTY_TURNS: never[] = [];
 
 export interface MobileWorkflowRunScreenProps {
-  readonly rootRunId?: string;
-  /** @deprecated Legacy alias kept until n_fe_logic removes workflow_run stack layer. */
-  readonly runId?: string;
-  /** @deprecated Legacy alias kept until n_fe_logic removes workflow_run stack layer. */
-  readonly onBack?: () => void;
-  readonly onEnterNodeSession?: (workspaceId: string, sessionId: string) => void;
+  readonly rootRunId: string;
   readonly onOpenArtifact?: (workspaceId: string, artifactId: string) => void;
-  readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
   readonly actions?: Partial<MobileWorkflowRunScreenActions>;
 }
 
@@ -52,24 +48,14 @@ const noop = () => {};
 /**
  * Mobile liquid-glass vertical workflow stage with `overflow-clip`, single-layer blurred
  * parent backdrop, pull-down float-up, floating HUD + inline compass, unbroken connectors,
- * sibling wings, and bottom 54% WAAPI peek sheet.
- *
- * TODO(n_fe_logic): Wire `useEnsureSessionHydrated` and real store actions (`drillIntoWorkflowRun`,
- * `navigateWorkflowRunStack`, `openWorkflowRunPath`, `openWorkflowNodePeek`, `closeWorkflowNodePeek`,
- * `openWorkflowNodeSessionPreview`, `startDraftWorkflowRun`, `togglePauseWorkflowRun`,
- * `terminateWorkflowRun`, `sendMessage`/`enqueueMessage`, `resolveUserInput`, `advanceWorkflowRun`,
- * `resolveWorkflowRunLimit`, `retryWorkflowRunNode`, `retrySessionTurns`), and remove local UI
- * preview overlay state + legacy `runId`/`onBack` aliases.
+ * sibling wings, live peek hydration/actions, and bottom 54% WAAPI peek sheet.
  */
 export function MobileWorkflowRunScreen({
-  rootRunId: rootRunIdProp,
-  runId: legacyRunId,
-  onEnterNodeSession,
+  rootRunId,
   onOpenArtifact,
-  onOpenWorkflowRun,
   actions,
 }: MobileWorkflowRunScreenProps) {
-  const effectiveRootId = rootRunIdProp ?? legacyRunId ?? '';
+  const nav = useWorkbenchNavigation();
   const scrollRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<HTMLDivElement>(null);
   const parentGhostRef = useRef<HTMLDivElement>(null);
@@ -77,34 +63,16 @@ export function MobileWorkflowRunScreen({
   const [compassOpen, setCompassOpen] = useState(false);
   const [terminateRunId, setTerminateRunId] = useState<string | null>(null);
   const [artifactSheetNodeId, setArtifactSheetNodeId] = useState<string | null>(null);
+  const closeCompass = useCallback(() => setCompassOpen(false), []);
 
   const s = useWorkbenchStore();
-  const rootRun = s.workflowRunsById[effectiveRootId];
+  const rootRun = s.workflowRunsById[rootRunId];
   const workspaceId = rootRun?.workspaceId ?? '';
   const rawStack = workspaceId ? s.workflowRunStackByWorkspace[workspaceId] : undefined;
-  const rememberedStack = effectiveRootId ? s.rememberedRunStackByRoot[effectiveRootId] : undefined;
-  const storePeek = workspaceId ? (s.workflowPeekByWorkspace[workspaceId] ?? null) : null;
+  const rememberedStack = rootRunId ? s.rememberedRunStackByRoot[rootRunId] : undefined;
+  const activePeek = workspaceId ? (s.workflowPeekByWorkspace[workspaceId] ?? null) : null;
 
-  // Local UI-only preview state synced to Store so interactions self-check cleanly before n_fe_logic.
-  const [previewStack, setPreviewStack] = useState<string[] | null>(null);
-  const [previewPeek, setPreviewPeek] = useState<WorkflowNodePeekTarget | null | undefined>(
-    undefined,
-  );
-  const stackSyncKey = `${effectiveRootId}:${rawStack?.join('/') ?? ''}:${rememberedStack?.join('/') ?? ''}`;
-  const [prevStackSyncKey, setPrevStackSyncKey] = useState(stackSyncKey);
-  if (stackSyncKey !== prevStackSyncKey) {
-    setPrevStackSyncKey(stackSyncKey);
-    setPreviewStack(null);
-    setArtifactSheetNodeId(null);
-  }
-  const peekSyncKey = `${effectiveRootId}:${storePeek?.runId ?? ''}:${storePeek?.nodeId ?? ''}:${storePeek?.sessionId ?? ''}`;
-  const [prevPeekSyncKey, setPrevPeekSyncKey] = useState(peekSyncKey);
-  if (peekSyncKey !== prevPeekSyncKey) {
-    setPrevPeekSyncKey(peekSyncKey);
-    setPreviewPeek(undefined);
-  }
-
-  const baseStack = useMemo(() => {
+  const stack = useMemo(() => {
     if (!rootRun) return [];
     if (rawStack && rawStack.length > 0 && rawStack[0] === rootRun.id) {
       const valid = rawStack.filter((id) => Boolean(s.workflowRunsById[id]));
@@ -117,84 +85,38 @@ export function MobileWorkflowRunScreen({
     return selectRunAncestryPath(s.workflowRunsById, rootRun.id);
   }, [rawStack, rememberedStack, rootRun, s.workflowRunsById]);
 
-  const stack = useMemo(() => {
-    if (!previewStack || previewStack.length === 0) return baseStack;
-    const valid = previewStack.filter((id) => Boolean(s.workflowRunsById[id]));
-    return valid.length > 0 ? valid : baseStack;
-  }, [baseStack, previewStack, s.workflowRunsById]);
-
   const depth = Math.max(0, stack.length - 1);
-  const displayedRunId = stack[depth] ?? effectiveRootId;
+  const displayedRunId = stack[depth] ?? rootRunId;
   const displayedRun = s.workflowRunsById[displayedRunId];
   const immediateParentRun = depth > 0 ? (s.workflowRunsById[stack[depth - 1]!] ?? null) : null;
-  const activePeek = previewPeek !== undefined ? previewPeek : storePeek;
 
-  const handleClosePeek = useCallback(() => {
-    if (actions?.onClosePeek) actions.onClosePeek(workspaceId);
-    else setPreviewPeek(null);
-  }, [actions, workspaceId]);
+  const [prevDisplayedRunId, setPrevDisplayedRunId] = useState(displayedRunId);
+  if (displayedRunId !== prevDisplayedRunId) {
+    setPrevDisplayedRunId(displayedRunId);
+    setArtifactSheetNodeId(null);
+  }
 
-  const handleJumpToRun = useCallback(
-    (targetRunId: string) => {
-      setCompassOpen(false);
-      if (actions?.onJumpToRun) {
-        actions.onJumpToRun(workspaceId, targetRunId);
-        return;
-      }
-      if (!s.workflowRunsById[targetRunId]) return;
-      setPreviewPeek(null);
-      setPreviewStack(selectRunAncestryPath(s.workflowRunsById, targetRunId));
-    },
-    [actions, s.workflowRunsById, workspaceId],
-  );
+  const stagePeekTarget =
+    activePeek &&
+    displayedRun &&
+    activePeek.runId === displayedRun.id &&
+    displayedRun.graph.nodes.some((n) => n.id === activePeek.nodeId)
+      ? activePeek
+      : null;
 
-  const handleExpandSession = useCallback(
-    (sessionId: string) => {
-      if (actions?.onExpandSession) actions.onExpandSession(sessionId);
-      else onEnterNodeSession?.(workspaceId, sessionId);
-    },
-    [actions, onEnterNodeSession, workspaceId],
-  );
+  useEnsureSessionHydrated({
+    sessionId: stagePeekTarget?.sessionId ?? null,
+    enabled: Boolean(stagePeekTarget?.sessionId),
+  });
 
-  const handleFloatUp = useCallback(() => {
-    setCompassOpen(false);
-    const nextIndex = Math.max(0, depth - 1);
-    if (actions?.onFloatUp) {
-      actions.onFloatUp(workspaceId, nextIndex);
-      return;
-    }
-    setPreviewPeek(null);
-    setPreviewStack(stack.slice(0, nextIndex + 1));
-  }, [actions, depth, stack, workspaceId]);
-
-  const handleOpenPeek = useCallback(
-    (targetRunId: string, nodeId: string, sessionId: string) => {
-      const target: WorkflowNodePeekTarget = {
-        rootRunId: stack[0] ?? effectiveRootId,
-        runId: targetRunId,
-        nodeId,
-        sessionId,
-      };
-      if (actions?.onOpenPeek) actions.onOpenPeek(workspaceId, target);
-      else setPreviewPeek(target);
-    },
-    [actions, effectiveRootId, stack, workspaceId],
-  );
-
-  const handleDrillIntoRun = useCallback(
-    (childRunId: string) => {
-      setCompassOpen(false);
-      if (actions?.onDrillIntoRun) {
-        actions.onDrillIntoRun(workspaceId, childRunId);
-        return;
-      }
-      if (!s.workflowRunsById[childRunId]) return;
-      setPreviewPeek(null);
-      setPreviewStack(selectRunAncestryPath(s.workflowRunsById, childRunId));
-      onOpenWorkflowRun?.(workspaceId, childRunId);
-    },
-    [actions, onOpenWorkflowRun, s.workflowRunsById, workspaceId],
-  );
+  const handlers = useMobileWorkflowRunActions({
+    workspaceId,
+    rootRunId: stack[0] ?? rootRunId,
+    depth,
+    actions,
+    onCloseCompass: closeCompass,
+    onOpenSessionExternal: nav.openSession,
+  });
 
   const motion = useMobileWorkflowStageMotion({
     scrollRef,
@@ -204,10 +126,11 @@ export function MobileWorkflowRunScreen({
     parentNodeId: displayedRun?.parentNodeId ?? null,
     depth,
     activePeek,
-    onClosePeek: handleClosePeek,
-    onFloatUp: handleFloatUp,
+    onClosePeek: handlers.handleClosePeek,
+    onFloatUp: handlers.handleFloatUp,
   });
   const scrollTargetRef = motion.pendingScrollTargetRef;
+  const { handleFloatUp } = handlers;
   const floatUpToNode = useCallback(
     (scrollToNodeId?: string) => {
       if (scrollToNodeId) scrollTargetRef.current = scrollToNodeId;
@@ -234,11 +157,7 @@ export function MobileWorkflowRunScreen({
   }
 
   const nodes = displayedRun.graph.nodes;
-  const hasPeekHere = Boolean(
-    activePeek &&
-    activePeek.runId === displayedRunId &&
-    nodes.some((n) => n.id === activePeek.nodeId),
-  );
+  const hasPeekHere = Boolean(stagePeekTarget);
   const renderedPeekNode =
     motion.renderedPeek && motion.renderedPeek.runId === displayedRunId
       ? nodes.find((n) => n.id === motion.renderedPeek!.nodeId)
@@ -274,27 +193,27 @@ export function MobileWorkflowRunScreen({
           immediateParentRun={immediateParentRun}
           depth={depth}
           onFloatUp={() => floatUpToNode(displayedRun.parentNodeId ?? undefined)}
-          onStartDraftRun={actions?.onStartDraftRun ?? noop}
-          onTogglePause={actions?.onTogglePause ?? noop}
+          onStartDraftRun={handlers.handleStartDraftRun}
+          onTogglePause={handlers.handleTogglePause}
           onRequestTerminate={setTerminateRunId}
         />
         <MobileWorkflowCompassOverlay
           inline
           mode="graph"
-          rootRunId={stack[0] ?? effectiveRootId}
+          rootRunId={stack[0] ?? rootRunId}
           viewedRunId={displayedRun.id}
           focusedNodeId={activePeek?.nodeId ?? displayedRun.currentNodeId ?? null}
           focusedSessionId={activePeek?.sessionId ?? null}
           open={compassOpen}
           onOpenChange={setCompassOpen}
           workflowRunsById={s.workflowRunsById}
-          onJumpToRun={handleJumpToRun}
-          onSelectNodeInGraph={handleOpenPeek}
-          onSelectNodeSession={handleExpandSession}
-          onAdvanceRun={actions?.onAdvanceRun}
+          onJumpToRun={handlers.handleJumpToRun}
+          onSelectNodeInGraph={handlers.handleOpenPeek}
+          onSelectNodeSession={handlers.handleExpandSession}
+          onAdvanceRun={handlers.handleAdvanceRun}
           onFocusAttentionNode={(targetRunId, nodeId, sid) => {
-            if (sid) handleOpenPeek(targetRunId, nodeId, sid);
-            else handleJumpToRun(targetRunId);
+            if (sid) handlers.handleOpenPeek(targetRunId, nodeId, sid);
+            else handlers.handleJumpToRun(targetRunId);
           }}
         />
       </div>
@@ -314,7 +233,7 @@ export function MobileWorkflowRunScreen({
         onTouchMove={motion.handleTouchMove}
         onTouchEnd={motion.handleTouchEnd}
         onTouchCancel={motion.handleTouchEnd}
-        onClick={() => hasPeekHere && handleClosePeek()}
+        onClick={() => hasPeekHere && handlers.handleClosePeek()}
         className={cn(
           'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3.5 pt-[56px] [scrollbar-width:none]',
           hasPeekHere ? 'pb-[62%]' : 'pb-[max(24px,env(safe-area-inset-bottom,0px))]',
@@ -327,8 +246,8 @@ export function MobileWorkflowRunScreen({
         >
           <MobileWorkflowStatusBanners
             run={displayedRun}
-            onResolveLimit={actions?.onResolveLimit}
-            onRetryNode={actions?.onRetryNode}
+            onResolveLimit={handlers.handleResolveLimit}
+            onRetryNode={handlers.handleRetryNode}
           />
           {nodes.map((node, idx) => {
             const ns = displayedRun.nodeStates[node.id];
@@ -363,7 +282,7 @@ export function MobileWorkflowRunScreen({
                   onClick={(e) => {
                     if (hasPeekHere && !isPeekTarget) {
                       e.stopPropagation();
-                      handleClosePeek();
+                      handlers.handleClosePeek();
                     }
                   }}
                   className={cn(
@@ -378,7 +297,7 @@ export function MobileWorkflowRunScreen({
                       subTemplate={s.workflowsById[node.subTemplateId]}
                       round={ns?.round ?? 0}
                       subSummary={subSummary}
-                      onDrillIn={handleDrillIntoRun}
+                      onDrillIn={handlers.handleDrillIntoRun}
                     />
                   ) : (
                     <MobileAgentNodeCard
@@ -392,13 +311,14 @@ export function MobileWorkflowRunScreen({
                       isCurrentWaiting={isCurrentWaiting}
                       isPeekTarget={isPeekTarget}
                       hasPeekHere={hasPeekHere}
-                      onOpenPeek={handleOpenPeek}
-                      onClosePeek={handleClosePeek}
-                      onEnterNodeSession={onEnterNodeSession}
+                      onOpenPeek={handlers.handleOpenPeek}
+                      onClosePeek={handlers.handleClosePeek}
                       onOpenArtifact={onOpenArtifact ?? noop}
                       onOpenArtifactsOverflow={() => setArtifactSheetNodeId(node.id)}
-                      onAdvance={actions?.onAdvanceRun}
-                      onOpenWorkflowRun={onOpenWorkflowRun}
+                      onAdvance={handlers.handleAdvanceRun}
+                      onOpenWorkflowRun={(_wsId, childRunId) =>
+                        handlers.handleDrillIntoRun(childRunId)
+                      }
                     />
                   )}
                 </div>
@@ -429,7 +349,7 @@ export function MobileWorkflowRunScreen({
       {motion.renderedPeek && renderedPeekNode ? (
         <MobileNodePeekSheet
           key={`${motion.renderedPeek.runId}:${motion.renderedPeek.nodeId}:${peekSessionId}`}
-          rootRunId={stack[0] ?? effectiveRootId}
+          rootRunId={stack[0] ?? rootRunId}
           run={displayedRun}
           node={renderedPeekNode}
           nodeState={displayedRun.nodeStates[renderedPeekNode.id]}
@@ -449,20 +369,20 @@ export function MobileWorkflowRunScreen({
           }
           submittingUserInput={Boolean(s.submittingUserInputBySession[peekSessionId])}
           closing={motion.peekClosing}
-          onClose={handleClosePeek}
-          onExpandSession={handleExpandSession}
-          onSendMessage={actions?.onSendMessage ?? noop}
+          onClose={handlers.handleClosePeek}
+          onExpandSession={handlers.handleExpandSession}
+          onSendMessage={handlers.handleSendMessage}
           onOpenArtifact={
             onOpenArtifact ? (artId) => onOpenArtifact(displayedRun.workspaceId, artId) : undefined
           }
-          onDrillIntoRun={handleDrillIntoRun}
-          onOpenSession={actions?.onOpenSession}
-          onRetryLoadTurns={actions?.onRetryLoadTurns}
-          onChangeUserInputAnswer={actions?.onChangeUserInputAnswer}
-          onResolveUserInput={actions?.onResolveUserInput}
-          onAdvanceRun={actions?.onAdvanceRun}
-          onResolveLimit={actions?.onResolveLimit}
-          onRetryNode={actions?.onRetryNode}
+          onDrillIntoRun={handlers.handleDrillIntoRun}
+          onOpenSession={handlers.handleOpenSession}
+          onRetryLoadTurns={handlers.handleRetryLoadTurns}
+          onChangeUserInputAnswer={handlers.handleChangeUserInputAnswer}
+          onResolveUserInput={handlers.handleResolveUserInput}
+          onAdvanceRun={handlers.handleAdvanceRun}
+          onResolveLimit={handlers.handleResolveLimit}
+          onRetryNode={handlers.handleRetryNode}
         />
       ) : null}
 
@@ -479,7 +399,7 @@ export function MobileWorkflowRunScreen({
         onOpenChange={(open) => !open && setTerminateRunId(null)}
         onConfirm={(targetId) => {
           setTerminateRunId(null);
-          actions?.onConfirmTerminate?.(targetId);
+          handlers.handleConfirmTerminate(targetId);
         }}
       />
     </div>
