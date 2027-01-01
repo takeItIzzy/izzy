@@ -288,7 +288,6 @@ export function ComposerDirectoryBar({
       </Popover>
       <HostDirectoryBrowserDialog
         open={hostBrowserOpen}
-        prefetch={!isDesktop && open}
         onClose={() => setHostBrowserOpen(false)}
         onSelectPath={(absPath) => onChangeTarget({ kind: 'path', path: absPath })}
       />
