@@ -18,6 +18,7 @@ import {
   resolveRemoteDetailImageUrl,
   resolveVideoDelivery,
 } from '@/lib/mediaDelivery';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { useNearViewport } from '@/lib/useNearViewport';
 import { useViewportMode } from '@/lib/viewportMode';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -48,11 +49,13 @@ export function InlineArtifactCard({
   mobile?: boolean;
   onOpenArtifact?: (artifactId: string) => void;
 }) {
+  const nav = useWorkbenchNavigation();
   const viewportMode = useViewportMode();
-  const isMobile = mobile ?? viewportMode === 'mobile';
-  const openArtifactInDrawer = useWorkbenchStore((s) => s.openArtifactInDrawer);
-  const handleOpen = onOpenArtifact ?? openArtifactInDrawer;
-  const openUrlInBrowser = useWorkbenchStore((s) => s.openUrlInBrowser);
+  const isMobile = mobile ?? (nav.host === 'mobile' || viewportMode === 'mobile');
+  const handleOpen = (artifactId: string) => {
+    if (onOpenArtifact) onOpenArtifact(artifactId);
+    else nav.openArtifact(artifactId, { workspaceId: artifact.workspaceId });
+  };
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
   const ensureArtifactContent = useWorkbenchStore((s) => s.ensureArtifactContent);
   const workspace = useWorkbenchStore((s) => s.workspacesById[artifact.workspaceId]);
@@ -135,7 +138,11 @@ export function InlineArtifactCard({
                 </p>
               ) : null}
             </div>
-            <PanelRight className="size-3.5 shrink-0 text-muted-foreground" />
+            {isMobile ? (
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <PanelRight className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
           </Button>
         </LocalFileContextMenu>
       </div>
@@ -190,7 +197,8 @@ export function InlineArtifactCard({
         archivedHint={pathInfo.archivedHint}
         onRevealInFinder={handleReveal}
         onPreview={artifact.kind === 'image' ? setLightboxArtifact : undefined}
-        onOpenInDrawer={() => handleOpen(artifact.id)}
+        openActionVariant={isMobile ? 'preview' : 'drawer'}
+        onOpenPreview={() => handleOpen(artifact.id)}
       />
     );
   }
@@ -253,7 +261,7 @@ export function InlineArtifactCard({
               aria-label="内置浏览器打开"
               onClick={() =>
                 openHtmlArtifactInBrowser(
-                  openUrlInBrowser,
+                  (url) => nav.openUrl(url, { workspaceId: artifact.workspaceId }),
                   resolvedPreviewUrl,
                   resolvedArtifact.rawUrl,
                   cachedContent ?? '',

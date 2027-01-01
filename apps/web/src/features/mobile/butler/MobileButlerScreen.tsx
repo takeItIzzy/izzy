@@ -10,6 +10,7 @@ import { ButlerComposer } from '@/features/butler/ButlerComposer';
 import { ButlerDispatchModelPicker } from '@/features/butler/ButlerDispatchModelPicker';
 import { ButlerMemoryPanel } from '@/features/butler/ButlerMemoryPanel';
 import { ButlerMessageFeed } from '@/features/butler/ButlerMessageFeed';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { PROVIDER_META } from '@/lib/providers';
 import { cn } from '@/lib/utils';
 import { useVisualViewportInset } from '@/lib/visualViewport';
@@ -37,6 +38,7 @@ export function MobileButlerScreen({
   onOpenArtifactPreview,
 }: MobileButlerScreenProps) {
   useVisualViewportInset(true);
+  const nav = useWorkbenchNavigation();
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -107,7 +109,12 @@ export function MobileButlerScreen({
         return;
       }
       if (entity.kind === 'task') {
-        onOpenTasks();
+        if (wb.tasksById[entity.id]) {
+          nav.openTask(entity.id);
+        } else {
+          onOpenTasks();
+          notifyToast('info', '该任务已不存在或已删除');
+        }
         return;
       }
       if (entity.kind === 'workflow_run') {
@@ -132,6 +139,7 @@ export function MobileButlerScreen({
       onOpenWorkflows();
     },
     [
+      nav,
       onOpenArtifactPreview,
       onOpenSession,
       onOpenTasks,

@@ -93,7 +93,8 @@ function MarkdownMediaBlock({
       archivedHint={media.archivedHint}
       onRevealInFinder={handleReveal}
       onPreview={mediaAdapter?.onPreviewImage}
-      onOpenInDrawer={
+      openActionVariant={mediaAdapter?.openActionVariant}
+      onOpenPreview={
         media.artifactId && mediaAdapter?.onOpenArtifact
           ? () => mediaAdapter.onOpenArtifact?.(media.artifactId!)
           : undefined

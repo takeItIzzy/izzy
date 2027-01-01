@@ -1,7 +1,64 @@
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Task, TurnItem, Workspace } from '@izzy/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const captured = vi.hoisted(() => ({
+  taskCardProps: [] as Array<{
+    onOpen: (taskId: string) => void;
+    onJumpWorkspace: (wsId: string) => void;
+  }>,
+  toasts: [] as Array<{ tone: string; message: string }>,
+  butlerFeedOnOpenEntity: undefined as
+    | ((entity: { kind: 'task'; id: string; title: string; subtitle: string }) => void)
+    | undefined,
+}));
+
+vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
+  const mock = Object.assign(
+    <T,>(selector?: (state: ReturnType<typeof actual.useWorkbenchStore.getState>) => T) => {
+      const state = actual.useWorkbenchStore.getState();
+      return selector ? selector(state) : state;
+    },
+    actual.useWorkbenchStore,
+  );
+  return { ...actual, useWorkbenchStore: mock };
+});
+
+vi.mock('@/components/patterns/notifyToast', () => ({
+  notifyToast: (tone: string, message: string) => captured.toasts.push({ tone, message }),
+}));
+
+vi.mock('@/features/butler/ButlerMessageFeed', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/butler/ButlerMessageFeed')>();
+  return {
+    ...actual,
+    ButlerMessageFeed: (props: ComponentProps<typeof actual.ButlerMessageFeed>) => {
+      captured.butlerFeedOnOpenEntity = props.onOpenEntity;
+      return <actual.ButlerMessageFeed {...props} />;
+    },
+  };
+});
+
+vi.mock('../TaskCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../TaskCard')>();
+  return {
+    ...actual,
+    TaskCard: (props: ComponentProps<typeof actual.TaskCard>) => {
+      captured.taskCardProps.push({
+        onOpen: props.onOpen,
+        onJumpWorkspace: props.onJumpWorkspace,
+      });
+      return <actual.TaskCard {...props} />;
+    },
+  };
+});
+
 import { partitionTurnSegments } from '@/features/chat/turnSegments';
+import { MobileButlerScreen } from '@/features/mobile/butler/MobileButlerScreen';
+import { MobileNavigationProvider } from '@/features/mobile/navigation/MobileNavigationProvider';
+import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { InlineTaskCard } from '../InlineTaskCard';
 import { TaskCard } from '../TaskCard';
 
@@ -34,6 +91,15 @@ const sampleTask: Task = {
   updatedAt: 200,
   archivedAt: null,
 };
+
+const initialState = useWorkbenchStore.getState();
+
+afterEach(() => {
+  captured.taskCardProps.length = 0;
+  captured.toasts.length = 0;
+  captured.butlerFeedOnOpenEntity = undefined;
+  useWorkbenchStore.setState(initialState, true);
+});
 
 describe('task_ref turn visibility and InlineTaskCard', () => {
   it('keeps task_ref visible in visibleSegments on completed turns', () => {
@@ -105,5 +171,69 @@ describe('task_ref turn visibility and InlineTaskCard', () => {
     const html = renderToStaticMarkup(<InlineTaskCard taskId="tsk_missing" action="created" />);
     expect(html).toContain('任务已删除');
     expect(html).toContain('data-task-ref-deleted="tsk_missing"');
+  });
+
+  it('routes InlineTaskCard and MobileButlerScreen task clicks through MobileNavigationProvider without mutating rightDrawerMode', () => {
+    useWorkbenchStore.setState({
+      rightDrawerMode: 'closed',
+      workspacesById: { ws_1: sampleWorkspace },
+      tasksById: { tsk_1: sampleTask },
+    });
+    const onOpenTask = vi.fn();
+    const onOpenWorkspace = vi.fn();
+    const onOpenTasks = vi.fn();
+
+    renderToStaticMarkup(
+      <MobileNavigationProvider
+        getTopWorkspaceId={() => 'ws_1'}
+        onOpenArtifactPreview={vi.fn()}
+        onOpenLocalFilePreview={vi.fn()}
+        onOpenWorkspace={onOpenWorkspace}
+        onOpenWorkflowRun={vi.fn()}
+        onOpenWorkflowTemplate={vi.fn()}
+        onOpenButler={vi.fn()}
+        onOpenBrowser={vi.fn()}
+        onOpenTask={onOpenTask}
+      >
+        <InlineTaskCard taskId="tsk_1" action="created" />
+        <MobileButlerScreen
+          onBack={vi.fn()}
+          onOpenWorkspace={onOpenWorkspace}
+          onOpenSession={vi.fn()}
+          onOpenTasks={onOpenTasks}
+          onOpenWorkflows={vi.fn()}
+          onOpenWorkflowRun={vi.fn()}
+          onOpenArtifactPreview={vi.fn()}
+        />
+      </MobileNavigationProvider>,
+    );
+
+    captured.taskCardProps[0]?.onOpen('tsk_1');
+    captured.taskCardProps[0]?.onJumpWorkspace('ws_1');
+    expect(onOpenTask).toHaveBeenCalledWith('tsk_1');
+    expect(onOpenWorkspace).toHaveBeenCalledWith('ws_1');
+
+    captured.taskCardProps[0]?.onOpen('tsk_missing');
+    expect(captured.toasts.at(-1)).toEqual({ tone: 'info', message: '该任务已不存在或已删除' });
+
+    onOpenTask.mockClear();
+    captured.butlerFeedOnOpenEntity?.({
+      kind: 'task',
+      id: 'tsk_1',
+      title: sampleTask.title,
+      subtitle: '任务',
+    });
+    expect(onOpenTask).toHaveBeenCalledWith('tsk_1');
+    expect(onOpenTasks).not.toHaveBeenCalled();
+
+    captured.butlerFeedOnOpenEntity?.({
+      kind: 'task',
+      id: 'tsk_gone',
+      title: 'Deleted',
+      subtitle: '任务',
+    });
+    expect(onOpenTasks).toHaveBeenCalledTimes(1);
+    expect(captured.toasts.at(-1)).toEqual({ tone: 'info', message: '该任务已不存在或已删除' });
+    expect(useWorkbenchStore.getState().rightDrawerMode).toBe('closed');
   });
 });

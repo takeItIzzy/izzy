@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ArtifactMeta } from '@izzy/shared';
 import { ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
@@ -7,6 +7,11 @@ import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { resolveHtmlBrowserOpenUrl } from '@/components/patterns/SandboxedHtmlFrame';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceMediaAdapter } from '@/features/artifacts/useWorkspaceMediaAdapter';
+import {
+  useWorkbenchNavigation,
+  WorkbenchNavigationOverride,
+  type OpenArtifactOptions,
+} from '@/features/navigation/WorkbenchNavigationContext';
 import { formatFileSize } from '@/lib/attachments';
 import {
   getCurrentDetailImageWidth,
@@ -103,9 +108,22 @@ export function MobileArtifactPreviewScreen({
   const hasPrev = Boolean(prevItem);
   const hasNext = Boolean(nextItem);
 
+  const nav = useWorkbenchNavigation();
+  const handleOpenLinkedArtifact = useCallback(
+    (nextArtifactId: string, opts?: OpenArtifactOptions) => {
+      const targetArtifact = useWorkbenchStore.getState().artifactsById[nextArtifactId];
+      if (targetArtifact?.workspaceId === workspaceId) return onSelectArtifact(nextArtifactId);
+      nav.openArtifact(
+        nextArtifactId,
+        targetArtifact ? { workspaceId: targetArtifact.workspaceId } : opts,
+      );
+    },
+    [nav, onSelectArtifact, workspaceId],
+  );
   const mediaAdapter = useWorkspaceMediaAdapter({
     workspaceId,
     readOnly: false,
+    onOpenArtifact: handleOpenLinkedArtifact,
   });
 
   const slidesRef = useRef(slides);
@@ -298,181 +316,183 @@ export function MobileArtifactPreviewScreen({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-circle"
-          aria-label="返回"
-          onClick={onBack}
-          className="size-10"
-        >
-          <ChevronLeft className="size-5" />
-        </Button>
+    <WorkbenchNavigationOverride openArtifact={handleOpenLinkedArtifact}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-circle"
+            aria-label="返回"
+            onClick={onBack}
+            className="size-10"
+          >
+            <ChevronLeft className="size-5" />
+          </Button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <ArtifactTypeIcon kind={displayArtifact.kind} className="size-3.5 shrink-0" />
-            <span className="truncate text-[14px] font-semibold text-foreground">
-              {displayArtifact.title}
-            </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <ArtifactTypeIcon kind={displayArtifact.kind} className="size-3.5 shrink-0" />
+              <span className="truncate text-[14px] font-semibold text-foreground">
+                {displayArtifact.title}
+              </span>
+            </div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+              {formatFileSize(displayArtifact.sizeBytes)}
+            </div>
           </div>
-          <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
-            {formatFileSize(displayArtifact.sizeBytes)}
-          </div>
-        </div>
 
-        {slides.length > 1 ? (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <Button
-              ref={prevBtnRef}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="上一个"
-              disabled={!prevItem}
-              onClick={() => prevItem && scrollToArtifact(prevItem, 'prev')}
-              className="touch-manipulation"
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              ref={nextBtnRef}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="下一个"
-              disabled={!nextItem}
-              onClick={() => nextItem && scrollToArtifact(nextItem, 'next')}
-              className="touch-manipulation"
-            >
-              <ChevronRight className="size-4" />
-            </Button>
+          {slides.length > 1 ? (
+            <div className="flex shrink-0 items-center gap-0.5">
+              <Button
+                ref={prevBtnRef}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="上一个"
+                disabled={!prevItem}
+                onClick={() => prevItem && scrollToArtifact(prevItem, 'prev')}
+                className="touch-manipulation"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                ref={nextBtnRef}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="下一个"
+                disabled={!nextItem}
+                onClick={() => nextItem && scrollToArtifact(nextItem, 'next')}
+                className="touch-manipulation"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          ) : null}
+        </header>
+
+        {originSession || displayArtifact.kind === 'html' ? (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
+            {originSession ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => onJumpSession(workspaceId, originSession.id)}
+                className="h-7 min-w-0 shrink gap-1 rounded-lg px-2 text-[11.5px] text-secondary-foreground"
+              >
+                <ArrowUpRight className="size-3.5 shrink-0 text-primary" />
+                <span className="truncate">{originSession.title}</span>
+              </Button>
+            ) : (
+              <span />
+            )}
+
+            {displayArtifact.kind === 'html' ? (
+              <Button
+                type="button"
+                variant="surface"
+                size="xs"
+                onClick={() => {
+                  const target = resolveHtmlBrowserOpenUrl(displayPreviewUrl ?? displayRawUrl);
+                  if (target) openExternalUrl(target);
+                }}
+                className="h-7 shrink-0 gap-1 rounded-lg px-2.5 text-[11.5px]"
+              >
+                <ExternalLink className="size-3" />
+                <span>在 Safari 中打开</span>
+              </Button>
+            ) : null}
           </div>
         ) : null}
-      </header>
 
-      {originSession || displayArtifact.kind === 'html' ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
-          {originSession ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => onJumpSession(workspaceId, originSession.id)}
-              className="h-7 min-w-0 shrink gap-1 rounded-lg px-2 text-[11.5px] text-secondary-foreground"
-            >
-              <ArrowUpRight className="size-3.5 shrink-0 text-primary" />
-              <span className="truncate">{originSession.title}</span>
-            </Button>
-          ) : (
-            <span />
-          )}
-
-          {displayArtifact.kind === 'html' ? (
-            <Button
-              type="button"
-              variant="surface"
-              size="xs"
-              onClick={() => {
-                const target = resolveHtmlBrowserOpenUrl(displayPreviewUrl ?? displayRawUrl);
-                if (target) openExternalUrl(target);
-              }}
-              className="h-7 shrink-0 gap-1 rounded-lg px-2.5 text-[11.5px]"
-            >
-              <ExternalLink className="size-3" />
-              <span>在 Safari 中打开</span>
-            </Button>
-          ) : null}
+        <div
+          ref={trackRef}
+          data-artifact-carousel-track="true"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="产物内容"
+          tabIndex={0}
+          className="relative flex min-h-0 flex-1 touch-manipulation overflow-x-auto overflow-y-hidden overscroll-x-contain [scroll-snap-type:x_mandatory] [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
+        >
+          {slides.map((item, idx) => {
+            const isMounted = shouldMountArtifactSlide(idx, Math.max(0, routeIdx), displayIdx);
+            const isActiveSlide = item.id === displayArtifactId;
+            const itemRawUrl = daemonClient.resolveAssetUrl(item.rawUrl);
+            const itemPreviewUrl =
+              item.kind === 'html' && item.previewUrl
+                ? daemonClient.resolveAssetUrl(item.previewUrl)
+                : undefined;
+            const imageDelivery =
+              item.kind === 'image'
+                ? resolveRemoteDetailImageUrl(
+                    item.rawUrl,
+                    (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                    {
+                      isRemote: remoteMedia,
+                      width: isActiveSlide ? activeImageWidth : MOBILE_CAROUSEL_NEIGHBOR_WIDTH,
+                      mimeType: item.mimeType,
+                    },
+                  )
+                : undefined;
+            const videoDelivery =
+              item.kind === 'video'
+                ? resolveVideoDelivery(
+                    item.rawUrl,
+                    (path, opts) => daemonClient.resolveAssetUrl(path, opts),
+                    {
+                      isRemote: remoteMedia,
+                      mediaCapabilities,
+                      getMediaMeta: (urlPath, signal) =>
+                        daemonClient.getArtifactMediaMeta(urlPath, signal),
+                    },
+                  )
+                : undefined;
+            return (
+              <div
+                key={item.id}
+                ref={(el) => {
+                  slideRefs.current[item.id] = el;
+                }}
+                data-artifact-slide-id={item.id}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${idx + 1} / ${slides.length}`}
+                className="flex h-full w-full shrink-0 flex-col overflow-hidden p-2.5 pb-[max(12px,env(safe-area-inset-bottom,0px))] [scroll-snap-align:start] [scroll-snap-stop:always]"
+              >
+                {isMounted ? (
+                  <MobileArtifactSlide
+                    workspaceId={workspaceId}
+                    artifact={item}
+                    rawUrl={itemRawUrl}
+                    previewUrl={itemPreviewUrl}
+                    imageDisplayUrl={imageDelivery?.previewUrl}
+                    allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
+                    isRemote={videoDelivery?.isRemote}
+                    posterUrl={videoDelivery?.posterUrl}
+                    previewStreamUrl={videoDelivery?.previewStreamUrl}
+                    fetchMediaMeta={videoDelivery?.fetchMediaMeta}
+                    isActive={isActiveSlide}
+                    theme={theme}
+                    content={artifactContentById[item.id]}
+                    mediaAdapter={mediaAdapter}
+                    onJumpSession={onJumpSession}
+                    onPreviewImage={setLightboxArtifact}
+                    onCreateAnnotation={(sessionId, anchor, rect) => {
+                      void createAnnotation(sessionId, anchor, rect);
+                    }}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
         </div>
-      ) : null}
 
-      <div
-        ref={trackRef}
-        data-artifact-carousel-track="true"
-        role="region"
-        aria-roledescription="carousel"
-        aria-label="产物内容"
-        tabIndex={0}
-        className="relative flex min-h-0 flex-1 touch-manipulation overflow-x-auto overflow-y-hidden overscroll-x-contain [scroll-snap-type:x_mandatory] [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
-      >
-        {slides.map((item, idx) => {
-          const isMounted = shouldMountArtifactSlide(idx, Math.max(0, routeIdx), displayIdx);
-          const isActiveSlide = item.id === displayArtifactId;
-          const itemRawUrl = daemonClient.resolveAssetUrl(item.rawUrl);
-          const itemPreviewUrl =
-            item.kind === 'html' && item.previewUrl
-              ? daemonClient.resolveAssetUrl(item.previewUrl)
-              : undefined;
-          const imageDelivery =
-            item.kind === 'image'
-              ? resolveRemoteDetailImageUrl(
-                  item.rawUrl,
-                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
-                  {
-                    isRemote: remoteMedia,
-                    width: isActiveSlide ? activeImageWidth : MOBILE_CAROUSEL_NEIGHBOR_WIDTH,
-                    mimeType: item.mimeType,
-                  },
-                )
-              : undefined;
-          const videoDelivery =
-            item.kind === 'video'
-              ? resolveVideoDelivery(
-                  item.rawUrl,
-                  (path, opts) => daemonClient.resolveAssetUrl(path, opts),
-                  {
-                    isRemote: remoteMedia,
-                    mediaCapabilities,
-                    getMediaMeta: (urlPath, signal) =>
-                      daemonClient.getArtifactMediaMeta(urlPath, signal),
-                  },
-                )
-              : undefined;
-          return (
-            <div
-              key={item.id}
-              ref={(el) => {
-                slideRefs.current[item.id] = el;
-              }}
-              data-artifact-slide-id={item.id}
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${idx + 1} / ${slides.length}`}
-              className="flex h-full w-full shrink-0 flex-col overflow-hidden p-2.5 pb-[max(12px,env(safe-area-inset-bottom,0px))] [scroll-snap-align:start] [scroll-snap-stop:always]"
-            >
-              {isMounted ? (
-                <MobileArtifactSlide
-                  workspaceId={workspaceId}
-                  artifact={item}
-                  rawUrl={itemRawUrl}
-                  previewUrl={itemPreviewUrl}
-                  imageDisplayUrl={imageDelivery?.previewUrl}
-                  allowLoadOriginal={Boolean(imageDelivery?.allowLoadOriginal)}
-                  isRemote={videoDelivery?.isRemote}
-                  posterUrl={videoDelivery?.posterUrl}
-                  previewStreamUrl={videoDelivery?.previewStreamUrl}
-                  fetchMediaMeta={videoDelivery?.fetchMediaMeta}
-                  isActive={isActiveSlide}
-                  theme={theme}
-                  content={artifactContentById[item.id]}
-                  mediaAdapter={mediaAdapter}
-                  onJumpSession={onJumpSession}
-                  onPreviewImage={setLightboxArtifact}
-                  onCreateAnnotation={(sessionId, anchor, rect) => {
-                    void createAnnotation(sessionId, anchor, rect);
-                  }}
-                />
-              ) : null}
-            </div>
-          );
-        })}
+        <p className="sr-only" role="status" aria-live="polite">
+          {liveAnnouncement}
+        </p>
       </div>
-
-      <p className="sr-only" role="status" aria-live="polite">
-        {liveAnnouncement}
-      </p>
-    </div>
+    </WorkbenchNavigationOverride>
   );
 }

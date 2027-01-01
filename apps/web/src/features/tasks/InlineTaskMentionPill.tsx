@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { TASK_STATUS_DOT_CLASS } from './taskVisuals';
@@ -18,8 +19,8 @@ export function InlineTaskMentionPill({
   removable = false,
   onRemove,
 }: InlineTaskMentionPillProps) {
+  const nav = useWorkbenchNavigation();
   const task = useWorkbenchStore((s) => s.tasksById[taskId]);
-  const openTaskDrawer = useWorkbenchStore((s) => s.openTaskDrawer);
 
   if (!task) {
     return (
@@ -74,7 +75,7 @@ export function InlineTaskMentionPill({
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          openTaskDrawer(task.id);
+          nav.openTask(task.id);
         }}
         className="h-full gap-[5px] rounded-none border-0 bg-transparent p-0 text-[12px] font-medium text-foreground hover:bg-transparent active:not-aria-[haspopup]:translate-y-0"
       >

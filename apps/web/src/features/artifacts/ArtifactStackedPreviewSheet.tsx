@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { ArtifactMeta } from '@izzy/shared';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { canRevealInFinder } from '@/api/desktopBridge';
@@ -10,6 +10,7 @@ import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { LocalFileTrigger } from '@/components/patterns/LocalFileTrigger';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { WorkbenchNavigationOverride } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { ArtifactPreviewPane } from './ArtifactPreviewPane';
@@ -57,6 +58,11 @@ export function ArtifactStackedPreviewSheet({
     currentIndex >= 0 && currentIndex < orderedArtifacts.length - 1
       ? orderedArtifacts[currentIndex + 1]
       : undefined;
+
+  const handleOpenArtifact = useCallback(
+    (nextArtifactId: string) => onSelectArtifact(nextArtifactId),
+    [onSelectArtifact],
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -169,7 +175,9 @@ export function ArtifactStackedPreviewSheet({
         </div>
       </div>
 
-      <ArtifactPreviewPane artifact={artifact} isActive={isActive} />
+      <WorkbenchNavigationOverride openArtifact={handleOpenArtifact}>
+        <ArtifactPreviewPane artifact={artifact} isActive={isActive} />
+      </WorkbenchNavigationOverride>
     </div>
   );
 }

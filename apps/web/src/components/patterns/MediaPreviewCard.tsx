@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { ArtifactMediaMetaResponse } from '@izzy/shared';
-import { PanelRight } from 'lucide-react';
+import { ChevronRight, PanelRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/attachments';
 import { useNearViewport } from '@/lib/useNearViewport';
@@ -11,6 +11,7 @@ import type { LightboxItem } from './MediaLightbox';
 
 export type MediaPreviewKind = 'image' | 'video';
 export type MediaPreviewStatus = 'ready' | 'resolving' | 'error';
+export type MediaPreviewOpenActionVariant = 'drawer' | 'preview';
 
 export interface MediaPreviewCardProps {
   readonly kind: MediaPreviewKind;
@@ -32,7 +33,8 @@ export interface MediaPreviewCardProps {
   readonly archivedHint?: string;
   readonly onRevealInFinder?: () => void;
   readonly onPreview?: (item: LightboxItem, sourceEl?: HTMLElement | null) => void;
-  readonly onOpenInDrawer?: () => void;
+  readonly openActionVariant?: MediaPreviewOpenActionVariant;
+  readonly onOpenPreview?: () => void;
 }
 
 /**
@@ -58,7 +60,8 @@ export function MediaPreviewCard({
   archivedHint,
   onRevealInFinder,
   onPreview,
-  onOpenInDrawer,
+  openActionVariant = 'drawer',
+  onOpenPreview,
 }: MediaPreviewCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const isNearViewport = useNearViewport(cardRef, { rootMargin: '300px 0px', once: true });
@@ -84,17 +87,32 @@ export function MediaPreviewCard({
               </span>
             ) : null}
           </div>
-          {onOpenInDrawer ? (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title="在右侧预览"
-              aria-label="在右侧预览"
-              onClick={onOpenInDrawer}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <PanelRight className="size-3.5" />
-            </Button>
+          {onOpenPreview ? (
+            openActionVariant === 'preview' ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="打开预览"
+                aria-label="打开预览"
+                onClick={onOpenPreview}
+                className="touch-manipulation text-muted-foreground hover:text-foreground"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                title="在右侧预览"
+                aria-label="在右侧预览"
+                onClick={onOpenPreview}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <PanelRight className="size-3.5" />
+              </Button>
+            )
           ) : null}
         </div>
       </LocalFileContextMenu>

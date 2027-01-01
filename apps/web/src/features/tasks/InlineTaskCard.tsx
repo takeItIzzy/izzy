@@ -1,4 +1,5 @@
 import type { TaskRefAction } from '@izzy/shared';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { TaskCard } from './TaskCard';
 
@@ -8,10 +9,9 @@ export interface InlineTaskCardProps {
 }
 
 export function InlineTaskCard({ taskId, action }: InlineTaskCardProps) {
+  const nav = useWorkbenchNavigation();
   const task = useWorkbenchStore((s) => s.tasksById[taskId]);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const openTaskDrawer = useWorkbenchStore((s) => s.openTaskDrawer);
-  const jumpToWorkspaceFromTask = useWorkbenchStore((s) => s.jumpToWorkspaceFromTask);
 
   if (!task) {
     return (
@@ -30,8 +30,8 @@ export function InlineTaskCard({ taskId, action }: InlineTaskCardProps) {
       workspacesById={workspacesById}
       inlineAction={action}
       draggable={false}
-      onOpen={openTaskDrawer}
-      onJumpWorkspace={(wsId) => void jumpToWorkspaceFromTask(wsId)}
+      onOpen={nav.openTask}
+      onJumpWorkspace={nav.openWorkspace}
     />
   );
 }

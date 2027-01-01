@@ -5,6 +5,7 @@ import { Loader2, RefreshCw } from 'lucide-react';
 import { ConversationLoadingStage } from '@/components/patterns/ConversationLoadingStage';
 import { ScrollToBottomButton } from '@/components/patterns/ScrollToBottomButton';
 import { Button } from '@/components/ui/button';
+import { WorkbenchNavigationOverride } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { resolveActiveMainSessionId } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
@@ -392,104 +393,105 @@ export function ChatView() {
     : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 overflow-clip">
-      <ChatTurnTimeline
-        items={timelineItems}
-        activeTurnId={resolvedActiveTurnId}
-        onSelectTurn={handleSelectTurn}
-        hasMore={hasMore}
-        onReachTop={() => void handleLoadMore()}
-      />
+    <WorkbenchNavigationOverride openSideSession={handleOpenOriginSession}>
+      <div className="relative flex min-h-0 flex-1 overflow-clip">
+        <ChatTurnTimeline
+          items={timelineItems}
+          activeTurnId={resolvedActiveTurnId}
+          onSelectTurn={handleSelectTurn}
+          hasMore={hasMore}
+          onReachTop={() => void handleLoadMore()}
+        />
 
-      <div
-        ref={scrollRef}
-        data-chat-scroll="true"
-        tabIndex={-1}
-        onScroll={handleScroll}
-        onWheel={handleUserScrollIntent}
-        onTouchStart={handleUserScrollIntent}
-        onPointerDown={handleUserScrollIntent}
-        className={cn(
-          'relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 focus:outline-none',
-          turns.length > 0 ? 'px-8 md:px-10' : 'px-4 md:px-6',
-        )}
-      >
-        <div ref={contentRef} className="mx-auto flex max-w-3xl min-w-0 flex-col gap-6">
-          {hasMore || isLoadingMore || loadMoreError ? (
-            <div
-              ref={topSentinelRef}
-              data-load-earlier-sentinel="true"
-              className="flex h-6 shrink-0 items-center justify-center"
-            >
-              {isLoadingMore ? (
-                <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                  <Loader2 className="size-3 motion-safe:animate-spin" />
-                  <span>加载历史消息…</span>
-                </div>
-              ) : loadMoreError ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => void handleLoadMore()}
-                  className="gap-1.5 rounded-xl text-[11.5px] text-secondary-foreground"
-                >
-                  <RefreshCw className="size-3" />
-                  重试
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {turns.map((turn, idx) => (
-            <div
-              key={turn.id}
-              id={`turn-${turn.id}`}
-              data-turn-id={turn.id}
-              tabIndex={-1}
-              ref={(el) => {
-                if (el) {
-                  turnElsRef.current.set(turn.id, el);
-                } else {
-                  turnElsRef.current.delete(turn.id);
-                }
-              }}
-              className="scroll-mt-5 focus:outline-none"
-            >
-              <MessageTurn
-                turn={turn}
-                enableAnnotations
-                diffStat={idx === turns.length - 1 && showDiffBadge ? diffStat : null}
-                onJumpToAnchor={requestJumpToAnchor}
-                onOpenOriginSession={handleOpenOriginSession}
-              />
-            </div>
-          ))}
+        <div
+          ref={scrollRef}
+          data-chat-scroll="true"
+          tabIndex={-1}
+          onScroll={handleScroll}
+          onWheel={handleUserScrollIntent}
+          onTouchStart={handleUserScrollIntent}
+          onPointerDown={handleUserScrollIntent}
+          className={cn(
+            'relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 focus:outline-none',
+            turns.length > 0 ? 'px-8 md:px-10' : 'px-4 md:px-6',
+          )}
+        >
+          <div ref={contentRef} className="mx-auto flex max-w-3xl min-w-0 flex-col gap-6">
+            {hasMore || isLoadingMore || loadMoreError ? (
+              <div
+                ref={topSentinelRef}
+                data-load-earlier-sentinel="true"
+                className="flex h-6 shrink-0 items-center justify-center"
+              >
+                {isLoadingMore ? (
+                  <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                    <Loader2 className="size-3 motion-safe:animate-spin" />
+                    <span>加载历史消息…</span>
+                  </div>
+                ) : loadMoreError ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void handleLoadMore()}
+                    className="gap-1.5 rounded-xl text-[11.5px] text-secondary-foreground"
+                  >
+                    <RefreshCw className="size-3" />
+                    重试
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            {turns.map((turn, idx) => (
+              <div
+                key={turn.id}
+                id={`turn-${turn.id}`}
+                data-turn-id={turn.id}
+                tabIndex={-1}
+                ref={(el) => {
+                  if (el) {
+                    turnElsRef.current.set(turn.id, el);
+                  } else {
+                    turnElsRef.current.delete(turn.id);
+                  }
+                }}
+                className="scroll-mt-5 focus:outline-none"
+              >
+                <MessageTurn
+                  turn={turn}
+                  enableAnnotations
+                  diffStat={idx === turns.length - 1 && showDiffBadge ? diffStat : null}
+                  onJumpToAnchor={requestJumpToAnchor}
+                />
+              </div>
+            ))}
+          </div>
         </div>
+
+        <ScrollToBottomButton
+          visible={showScrollToBottom}
+          onClick={scrollToBottom}
+          buttonRef={scrollToBottomBtnRef}
+        />
+
+        <SelectionToolbar
+          selection={selection}
+          isArchived={Boolean(isArchived)}
+          onAnnotate={handleAnnotateSelection}
+          onSideChat={handleSideChatSelection}
+          onClear={() => clearSelection(true)}
+        />
+
+        <AnnotationPopover
+          annotation={popoverAnnotation}
+          rect={activeAnnotationPopover?.rect ?? null}
+          isArchived={Boolean(isArchived)}
+          onSaveComment={updateAnnotationComment}
+          onDelete={handleDeleteAnnotation}
+          onSendToSideChat={handleSendAnnotationToSideChat}
+          onClose={handleCloseAnnotationPopover}
+        />
       </div>
-
-      <ScrollToBottomButton
-        visible={showScrollToBottom}
-        onClick={scrollToBottom}
-        buttonRef={scrollToBottomBtnRef}
-      />
-
-      <SelectionToolbar
-        selection={selection}
-        isArchived={Boolean(isArchived)}
-        onAnnotate={handleAnnotateSelection}
-        onSideChat={handleSideChatSelection}
-        onClear={() => clearSelection(true)}
-      />
-
-      <AnnotationPopover
-        annotation={popoverAnnotation}
-        rect={activeAnnotationPopover?.rect ?? null}
-        isArchived={Boolean(isArchived)}
-        onSaveComment={updateAnnotationComment}
-        onDelete={handleDeleteAnnotation}
-        onSendToSideChat={handleSendAnnotationToSideChat}
-        onClose={handleCloseAnnotationPopover}
-      />
-    </div>
+    </WorkbenchNavigationOverride>
   );
 }

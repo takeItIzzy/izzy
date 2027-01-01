@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LocalFilePreviewDescriptor } from '@izzy/shared';
 import {
   buildMobileRouteQuery,
   getMobileStackKey,
@@ -6,6 +7,16 @@ import {
   parseInitialMobileTab,
   parseMobileDeepLink,
 } from '../mobileRouteTypes';
+
+const LOCAL_PREVIEW: LocalFilePreviewDescriptor = {
+  kind: 'markdown',
+  title: 'secret-notes.md',
+  filePath: '/Users/dev/secret/path.md',
+  mimeType: 'text/markdown; charset=utf-8',
+  sizeBytes: 512,
+  rawUrl: '/api/local-preview/lp_grant_tok/raw',
+  contentUrl: '/api/local-preview/lp_grant_tok/content',
+};
 
 describe('mobileRouteTypes', () => {
   it('builds single-segment query URLs compatible with base ./', () => {
@@ -85,5 +96,26 @@ describe('mobileRouteTypes', () => {
       getMobileStackKey({ kind: 'artifacts', workspaceId: 'ws_1' }),
     );
     expect(getMobileStackLayerKey({ kind: 'butler' }, 0)).toBe('butler');
+  });
+
+  it('handles local_preview stack key, slot-stable layer key, and strips sensitive path/grant from query', () => {
+    const entry = { kind: 'local_preview' as const, workspaceId: 'ws_1', preview: LOCAL_PREVIEW };
+    expect(getMobileStackKey(entry)).toBe('local_preview:ws_1:/api/local-preview/lp_grant_tok/raw');
+    expect(getMobileStackLayerKey(entry, 1)).toBe('local-preview-slot-1');
+    expect(
+      getMobileStackLayerKey(
+        {
+          kind: 'local_preview',
+          workspaceId: 'ws_1',
+          preview: { ...LOCAL_PREVIEW, rawUrl: '/api/local-preview/lp_other/raw' },
+        },
+        1,
+      ),
+    ).toBe('local-preview-slot-1');
+    const query = buildMobileRouteQuery({ tab: 'workspaces', stack: [entry] });
+    expect(query).toBe('/?ws=ws_1');
+    expect(query).not.toContain('secret');
+    expect(query).not.toContain('lp_grant_tok');
+    expect(query).not.toContain('local_preview');
   });
 });

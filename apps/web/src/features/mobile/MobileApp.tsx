@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { DirtyArchiveDialog } from '@/features/workspaces/DirtyArchiveDialog';
 import { DirtyLruDialog } from '@/features/workspaces/DirtyLruDialog';
-import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
 import { cn } from '@/lib/utils';
 import { useButlerStore } from '@/store/butlerStore';
 import { resolveActiveMainSessionId } from '@/store/storeTypes';
@@ -16,15 +15,21 @@ import { useReadSync } from '@/store/useReadSync';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileArtifactPreviewScreen } from './artifacts/MobileArtifactPreviewScreen';
 import { MobileArtifactsListScreen } from './artifacts/MobileArtifactsListScreen';
+import { MobileLocalFilePreviewScreen } from './artifacts/MobileLocalFilePreviewScreen';
 import { MobileBrowserScreen } from './browser/MobileBrowserScreen';
 import { MobileButlerScreen } from './butler/MobileButlerScreen';
 import { MobileChatScreen } from './chat/MobileChatScreen';
 import { getMobileStackLayerKey, parseMobileDeepLink } from './navigation/mobileRouteTypes';
+import {
+  MobileNavigationProvider,
+  useMobileNavigationHandlers,
+} from './navigation/MobileNavigationProvider';
 import { useMobileDeepLink } from './navigation/useMobileDeepLink';
 import { useMobileRouter } from './navigation/useMobileRouter';
 import { MobilePairingGate } from './pairing/MobilePairingGate';
 import { MobileHeroOrbStage, type HeroOrbMode } from '@/components/patterns/HeroAuraOrb';
 import { MobileBottomTabBar } from './shared/MobileBottomTabBar';
+import { MobileTaskDetailSheet } from './tasks/MobileTaskDetailSheet';
 import { MobileTasksScreen } from './tasks/MobileTasksScreen';
 import { MobileWorkflowRunScreen } from './workflows/MobileWorkflowRunScreen';
 import { MobileWorkflowsScreen } from './workflows/MobileWorkflowsScreen';
@@ -43,9 +48,6 @@ export function MobileApp() {
   const daemonError = useWorkbenchStore((s) => s.daemonError);
   const initialize = useWorkbenchStore((s) => s.initialize);
   const theme = useWorkbenchStore((s) => s.theme);
-  const selectWorkspace = useWorkbenchStore((s) => s.selectWorkspace);
-  const selectSessionTab = useWorkbenchStore((s) => s.selectSessionTab);
-  const openDraftComposer = useWorkbenchStore((s) => s.openDraftComposer);
   const lightboxArtifact = useWorkbenchStore((s) => s.lightboxArtifact);
   const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
 
@@ -60,7 +62,8 @@ export function MobileApp() {
 
   const router = useMobileRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [externalTaskId, setExternalTaskId] = useState<string | null>(null);
+  const [inspectedTaskId, setInspectedTaskId] = useState<string | null>(null);
+  const [syncTaskId, setSyncTaskId] = useState<string | null>(null);
   const [prevDaemonStatus, setPrevDaemonStatus] = useState(daemonStatus);
   const [pairingOrbMode, setPairingOrbMode] = useState<HeroOrbMode>('loading');
   const [justPaired, setJustPaired] = useState(false);
@@ -94,8 +97,13 @@ export function MobileApp() {
     }
   }, [theme]);
 
-  const handleOpenTaskFromDeepLink = useCallback((taskId: string) => setExternalTaskId(taskId), []);
-  const handleExternalTaskConsumed = useCallback(() => setExternalTaskId(null), []);
+  const handleOpenTask = useCallback((taskId: string) => setInspectedTaskId(taskId), []);
+  const handleCloseTaskDetail = useCallback(() => setInspectedTaskId(null), []);
+  const handleOpenTaskFromDeepLink = useCallback((taskId: string) => {
+    setSyncTaskId(taskId);
+    if (useWorkbenchStore.getState().tasksById[taskId]) setInspectedTaskId(taskId);
+  }, []);
+  const handleSyncTaskConsumed = useCallback(() => setSyncTaskId(null), []);
 
   useMobileDeepLink({
     daemonStatus,
@@ -181,67 +189,24 @@ export function MobileApp() {
 
   const hasAttention = useWorkbenchStore((s) => selectAttentionItems(s).length > 0);
 
-  const { push: routerPush, replaceTopWorkspace, navigateToRunPath, resetToWorkspace } = router;
-  const topEntryKindRef = useRef(topEntry?.kind ?? null);
+  const topEntryRef = useRef(topEntry);
   useLayoutEffect(() => {
-    topEntryKindRef.current = topEntry?.kind ?? null;
+    topEntryRef.current = topEntry;
   });
 
-  const handleOpenWorkspace = useCallback(
-    (workspaceId: string, sessionId?: string | null) => {
-      const targetSes = sessionId
-        ? useWorkbenchStore.getState().sessionsById[sessionId]
-        : undefined;
-      if (targetSes && targetSes.workspaceId === workspaceId) {
-        void selectSessionTab(workspaceId, targetSes.id);
-      }
-      void selectWorkspace(workspaceId);
-      replaceTopWorkspace(workspaceId);
-    },
-    [replaceTopWorkspace, selectSessionTab, selectWorkspace],
-  );
-  const handleCreateWorkspace = useCallback(
-    (directoryId: string | null) => {
-      openDraftComposer(directoryId);
-      routerPush({ kind: 'workspace', workspaceId: null });
-    },
-    [openDraftComposer, routerPush],
-  );
-  const handleOpenArtifacts = useCallback(
-    (workspaceId: string) => routerPush({ kind: 'artifacts', workspaceId }),
-    [routerPush],
-  );
-  const handleOpenArtifactPreview = useCallback(
-    (workspaceId: string, artifactId: string) =>
-      routerPush({ kind: 'artifact_preview', workspaceId, artifactId }),
-    [routerPush],
-  );
-  const handleJumpSessionFromArtifact = useCallback(
-    (workspaceId: string, sessionId: string) => {
-      void selectSessionTab(workspaceId, sessionId);
-      void selectWorkspace(workspaceId);
-      resetToWorkspace(workspaceId);
-    },
-    [resetToWorkspace, selectSessionTab, selectWorkspace],
-  );
-  const handleOpenWorkflowRun = useCallback(
-    (workspaceId: string, runId: string) => {
-      navigateToRunPath(
-        workspaceId,
-        selectRunAncestryPath(useWorkbenchStore.getState().workflowRunsById, runId),
-      );
-    },
-    [navigateToRunPath],
-  );
-  const handleOpenButler = useCallback(() => {
-    if (topEntryKindRef.current === 'butler') return;
-    routerPush({ kind: 'butler' });
-  }, [routerPush]);
-  const handleOpenBrowser = useCallback(
-    (workspaceId: string, url?: string) =>
-      routerPush({ kind: 'browser', workspaceId, ...(url ? { url } : {}) }),
-    [routerPush],
-  );
+  const {
+    getTopWorkspaceId,
+    handleOpenWorkspace,
+    handleCreateWorkspace,
+    handleOpenArtifacts,
+    handleOpenArtifactPreview,
+    handleOpenLocalFilePreview,
+    handleJumpSessionFromArtifact,
+    handleOpenWorkflowRun,
+    handleOpenWorkflowTemplate,
+    handleOpenButler,
+    handleOpenBrowser,
+  } = useMobileNavigationHandlers({ router, topEntryRef });
 
   const stackLayers: MobileStackLayer[] = router.route.stack.map((entry, idx) => {
     const key = getMobileStackLayerKey(entry, idx);
@@ -299,6 +264,18 @@ export function MobileApp() {
         ),
       };
     }
+    if (entry.kind === 'local_preview') {
+      return {
+        key,
+        content: (
+          <MobileLocalFilePreviewScreen
+            workspaceId={entry.workspaceId}
+            preview={entry.preview}
+            onBack={router.pop}
+          />
+        ),
+      };
+    }
     if (entry.kind === 'artifact_preview') {
       return {
         key,
@@ -326,10 +303,6 @@ export function MobileApp() {
           workspaceId={entry.workspaceId}
           onBack={router.pop}
           onOpenArtifacts={handleOpenArtifacts}
-          onOpenArtifactPreview={handleOpenArtifactPreview}
-          onOpenSession={handleOpenWorkspace}
-          onOpenWorkflowRun={handleOpenWorkflowRun}
-          onOpenButler={handleOpenButler}
           onOpenBrowser={handleOpenBrowser}
         />
       ),
@@ -401,11 +374,8 @@ export function MobileApp() {
         >
           <RenderActiveProvider active={router.route.tab === 'tasks'}>
             <MobileTasksScreen
-              onOpenWorkspace={(wsId) => handleOpenWorkspace(wsId)}
-              onOpenSession={(wsId, sesId) => handleOpenWorkspace(wsId, sesId)}
-              onOpenArtifact={handleOpenArtifactPreview}
-              externalTaskId={externalTaskId}
-              onExternalTaskConsumed={handleExternalTaskConsumed}
+              syncTaskId={syncTaskId}
+              onSyncTaskConsumed={handleSyncTaskConsumed}
             />
           </RenderActiveProvider>
         </div>
@@ -429,7 +399,17 @@ export function MobileApp() {
   }
 
   return (
-    <>
+    <MobileNavigationProvider
+      getTopWorkspaceId={getTopWorkspaceId}
+      onOpenArtifactPreview={handleOpenArtifactPreview}
+      onOpenLocalFilePreview={handleOpenLocalFilePreview}
+      onOpenWorkspace={handleOpenWorkspace}
+      onOpenWorkflowRun={handleOpenWorkflowRun}
+      onOpenWorkflowTemplate={handleOpenWorkflowTemplate}
+      onOpenButler={handleOpenButler}
+      onOpenBrowser={handleOpenBrowser}
+      onOpenTask={handleOpenTask}
+    >
       <MobileShell
         desktopFrame={false}
         primary={primaryContent}
@@ -454,6 +434,13 @@ export function MobileApp() {
               <DirtyArchiveDialog />
               <DirtyLruDialog />
               <MobileSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+              <MobileTaskDetailSheet
+                taskId={inspectedTaskId}
+                onClose={handleCloseTaskDetail}
+                onOpenWorkspace={handleOpenWorkspace}
+                onOpenSession={handleOpenWorkspace}
+                onOpenArtifact={handleOpenArtifactPreview}
+              />
               <MediaLightbox item={lightboxArtifact} onClose={() => setLightboxArtifact(null)} />
             </>
           ) : undefined
@@ -466,6 +453,6 @@ export function MobileApp() {
         offset={MOBILE_TOAST_OFFSET}
         mobileOffset={MOBILE_TOAST_OFFSET}
       />
-    </>
+    </MobileNavigationProvider>
   );
 }

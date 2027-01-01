@@ -11,6 +11,7 @@ import {
 } from '@/components/layout/RightDrawerShellContext';
 import { ResourceState } from '@/components/patterns/ResourceState';
 import { StackedDrawerStage } from '@/components/patterns/StackedDrawerStage';
+import { openDesktopSession } from '@/features/navigation/WorkbenchNavigationContext';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { resolveWorkspaceCanvasLayouts, sortArtifactsSpatialOrder } from './artifactCanvasLayout';
 import { ArtifactInfiniteCanvas } from './ArtifactInfiniteCanvas';
@@ -21,24 +22,7 @@ type ActivePreviewSheet =
   | { readonly kind: 'ephemeral'; readonly preview: LocalFilePreviewDescriptor }
   | { readonly kind: 'artifact'; readonly artifact: ArtifactMeta };
 
-export async function jumpToArtifactOriginSession(
-  workspaceId: string,
-  sessionId: string,
-): Promise<void> {
-  const state = useWorkbenchStore.getState();
-  if (!state.workspacesById[workspaceId]) return;
-  if (state.mainView !== 'workspace' || state.activeWorkspaceId !== workspaceId) {
-    await state.selectWorkspace(workspaceId);
-  }
-  const latest = useWorkbenchStore.getState();
-  const ses = latest.sessionsById[sessionId];
-  const wsArchived = latest.workspacesById[workspaceId]?.status === 'archived';
-  if (ses?.closedAt !== undefined && !wsArchived) {
-    await latest.reopenSessionTab(sessionId);
-  } else {
-    await latest.selectSessionTab(workspaceId, sessionId);
-  }
-}
+export { openDesktopSession as jumpToArtifactOriginSession };
 
 export function ArtifactDrawer() {
   const { isResizing } = useRightDrawerShell();
@@ -140,7 +124,7 @@ export function ArtifactDrawer() {
   );
 
   const handleJumpSession = useCallback((workspaceId: string, sessionId: string) => {
-    void jumpToArtifactOriginSession(workspaceId, sessionId);
+    void openDesktopSession(workspaceId, sessionId);
   }, []);
 
   const baseContent = (

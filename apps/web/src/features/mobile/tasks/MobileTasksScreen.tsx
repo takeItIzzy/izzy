@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import {
   getTaskPriorityLabel,
   getTaskStatusLabel,
@@ -15,32 +16,28 @@ import {
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileLiquidGlassCard } from '../shared/MobileLiquidGlassCard';
-import { MobileTaskDetailSheet } from './MobileTaskDetailSheet';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export interface MobileTasksScreenProps {
-  readonly onOpenWorkspace: (wsId: string) => void;
-  readonly onOpenSession: (wsId: string, sessionId: string) => void;
-  readonly onOpenArtifact: (workspaceId: string, artifactId: string) => void;
-  readonly externalTaskId?: string | null;
-  readonly onExternalTaskConsumed?: () => void;
+  readonly onOpenTask?: (taskId: string) => void;
+  readonly syncTaskId?: string | null;
+  readonly onSyncTaskConsumed?: () => void;
 }
 
 export function MobileTasksScreen({
-  onOpenWorkspace,
-  onOpenSession,
-  onOpenArtifact,
-  externalTaskId,
-  onExternalTaskConsumed,
+  onOpenTask,
+  syncTaskId,
+  onSyncTaskConsumed,
 }: MobileTasksScreenProps) {
+  const nav = useWorkbenchNavigation();
+  const openTask = onOpenTask ?? nav.openTask;
   const [statusTab, setStatusTab] = useState<TaskStatus>('todo');
   const [dirFilter, setDirFilter] = useState<string>('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [prevExternalTaskId, setPrevExternalTaskId] = useState<string | null>(null);
+  const [prevSyncTaskId, setPrevSyncTaskId] = useState<string | null>(null);
   const [statusMenuTaskId, setStatusMenuTaskId] = useState<string | null>(null);
   const snapRef = useRef<HTMLDivElement>(null);
   const statusTabRef = useRef<TaskStatus>(statusTab);
@@ -81,23 +78,22 @@ export function MobileTasksScreen({
   const taskOrder = useWorkbenchStore((s) => s.taskOrder);
   const tasksById = useWorkbenchStore((s) => s.tasksById);
 
-  if (externalTaskId && externalTaskId !== prevExternalTaskId) {
-    setPrevExternalTaskId(externalTaskId);
-    const task = tasksById[externalTaskId];
+  if (syncTaskId && syncTaskId !== prevSyncTaskId) {
+    setPrevSyncTaskId(syncTaskId);
+    const task = tasksById[syncTaskId];
     if (task) {
       setShowArchived(Boolean(task.archivedAt));
       setStatusTab(task.status);
-      setSelectedTaskId(task.id);
     }
-  } else if (!externalTaskId && prevExternalTaskId !== null) {
-    setPrevExternalTaskId(null);
+  } else if (!syncTaskId && prevSyncTaskId !== null) {
+    setPrevSyncTaskId(null);
   }
 
   useEffect(() => {
-    if (externalTaskId) {
-      onExternalTaskConsumed?.();
+    if (syncTaskId) {
+      onSyncTaskConsumed?.();
     }
-  }, [externalTaskId, onExternalTaskConsumed]);
+  }, [syncTaskId, onSyncTaskConsumed]);
   const directoryOrder = useWorkbenchStore((s) => s.directoryOrder);
   const directoriesById = useWorkbenchStore((s) => s.directoriesById);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
@@ -164,7 +160,7 @@ export function MobileTasksScreen({
         <Button
           type="button"
           variant="ghost"
-          onClick={() => setSelectedTaskId(task.id)}
+          onClick={() => openTask(task.id)}
           className="h-auto min-w-0 flex-1 justify-start p-0 text-left text-[13.5px] leading-snug font-medium whitespace-normal text-foreground hover:bg-transparent active:translate-y-0"
         >
           {task.title}
@@ -292,7 +288,7 @@ export function MobileTasksScreen({
                     { title: '新任务', status: statusTab },
                     { openDrawer: false },
                   ).then((created) => {
-                    if (created) setSelectedTaskId(created.id);
+                    if (created) openTask(created.id);
                   });
                 }}
                 className="size-9 border-0 [background:var(--ds-mobile-glass-bg-elevated)] [box-shadow:var(--ds-mobile-glass-shadow)] backdrop-blur-xl"
@@ -460,14 +456,6 @@ export function MobileTasksScreen({
           </div>
         </div>
       )}
-
-      <MobileTaskDetailSheet
-        taskId={selectedTaskId}
-        onClose={() => setSelectedTaskId(null)}
-        onOpenWorkspace={onOpenWorkspace}
-        onOpenSession={onOpenSession}
-        onOpenArtifact={onOpenArtifact}
-      />
     </div>
   );
 }

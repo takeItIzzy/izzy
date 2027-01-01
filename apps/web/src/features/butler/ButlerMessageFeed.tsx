@@ -13,6 +13,7 @@ import { openExternalUrl } from '@/api/desktopBridge';
 import { ConversationLoadingStage } from '@/components/patterns/ConversationLoadingStage';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
 import { Button } from '@/components/ui/button';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import { cn } from '@/lib/utils';
 import { useButlerStore } from '@/store/butlerStore';
 import { isRenderableButlerEntry } from '@/store/butlerWsReducer';
@@ -77,7 +78,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
   const entry = useButlerStore((s) => s.entriesById[entryId]);
   const resolvingMap = useButlerStore((s) => s.resolvingConfirmationIds);
   const theme = useWorkbenchStore((s) => s.theme);
-  const openUrlInBrowser = useWorkbenchStore((s) => s.openUrlInBrowser);
+  const nav = useWorkbenchNavigation();
   if (!entry || !isRenderableButlerEntry(entry)) return null;
 
   if (entry.role === 'user') {
@@ -94,7 +95,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
             theme={theme}
             tone="inverted"
             breaks
-            onOpenUrl={mobile ? undefined : openUrlInBrowser}
+            onOpenUrl={mobile ? undefined : nav.openUrl}
             onOpenExternalUrl={mobile ? undefined : openExternalUrl}
           />
         </div>
@@ -125,7 +126,7 @@ const ButlerEntryRow = memo(function ButlerEntryRow({
               content={bubble.text}
               theme={theme}
               breaks
-              onOpenUrl={mobile ? undefined : openUrlInBrowser}
+              onOpenUrl={mobile ? undefined : nav.openUrl}
               onOpenExternalUrl={mobile ? undefined : openExternalUrl}
             />
           </div>

@@ -1,12 +1,10 @@
-import { memo, useCallback, useRef, type ReactNode, type RefObject } from 'react';
+import { memo, useRef, type ReactNode, type RefObject } from 'react';
 import type { Turn } from '@izzy/shared';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { openExternalUrl } from '@/api/desktopBridge';
 import { ConversationLoadingStage } from '@/components/patterns/ConversationLoadingStage';
 import { notifyToast } from '@/components/patterns/notifyToast';
 import { ScrollToBottomButton } from '@/components/patterns/ScrollToBottomButton';
 import { Button } from '@/components/ui/button';
-import { isLoopbackHttpUrl } from '@/features/browser/remotePreviewResolver';
 import { MessageTurn } from '@/features/chat/MessageTurn';
 import { useChatAutoScroll } from '@/features/chat/useChatAutoScroll';
 import { usePrependScrollAnchor } from '@/features/chat/usePrependScrollAnchor';
@@ -26,73 +24,19 @@ export interface MobileChatStreamProps {
   readonly onRetry?: () => void;
   readonly selectionHostRef?: RefObject<HTMLDivElement | null>;
   readonly selectionOverlaySlot?: ReactNode;
-  readonly onOpenArtifactPreview?: (workspaceId: string, artifactId: string) => void;
-  readonly onOpenOriginSession?: (sessionId: string) => void;
-  readonly onOpenSession?: (workspaceId: string, sessionId: string) => void;
-  readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
-  readonly onOpenButler?: () => void;
-  readonly onOpenBrowser?: (workspaceId: string, url: string) => void;
   readonly onOpenSideChat: () => void;
-}
-
-interface MobileChatTurnListProps {
-  readonly turns: readonly Turn[];
-  readonly workspaceId: string | null;
-  readonly onOpenArtifactPreview?: (workspaceId: string, artifactId: string) => void;
-  readonly onOpenOriginSession?: (sessionId: string) => void;
-  readonly onOpenSession?: (workspaceId: string, sessionId: string) => void;
-  readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
-  readonly onOpenButler?: () => void;
-  readonly onOpenBrowser?: (workspaceId: string, url: string) => void;
 }
 
 const MobileChatTurnList = memo(function MobileChatTurnList({
   turns,
-  workspaceId,
-  onOpenArtifactPreview,
-  onOpenOriginSession,
-  onOpenSession,
-  onOpenWorkflowRun,
-  onOpenButler,
-  onOpenBrowser,
-}: MobileChatTurnListProps) {
-  const invokeOpenArtifact = useCallback(
-    (artifactId: string) => {
-      if (workspaceId && onOpenArtifactPreview) {
-        onOpenArtifactPreview(workspaceId, artifactId);
-      }
-    },
-    [onOpenArtifactPreview, workspaceId],
-  );
-  const handleOpenArtifact = workspaceId && onOpenArtifactPreview ? invokeOpenArtifact : undefined;
-
-  const handleOpenUrl = useCallback(
-    (url: string) => {
-      if (workspaceId && onOpenBrowser && isLoopbackHttpUrl(url)) {
-        onOpenBrowser(workspaceId, url);
-        return;
-      }
-      openExternalUrl(url);
-    },
-    [onOpenBrowser, workspaceId],
-  );
-
+}: {
+  readonly turns: readonly Turn[];
+}) {
   return (
     <>
       {turns.map((turn) => (
         <div key={turn.id} data-turn-id={turn.id} className="min-w-0">
-          <MessageTurn
-            turn={turn}
-            enableAnnotations
-            compact
-            mobile
-            onOpenArtifact={handleOpenArtifact}
-            onOpenOriginSession={onOpenOriginSession}
-            onOpenSession={onOpenSession}
-            onOpenWorkflowRun={onOpenWorkflowRun}
-            onOpenButler={onOpenButler}
-            onOpenUrl={handleOpenUrl}
-          />
+          <MessageTurn turn={turn} enableAnnotations compact mobile />
         </div>
       ))}
     </>
@@ -110,12 +54,6 @@ export function MobileChatStream({
   onRetry,
   selectionHostRef,
   selectionOverlaySlot,
-  onOpenArtifactPreview,
-  onOpenOriginSession,
-  onOpenSession,
-  onOpenWorkflowRun,
-  onOpenButler,
-  onOpenBrowser,
   onOpenSideChat,
 }: MobileChatStreamProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -216,16 +154,7 @@ export function MobileChatStream({
                 ) : null}
               </div>
             ) : null}
-            <MobileChatTurnList
-              turns={turns}
-              workspaceId={workspaceId}
-              onOpenArtifactPreview={onOpenArtifactPreview}
-              onOpenOriginSession={onOpenOriginSession}
-              onOpenSession={onOpenSession}
-              onOpenWorkflowRun={onOpenWorkflowRun}
-              onOpenButler={onOpenButler}
-              onOpenBrowser={onOpenBrowser}
-            />
+            <MobileChatTurnList turns={turns} />
           </div>
         )}
       </div>

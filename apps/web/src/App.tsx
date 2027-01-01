@@ -15,6 +15,7 @@ import { ButlerHeader } from '@/features/butler/ButlerHeader';
 import { ButlerMemoryDrawer } from '@/features/butler/ButlerMemoryDrawer';
 import { ButlerView } from '@/features/butler/ButlerView';
 import { MainHeader } from '@/features/chat/MainHeader';
+import { DesktopNavigationProvider } from '@/features/navigation/DesktopNavigationProvider';
 import { TabStage } from '@/features/chat/TabStage';
 import { SessionTabBar } from '@/features/chat/tabs/SessionTabBar';
 import { DesktopPairingGate } from '@/features/pairing/DesktopPairingGate';
@@ -105,7 +106,9 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <DesktopWorkbenchApp compactDesktop={viewportMode === 'compact-desktop'} />
+      <DesktopNavigationProvider>
+        <DesktopWorkbenchApp compactDesktop={viewportMode === 'compact-desktop'} />
+      </DesktopNavigationProvider>
     </TooltipProvider>
   );
 }
