@@ -5,7 +5,7 @@ import type {
   WorkflowNodeRunStatus,
   WorkflowRun,
 } from '@izzy/shared';
-import { AlertTriangle, ArrowUpRight, Check, ChevronRight, FileText, Layers } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, FileText, Layers } from 'lucide-react';
 import { openExternalUrl } from '@/api/desktopBridge';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Badge } from '@/components/ui/badge';
@@ -33,10 +33,14 @@ export interface MobileAgentNodeCardProps {
   readonly linkedArtifacts: readonly ArtifactMeta[];
   readonly theme: 'light' | 'dark';
   readonly isCurrentWaiting: boolean;
-  readonly onEnterNodeSession: (workspaceId: string, sessionId: string) => void;
+  readonly isPeekTarget?: boolean;
+  readonly hasPeekHere?: boolean;
+  readonly onOpenPeek?: (runId: string, nodeId: string, sessionId: string) => void;
+  readonly onClosePeek?: () => void;
+  readonly onEnterNodeSession?: (workspaceId: string, sessionId: string) => void;
   readonly onOpenArtifact: (workspaceId: string, artifactId: string) => void;
   readonly onOpenArtifactsOverflow?: () => void;
-  readonly onAdvance: (runId: string) => void;
+  readonly onAdvance?: (runId: string) => void;
   readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
 }
 
@@ -49,6 +53,10 @@ export function MobileAgentNodeCard({
   linkedArtifacts,
   theme,
   isCurrentWaiting,
+  isPeekTarget = false,
+  hasPeekHere = false,
+  onOpenPeek,
+  onClosePeek,
   onEnterNodeSession,
   onOpenArtifact,
   onOpenArtifactsOverflow,
@@ -61,16 +69,33 @@ export function MobileAgentNodeCard({
   const latestSessionId = nodeState?.sessionIds.at(-1) ?? null;
   const roundCount = nodeState?.round ?? nodeState?.sessionIds.length ?? 0;
   const activeChildRun = subSummary?.activeChildRun ?? null;
+  const hasFooterRow =
+    Boolean(activeChildRun) ||
+    linkedArtifacts.length > 0 ||
+    (isCurrentWaiting && Boolean(onAdvance));
+
+  const handleCardClick = latestSessionId
+    ? () => {
+        if (hasPeekHere && !isPeekTarget) {
+          onClosePeek?.();
+          return;
+        }
+        if (onOpenPeek) {
+          onOpenPeek(run.id, node.id, latestSessionId);
+          return;
+        }
+        onEnterNodeSession?.(run.workspaceId, latestSessionId);
+      }
+    : undefined;
 
   return (
     <MobileLiquidGlassCard
       auraId={`wf-node-${run.id}-${node.id}`}
       tone={getStepTone(status)}
       interactive={Boolean(latestSessionId)}
-      onClick={
-        latestSessionId ? () => onEnterNodeSession(run.workspaceId, latestSessionId) : undefined
-      }
-      className="p-3.5"
+      ariaLabel={node.title}
+      onClick={handleCardClick}
+      className={cn('p-3.5', isPeekTarget && 'ring-1 ring-primary/35')}
     >
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -94,9 +119,14 @@ export function MobileAgentNodeCard({
                 {index + 1}
               </span>
             )}
-            <span className="truncate text-[13.5px] font-semibold text-foreground">
+            <span className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
               {node.title}
             </span>
+            {roundCount > 1 ? (
+              <span className="shrink-0 rounded-full bg-secondary/85 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-muted-foreground tabular-nums">
+                R{roundCount}
+              </span>
+            ) : null}
           </div>
           <Badge
             variant={
@@ -146,79 +176,79 @@ export function MobileAgentNodeCard({
           />
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex min-w-[132px] flex-1 items-center gap-1">
-            {activeChildRun ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                data-mobile-subflow-chip={activeChildRun.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenWorkflowRun?.(run.workspaceId, activeChildRun.id);
-                }}
-                className="h-6 max-w-full min-w-0 shrink gap-1 rounded-md px-1.5 text-[10.5px] font-medium text-secondary-foreground"
-              >
-                <Layers className="size-3 shrink-0 text-workflow-text" aria-hidden="true" />
-                <span className="truncate">
-                  {activeChildRun.name}
-                  {subSummary?.activeStepTitle ? ` · ${subSummary.activeStepTitle}` : ''}
-                </span>
-                <ChevronRight
-                  className="size-3 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </Button>
-            ) : null}
-            {!activeChildRun && linkedArtifacts.length > 0 ? (
-              <div data-mobile-node-artifacts className="flex min-w-0 items-center gap-1">
-                {(() => {
-                  const primaryArtifact = linkedArtifacts[0]!;
-                  const overflowCount = linkedArtifacts.length - 1;
-                  return (
-                    <>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        data-mobile-node-artifact-primary={primaryArtifact.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenArtifact(run.workspaceId, primaryArtifact.id);
-                        }}
-                        className="h-6 max-w-full min-w-0 shrink gap-1.5 rounded-md px-2 text-[10.5px] font-normal text-secondary-foreground"
-                      >
-                        <FileText
-                          className="size-3 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 truncate">{primaryArtifact.title}</span>
-                      </Button>
-                      {overflowCount > 0 ? (
+        {hasFooterRow ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex min-w-[132px] flex-1 items-center gap-1">
+              {activeChildRun ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  data-mobile-subflow-chip={activeChildRun.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenWorkflowRun?.(run.workspaceId, activeChildRun.id);
+                  }}
+                  className="h-6 max-w-full min-w-0 shrink gap-1 rounded-md px-1.5 text-[10.5px] font-medium text-secondary-foreground"
+                >
+                  <Layers className="size-3 shrink-0 text-workflow-text" aria-hidden="true" />
+                  <span className="truncate">
+                    {activeChildRun.name}
+                    {subSummary?.activeStepTitle ? ` · ${subSummary.activeStepTitle}` : ''}
+                  </span>
+                  <ChevronRight
+                    className="size-3 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </Button>
+              ) : null}
+              {!activeChildRun && linkedArtifacts.length > 0 ? (
+                <div data-mobile-node-artifacts="" className="flex min-w-0 items-center gap-1">
+                  {(() => {
+                    const primaryArtifact = linkedArtifacts[0]!;
+                    const overflowCount = linkedArtifacts.length - 1;
+                    return (
+                      <>
                         <Button
                           type="button"
                           variant="secondary"
                           size="xs"
-                          data-mobile-node-artifacts-overflow
-                          aria-label={`查看全部 ${linkedArtifacts.length} 个产物`}
+                          data-mobile-node-artifact-primary={primaryArtifact.id}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onOpenArtifactsOverflow?.();
+                            onOpenArtifact(run.workspaceId, primaryArtifact.id);
                           }}
-                          className="h-6 shrink-0 rounded-md px-1.5 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums"
+                          className="h-6 max-w-full min-w-0 shrink gap-1.5 rounded-md px-2 text-[10.5px] font-normal text-secondary-foreground"
                         >
-                          +{overflowCount}
+                          <FileText
+                            className="size-3 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 truncate">{primaryArtifact.title}</span>
                         </Button>
-                      ) : null}
-                    </>
-                  );
-                })()}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {isCurrentWaiting ? (
+                        {overflowCount > 0 ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            data-mobile-node-artifacts-overflow=""
+                            aria-label={`查看全部 ${linkedArtifacts.length} 个产物`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenArtifactsOverflow?.();
+                            }}
+                            className="h-6 shrink-0 rounded-md px-1.5 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums"
+                          >
+                            +{overflowCount}
+                          </Button>
+                        ) : null}
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : null}
+            </div>
+            {isCurrentWaiting && onAdvance ? (
               <Button
                 type="button"
                 variant="soft"
@@ -227,28 +257,13 @@ export function MobileAgentNodeCard({
                   e.stopPropagation();
                   onAdvance(run.id);
                 }}
-                className="h-7 rounded-lg px-2 text-[11px]"
+                className="h-7 shrink-0 rounded-lg px-2 text-[11px]"
               >
                 继续推进
               </Button>
             ) : null}
-            {latestSessionId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEnterNodeSession(run.workspaceId, latestSessionId);
-                }}
-                className="h-7 gap-0.5 px-1.5 text-[11.5px] text-primary-text hover:bg-primary-soft/60"
-              >
-                <span>进入节点对话</span>
-                <ArrowUpRight className="size-3" />
-              </Button>
-            ) : null}
           </div>
-        </div>
+        ) : null}
       </div>
     </MobileLiquidGlassCard>
   );

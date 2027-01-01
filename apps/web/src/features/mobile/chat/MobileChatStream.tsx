@@ -9,6 +9,7 @@ import { MessageTurn } from '@/features/chat/MessageTurn';
 import { useChatAutoScroll } from '@/features/chat/useChatAutoScroll';
 import { usePrependScrollAnchor } from '@/features/chat/usePrependScrollAnchor';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileSelectionOverlay } from '../selection/MobileSelectionOverlay';
 import { useMobileSelectionEngine } from '../selection/useMobileSelectionEngine';
@@ -24,6 +25,7 @@ export interface MobileChatStreamProps {
   readonly onRetry?: () => void;
   readonly selectionHostRef?: RefObject<HTMLDivElement | null>;
   readonly selectionOverlaySlot?: ReactNode;
+  readonly topOverlayInset?: boolean;
   readonly onOpenSideChat: () => void;
 }
 
@@ -54,6 +56,7 @@ export function MobileChatStream({
   onRetry,
   selectionHostRef,
   selectionOverlaySlot,
+  topOverlayInset = false,
   onOpenSideChat,
 }: MobileChatStreamProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -116,7 +119,10 @@ export function MobileChatStream({
         onWheel={handleUserScrollIntent}
         onTouchStart={handleUserScrollIntent}
         onPointerDown={handleUserScrollIntent}
-        className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain px-3.5 pt-4 pb-6 focus:outline-none"
+        className={cn(
+          'relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain px-3.5 pb-6 focus:outline-none',
+          topOverlayInset ? 'pt-14' : 'pt-4',
+        )}
       >
         {turns.length === 0 && isLoading ? (
           <ConversationLoadingStage variant="session" ariaLabel="正在加载会话消息" />

@@ -1,0 +1,235 @@
+import type {
+  WorkflowEdgeDef,
+  WorkflowNodeDef,
+  WorkflowNodeRunStatus,
+  WorkflowRun,
+} from '@izzy/shared';
+import { ArrowLeft, ArrowRight, ChevronDown, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
+import { cn } from '@/lib/utils';
+
+export function collectLoopEdgesByFrom(run: WorkflowRun): Map<string, WorkflowEdgeDef[]> {
+  const indexById = new Map(run.graph.nodes.map((node, idx) => [node.id, idx]));
+  const map = new Map<string, WorkflowEdgeDef[]>();
+  for (const edge of run.graph.edges) {
+    if (!edge.to) continue;
+    const fromIdx = indexById.get(edge.from) ?? -1;
+    const toIdx = indexById.get(edge.to) ?? -1;
+    if (fromIdx >= 0 && toIdx >= 0 && toIdx <= fromIdx) {
+      const list = map.get(edge.from) ?? [];
+      list.push(edge);
+      map.set(edge.from, list);
+    }
+  }
+  return map;
+}
+
+export function resolveParentSiblingWings(
+  immediateParentRun: WorkflowRun | null,
+  parentNodeId: string | null,
+): { readonly prevNode?: WorkflowNodeDef; readonly nextNode?: WorkflowNodeDef } | null {
+  if (!immediateParentRun || !parentNodeId) return null;
+  const parentNodes = immediateParentRun.graph.nodes;
+  const prevEdge = immediateParentRun.graph.edges.find((e) => e.to === parentNodeId);
+  const nextEdge = immediateParentRun.graph.edges.find((e) => e.from === parentNodeId);
+  return {
+    prevNode: prevEdge ? parentNodes.find((n) => n.id === prevEdge.from) : undefined,
+    nextNode: nextEdge ? parentNodes.find((n) => n.id === nextEdge.to) : undefined,
+  };
+}
+
+function LoopEdgeCapsule({
+  edge,
+  allNodes,
+  edgeTraversals,
+}: {
+  readonly edge: WorkflowEdgeDef;
+  readonly allNodes: WorkflowRun['graph']['nodes'];
+  readonly edgeTraversals: WorkflowRun['edgeTraversals'];
+}) {
+  const targetNode = allNodes.find((n) => n.id === edge.to);
+  const count = edgeTraversals[edge.id] ?? 0;
+  return (
+    <span
+      data-mobile-loop-edge={edge.id}
+      className="inline-flex h-5.5 items-center gap-1 rounded-full border border-warning/30 bg-warning-soft/65 px-2 text-[10.5px] font-medium text-warning-text"
+    >
+      <RotateCcw className="size-2.5 shrink-0" />
+      <span>
+        {edge.label ?? '返工'}回环 → {targetNode?.title ?? edge.to}
+      </span>
+      {edge.maxTraversals ? (
+        <span className="font-mono text-[9.5px] opacity-80 tabular-nums">
+          {count}/{edge.maxTraversals}
+        </span>
+      ) : count > 0 ? (
+        <span className="font-mono text-[9.5px] opacity-80 tabular-nums">{count}次</span>
+      ) : null}
+    </span>
+  );
+}
+
+export interface MobileWorkflowEdgeConnectorProps {
+  readonly status: WorkflowNodeRunStatus;
+  readonly label?: string;
+  readonly loopEdges?: readonly WorkflowEdgeDef[];
+  readonly allNodes?: WorkflowRun['graph']['nodes'];
+  readonly edgeTraversals?: WorkflowRun['edgeTraversals'];
+}
+
+/**
+ * Continuous unbroken 1.5px vertical edge connector between mobile workflow cards.
+ * Keeps 44px (`h-11`) breathing room when labeled and aligns loop capsules cleanly on the left.
+ */
+export function MobileWorkflowEdgeConnector({
+  status,
+  label,
+  loopEdges,
+  allNodes,
+  edgeTraversals,
+}: MobileWorkflowEdgeConnectorProps) {
+  const stemClass =
+    status === 'done'
+      ? 'bg-success/45'
+      : status === 'running' || status === 'waiting_subworkflow'
+        ? 'bg-primary/50'
+        : status === 'waiting_input'
+          ? 'bg-warning/50'
+          : status === 'error'
+            ? 'bg-destructive/50'
+            : 'bg-border-strong/55';
+  const arrowClass =
+    status === 'done'
+      ? 'text-success/75'
+      : status === 'running' || status === 'waiting_subworkflow'
+        ? 'text-primary/80'
+        : status === 'waiting_input'
+          ? 'text-warning/80'
+          : status === 'error'
+            ? 'text-destructive/80'
+            : 'text-muted-foreground/55';
+  const hasLoop = Boolean(loopEdges && loopEdges.length > 0 && allNodes && edgeTraversals);
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        'relative flex w-full flex-col items-center justify-center',
+        hasLoop ? 'gap-1.5 pt-2 pb-4' : label ? 'h-11 pb-1.5' : 'h-7',
+      )}
+    >
+      <span
+        data-mobile-edge-stem=""
+        className={cn(
+          'pointer-events-none absolute top-0 bottom-1.5 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full',
+          stemClass,
+        )}
+      />
+      {hasLoop && loopEdges && allNodes && edgeTraversals ? (
+        <div className="relative z-10 flex flex-wrap gap-1.5 self-start pl-0.5">
+          {loopEdges.map((edge) => (
+            <LoopEdgeCapsule
+              key={edge.id}
+              edge={edge}
+              allNodes={allNodes}
+              edgeTraversals={edgeTraversals}
+            />
+          ))}
+        </div>
+      ) : null}
+      {label ? (
+        <span
+          data-mobile-edge-label={label}
+          className="relative z-10 rounded-full border border-border/70 bg-card/95 px-2.5 py-0.5 text-[10.5px] font-medium text-muted-foreground shadow-xs backdrop-blur-sm"
+        >
+          {label}
+        </span>
+      ) : null}
+      <ChevronDown
+        className={cn(
+          'pointer-events-none absolute bottom-0 left-1/2 size-3 shrink-0 -translate-x-1/2',
+          arrowClass,
+        )}
+      />
+    </div>
+  );
+}
+
+export function MobileLoopEdgePills({
+  edges,
+  allNodes,
+  edgeTraversals,
+}: {
+  readonly edges: readonly WorkflowEdgeDef[];
+  readonly allNodes: WorkflowRun['graph']['nodes'];
+  readonly edgeTraversals: WorkflowRun['edgeTraversals'];
+}) {
+  if (edges.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5 px-1">
+      {edges.map((edge) => (
+        <LoopEdgeCapsule
+          key={edge.id}
+          edge={edge}
+          allNodes={allNodes}
+          edgeTraversals={edgeTraversals}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function MobileSiblingWings({
+  prevTitle,
+  nextTitle,
+  onPrev,
+  onNext,
+}: {
+  readonly prevTitle?: string;
+  readonly nextTitle?: string;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+}) {
+  if (!prevTitle && !nextTitle) return null;
+  return (
+    <div className="mt-5 flex items-center justify-between gap-2 px-0.5">
+      <div>
+        {prevTitle ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-mobile-wing="prev"
+            onClick={onPrev}
+            className={cn(
+              'h-8 gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium text-muted-foreground hover:text-foreground',
+              motionStyles.wingPill,
+            )}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" />
+            <span className="max-w-[116px] truncate">{prevTitle}</span>
+          </Button>
+        ) : null}
+      </div>
+      <div>
+        {nextTitle ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-mobile-wing="next"
+            onClick={onNext}
+            className={cn(
+              'h-8 gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium text-muted-foreground hover:text-foreground',
+              motionStyles.wingPill,
+            )}
+          >
+            <span className="max-w-[116px] truncate">{nextTitle}</span>
+            <ArrowRight className="size-3.5 shrink-0" />
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import type { MessageOrigin, Turn } from '@izzy/shared';
+import { useCallback, useMemo, useState } from 'react';
+import type { Turn } from '@izzy/shared';
 import { ChevronLeft, FileBox, Folder, Globe, MoreHorizontal, Workflow } from 'lucide-react';
 import { SegmentedTabButton, SegmentedTabsGroup } from '@/components/patterns/SegmentedTabs';
 import { Button } from '@/components/ui/button';
@@ -10,25 +10,30 @@ import {
   useWorkbenchNavigation,
   WorkbenchNavigationOverride,
 } from '@/features/navigation/WorkbenchNavigationContext';
+import { shouldOpenWorkflowRunAfterLaunch } from '@/features/workflows/inlineWorkflowCardHelpers';
+import {
+  findRootRunId,
+  parseWorkflowNodeRunLink,
+} from '@/features/workflows/workflowHierarchySelectors';
+import { selectGroupedWorkspaceTabs } from '@/features/workflows/workflowTabGrouping';
 import { useVisualViewportInset } from '@/lib/visualViewport';
 import { cn } from '@/lib/utils';
 import { resolveActiveMainSessionId } from '@/store/storeTypes';
-import { shouldOpenWorkflowRunAfterLaunch } from '@/features/workflows/inlineWorkflowCardHelpers';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
-import { MobileDirectoryBrowserSheet } from '../workspaces/MobileDirectoryBrowserSheet';
-import { MobileAnnotationSheets } from './MobileAnnotationSheets';
+import { MobileWorkflowCompassOverlay } from '../workflows/MobileWorkflowCompassOverlay';
+import {
+  MobileWorkflowRunScreen,
+  type MobileWorkflowRunScreenActions,
+} from '../workflows/MobileWorkflowRunScreen';
+import { MobileChatSheets, type MobileChatSheetKey } from './MobileChatSheets';
 import { MobileChatStream } from './MobileChatStream';
 import { MobileComposerDock } from './MobileComposerDock';
-import { MobileDraftWorkflowSheet } from './MobileDraftWorkflowSheet';
 import { MobileMentionStrip } from './MobileMentionStrip';
-import { MobileModelSheet } from '../shared/MobileModelSheet';
-import { MobileQueueSheet } from './MobileQueueSheet';
-import { MobileSessionTabBar } from './MobileSessionTabBar';
-import { MobileSideChatSheet } from './MobileSideChatSheet';
-import { MobileTabSheet } from './MobileTabSheet';
-import { MobileWorkspaceMoreSheet } from './MobileWorkspaceMoreSheet';
+import { MobileSessionTabBar, shouldShowMobileSessionTabBar } from './MobileSessionTabBar';
 
 const EMPTY_TURNS: readonly Turn[] = [];
+const EMPTY_IDS: readonly string[] = [];
+const noop = () => {};
 
 export interface MobileChatScreenProps {
   readonly workspaceId: string | null;
@@ -42,8 +47,20 @@ export interface MobileChatScreenProps {
   readonly selectionHostRef?: React.RefObject<HTMLDivElement | null>;
   readonly selectionOverlaySlot?: React.ReactNode;
   readonly extraOverlaysSlot?: React.ReactNode;
+  readonly onSelectWorkflowNodeSession?: (sessionId: string) => void;
+  readonly onJumpToWorkflowRun?: (runId: string) => void;
+  readonly onAdvanceWorkflowRun?: (runId: string, explicitEdgeId?: string) => void;
+  readonly workflowRunActions?: Partial<MobileWorkflowRunScreenActions>;
 }
 
+/**
+ * Unified single-layer mobile workspace container hosting Row 1 top bar, Row 2 desktop-ordered
+ * grouped `MobileSessionTabBar`, active `MobileWorkflowRunScreen` OR `MobileChatStream` +
+ * `MobileComposerDock`, and top-right `MobileWorkflowCompassOverlay(mode="chat")` on node chats.
+ *
+ * TODO(n_fe_logic): Wire `onSelectWorkflowNodeSession` -> `openWorkflowNodeSessionPreview`,
+ * `onJumpToWorkflowRun` -> `openWorkflowRunPath`, and `onAdvanceWorkflowRun` -> `advanceWorkflowRun`.
+ */
 export function MobileChatScreen({
   workspaceId,
   onBack,
@@ -56,19 +73,17 @@ export function MobileChatScreen({
   selectionHostRef,
   selectionOverlaySlot,
   extraOverlaysSlot,
+  onSelectWorkflowNodeSession,
+  onJumpToWorkflowRun,
+  onAdvanceWorkflowRun,
+  workflowRunActions,
 }: MobileChatScreenProps) {
   useVisualViewportInset(true);
   const nav = useWorkbenchNavigation();
-  const [modelSheetOpen, setModelSheetOpen] = useState(false);
-  const [tabSheetOpen, setTabSheetOpen] = useState(false);
-  const [queueSheetOpen, setQueueSheetOpen] = useState(false);
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const [dirSheetOpen, setDirSheetOpen] = useState(false);
-  const [draftWfSheetOpen, setDraftWfSheetOpen] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<MobileChatSheetKey | null>(null);
   const [mentionOpen, setMentionOpen] = useState(false);
-  const [annotationTrayOpen, setAnnotationTrayOpen] = useState(false);
-  const [webAnnotationTrayOpen, setWebAnnotationTrayOpen] = useState(false);
-  const [sideChatOpen, setSideChatOpen] = useState(false);
+  const [chatCompassOpen, setChatCompassOpen] = useState(false);
+  const closeSheet = useCallback(() => setActiveSheet(null), []);
 
   const controller = useComposerController({
     onWorkflowLaunched: (run) => {
@@ -78,80 +93,121 @@ export function MobileChatScreen({
       }
     },
   });
-  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
-  const workspaceCreationJob = useWorkbenchStore((s) => s.workspaceCreationJob);
-  const ws = useWorkbenchStore((s) => (workspaceId ? s.workspacesById[workspaceId] : undefined));
-  const wsDirName = useWorkbenchStore((s) =>
-    ws?.directoryId ? s.directoriesById[ws.directoryId]?.name : undefined,
-  );
-  const activeMainSessionId = useWorkbenchStore((s) =>
-    resolveActiveMainSessionId({
+
+  const s = useWorkbenchStore();
+  const ws = workspaceId ? s.workspacesById[workspaceId] : undefined;
+  const wsDirName = ws?.directoryId ? s.directoriesById[ws.directoryId]?.name : undefined;
+  const artifactCount = workspaceId ? (s.artifactIdsByWorkspace[workspaceId]?.length ?? 0) : 0;
+  const hasWorkflowTemplates = s.workflowOrder.length > 0;
+  const selectedDraftTemplateName = controller.selectedDraftWorkflowId
+    ? s.workflowsById[controller.selectedDraftWorkflowId]?.name
+    : undefined;
+
+  const activeMainSessionId = resolveActiveMainSessionId({
+    workspaceId,
+    workspacesById: s.workspacesById,
+    sessionsById: s.sessionsById,
+    primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
+    activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+    workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
+  });
+  const activeMainSession = activeMainSessionId ? s.sessionsById[activeMainSessionId] : undefined;
+  const rawTurns = activeMainSessionId ? s.turnsBySession[activeMainSessionId] : undefined;
+  const hasMoreTurns = activeMainSessionId
+    ? Boolean(s.hasMoreTurnsBySession[activeMainSessionId])
+    : false;
+  const isLoadingTurnsFlag = activeMainSessionId
+    ? Boolean(s.loadingTurnsBySession[activeMainSessionId])
+    : false;
+  const turnLoadError = activeMainSessionId
+    ? s.turnLoadErrorBySession[activeMainSessionId]
+    : undefined;
+
+  const activeWorkflowRunId = workspaceId
+    ? (s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null)
+    : null;
+  const activeWorkflowRun =
+    activeWorkflowRunId && s.workflowRunsById[activeWorkflowRunId]
+      ? s.workflowRunsById[activeWorkflowRunId]
+      : undefined;
+  const effectiveWorkflowRunSlot = workflowRunSlot ?? null;
+  const showingWorkflow = Boolean(effectiveWorkflowRunSlot || activeWorkflowRun);
+
+  const groupedTabs = useMemo(
+    () =>
+      selectGroupedWorkspaceTabs({
+        workspaceId,
+        sessionsById: s.sessionsById,
+        primarySessionIds: workspaceId ? s.primarySessionIdsByWorkspace[workspaceId] : undefined,
+        workflowRunsById: s.workflowRunsById,
+        openWorkflowRunIds: workspaceId
+          ? (s.openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS)
+          : EMPTY_IDS,
+        workflowTabGroupByRoot: workspaceId
+          ? s.workflowTabGroupByWorkspace[workspaceId]
+          : undefined,
+        activeWorkflowRunId,
+        activeMainSessionId,
+        pendingUserInputsBySession: s.pendingUserInputsBySession,
+        unreadCompletedSessionIds: s.unreadCompletedSessionIds,
+      }),
+    [
+      activeMainSessionId,
+      activeWorkflowRunId,
+      s.openWorkflowRunTabsByWorkspace,
+      s.pendingUserInputsBySession,
+      s.primarySessionIdsByWorkspace,
+      s.sessionsById,
+      s.unreadCompletedSessionIds,
+      s.workflowRunsById,
+      s.workflowTabGroupByWorkspace,
       workspaceId,
-      workspacesById: s.workspacesById,
-      sessionsById: s.sessionsById,
-      primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
-      activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
-      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
-    }),
+    ],
   );
-  const activeMainSession = useWorkbenchStore((s) =>
-    activeMainSessionId ? s.sessionsById[activeMainSessionId] : undefined,
-  );
-  const rawTurns = useWorkbenchStore((s) =>
-    activeMainSessionId ? s.turnsBySession[activeMainSessionId] : undefined,
-  );
-  const hasMoreTurns = useWorkbenchStore((s) =>
-    activeMainSessionId ? Boolean(s.hasMoreTurnsBySession[activeMainSessionId]) : false,
-  );
-  const isLoadingTurnsFlag = useWorkbenchStore((s) =>
-    activeMainSessionId ? Boolean(s.loadingTurnsBySession[activeMainSessionId]) : false,
-  );
-  const turnLoadError = useWorkbenchStore((s) =>
-    activeMainSessionId ? s.turnLoadErrorBySession[activeMainSessionId] : undefined,
-  );
-  const artifactCount = useWorkbenchStore((s) =>
-    workspaceId ? (s.artifactIdsByWorkspace[workspaceId]?.length ?? 0) : 0,
-  );
-  const openSessionCount = useWorkbenchStore((s) => {
+  const hasVisibleTabBar = shouldShowMobileSessionTabBar(groupedTabs);
+  const openSessionCount = useMemo(() => {
     if (!workspaceId) return 0;
-    let count = 0;
-    for (const ses of Object.values(s.sessionsById)) {
-      if (
+    return Object.values(s.sessionsById).filter(
+      (ses) =>
         ses.workspaceId === workspaceId &&
         (ses.kind === 'primary' || ses.kind === 'workflow_node') &&
-        ses.closedAt === undefined
-      ) {
-        count += 1;
-      }
-    }
-    return count;
-  });
-  const openWfCount = useWorkbenchStore((s) =>
-    workspaceId ? (s.openWorkflowRunTabsByWorkspace[workspaceId]?.length ?? 0) : 0,
+        ses.closedAt === undefined,
+    ).length;
+  }, [s.sessionsById, workspaceId]);
+
+  const isActiveCreationJob = Boolean(
+    s.workspaceCreationJob &&
+    ((workspaceId === null &&
+      (s.workspaceCreationJob.workspaceId === null ||
+        s.workspaceCreationJob.workspaceId === s.activeWorkspaceId)) ||
+      (workspaceId !== null && s.workspaceCreationJob.workspaceId === workspaceId)),
   );
-  const previewCount = useWorkbenchStore((s) => {
-    const groups = workspaceId ? s.workflowTabGroupByWorkspace[workspaceId] : undefined;
-    if (!groups || !workspaceId) return 0;
-    return Object.values(groups).filter((g) => {
-      const ses = g?.previewSessionId ? s.sessionsById[g.previewSessionId] : undefined;
-      return ses && ses.workspaceId === workspaceId && ses.closedAt !== undefined;
-    }).length;
-  });
-  const hasWorkflowTemplates = useWorkbenchStore((s) => s.workflowOrder.length > 0);
-  const selectedDraftTemplateName = useWorkbenchStore((s) =>
-    controller.selectedDraftWorkflowId
-      ? s.workflowsById[controller.selectedDraftWorkflowId]?.name
-      : undefined,
-  );
-  const setDraftWorkflowId = useWorkbenchStore((s) => s.setDraftWorkflowId);
-  const loadMoreTurns = useWorkbenchStore((s) => s.loadMoreTurns);
-  const retrySessionTurns = useWorkbenchStore((s) => s.retrySessionTurns);
-  const openDraftTab = useWorkbenchStore((s) => s.openDraftTab);
-  const selectSideSession = useWorkbenchStore((s) => s.selectSideSession);
-  const setLightboxArtifact = useWorkbenchStore((s) => s.setLightboxArtifact);
+
+  const chatCompassTarget = useMemo(() => {
+    if (isActiveCreationJob || showingWorkflow || !workspaceId || !activeMainSession) return null;
+    if (activeMainSession.kind !== 'workflow_node') return null;
+    const link = parseWorkflowNodeRunLink(activeMainSession.workflowNodeRunId);
+    if (!link || !s.workflowRunsById[link.runId]) return null;
+    return {
+      rootRunId: findRootRunId(s.workflowRunsById, link.runId),
+      runId: link.runId,
+      nodeId: link.nodeId,
+      sessionId: activeMainSession.id,
+    };
+  }, [activeMainSession, isActiveCreationJob, s.workflowRunsById, showingWorkflow, workspaceId]);
+
+  const compassResetKey = `${activeMainSessionId ?? ''}:${showingWorkflow ? 'wf' : 'chat'}`;
+  const [prevCompassResetKey, setPrevCompassResetKey] = useState(compassResetKey);
+  if (compassResetKey !== prevCompassResetKey) {
+    setPrevCompassResetKey(compassResetKey);
+    setChatCompassOpen(false);
+  }
 
   const dirName = ws?.directoryId ? (wsDirName ?? '工作目录') : '临时项目';
-  useEnsureSessionHydrated({ sessionId: activeMainSessionId });
+  useEnsureSessionHydrated({
+    sessionId: showingWorkflow ? null : activeMainSessionId,
+    enabled: !showingWorkflow && Boolean(activeMainSessionId),
+  });
   const turns = rawTurns ?? EMPTY_TURNS;
   const hasExpectedTurns = Boolean(
     activeMainSession && (activeMainSession.providerLocked || activeMainSession.turnCount > 0),
@@ -161,69 +217,27 @@ export function MobileChatScreen({
     turns.length === 0 &&
     (isLoadingTurnsFlag || (rawTurns === undefined && !turnLoadError && hasExpectedTurns)),
   );
-  const hasMultipleTabs = openSessionCount + previewCount + openWfCount >= 2;
-  const isActiveCreationJob = Boolean(
-    workspaceCreationJob &&
-    ((workspaceId === null &&
-      (workspaceCreationJob.workspaceId === null ||
-        workspaceCreationJob.workspaceId === activeWorkspaceId)) ||
-      (workspaceId !== null && workspaceCreationJob.workspaceId === workspaceId)),
-  );
-  const effectiveWorkflowRunSlot = workflowRunSlot ?? null;
 
-  const handleLoadMore = useCallback(() => {
-    if (activeMainSessionId) return loadMoreTurns(activeMainSessionId);
-    return undefined;
-  }, [activeMainSessionId, loadMoreTurns]);
+  const handleLoadMore = useCallback(
+    () => (activeMainSessionId ? s.loadMoreTurns(activeMainSessionId) : undefined),
+    [activeMainSessionId, s],
+  );
   const handleRetry = useCallback(() => {
-    if (activeMainSessionId) void retrySessionTurns(activeMainSessionId);
-  }, [activeMainSessionId, retrySessionTurns]);
+    if (activeMainSessionId) void s.retrySessionTurns(activeMainSessionId);
+  }, [activeMainSessionId, s]);
   const handleOpenSideSession = useCallback(
     (originSessionId: string) => {
       const targetSes = useWorkbenchStore.getState().sessionsById[originSessionId];
       if (targetSes?.kind === 'side' && activeMainSessionId) {
-        void selectSideSession(activeMainSessionId, originSessionId);
-        setSideChatOpen(true);
+        void useWorkbenchStore.getState().selectSideSession(activeMainSessionId, originSessionId);
+        setActiveSheet('sideChat');
       } else if (targetSes) {
         nav.openSession(targetSes.workspaceId, targetSes.id);
       }
     },
-    [activeMainSessionId, nav, selectSideSession],
+    [activeMainSessionId, nav],
   );
-  const handleOpenSideChat = useCallback(() => setSideChatOpen(true), []);
-  const handleCloseSideChat = useCallback(() => setSideChatOpen(false), []);
-
-  const openOrigin = (origin: MessageOrigin) => {
-    if (origin.kind === 'session_message') {
-      handleOpenSideSession(origin.sourceSessionId);
-      return;
-    }
-    const { sessionsById, workflowRunsById } = useWorkbenchStore.getState();
-    if (origin.kind === 'workflow_handoff') {
-      const sourceSes = origin.sourceSessionId ? sessionsById[origin.sourceSessionId] : undefined;
-      if (sourceSes) {
-        nav.openSession(sourceSes.workspaceId, sourceSes.id);
-        return;
-      }
-      const sourceRun = workflowRunsById[origin.sourceRunId];
-      if (sourceRun) nav.openWorkflowRun(sourceRun.workspaceId, sourceRun.id);
-      return;
-    }
-    if (origin.kind === 'subworkflow_wakeup') {
-      const child = workflowRunsById[origin.childRunId];
-      if (child) nav.openWorkflowRun(child.workspaceId, child.id);
-      return;
-    }
-    if (origin.kind === 'butler_dispatch') nav.openButler();
-  };
-
-  const applyDraftTarget = (target: Parameters<typeof controller.updateDraftComposerTarget>[0]) => {
-    if (controller.workspace) {
-      void controller.updateDraftWorkspaceTarget(controller.workspace.id, target);
-    } else {
-      controller.updateDraftComposerTarget(target);
-    }
-  };
+  const handleOpenSideChat = useCallback(() => setActiveSheet('sideChat'), []);
 
   const draftDirLabel = controller.draftComposer.pendingDirectoryPath
     ? (controller.draftComposer.pendingDirectoryPath.replace(/\/+$/, '').split('/').pop() ?? '目录')
@@ -238,7 +252,7 @@ export function MobileChatScreen({
         <header
           className={cn(
             'flex h-11 shrink-0 items-center justify-between gap-1.5 px-2',
-            !hasMultipleTabs && 'border-b border-border/65',
+            !hasVisibleTabBar && 'border-b border-border/65',
           )}
         >
           <Button
@@ -251,11 +265,10 @@ export function MobileChatScreen({
           >
             <ChevronLeft className="size-5" />
           </Button>
-
           <Button
             type="button"
             variant="ghost"
-            onClick={() => setTabSheetOpen(true)}
+            onClick={() => setActiveSheet('tab')}
             disabled={!ws || isActiveCreationJob}
             className="flex h-10 min-w-0 flex-1 flex-col items-start justify-center gap-0 rounded-xl px-1.5 text-left active:translate-y-0"
           >
@@ -263,8 +276,8 @@ export function MobileChatScreen({
               {ws ? ws.title : '新工作区'}
             </span>
             <span className="w-full truncate text-[11px] leading-tight font-normal text-muted-foreground">
-              {isActiveCreationJob && workspaceCreationJob
-                ? workspaceCreationJob.targetLabel
+              {isActiveCreationJob && s.workspaceCreationJob
+                ? s.workspaceCreationJob.targetLabel
                 : ws
                   ? `${dirName}${openSessionCount > 1 ? ` · ${openSessionCount}` : ''}`
                   : draftDirLabel}
@@ -308,7 +321,7 @@ export function MobileChatScreen({
                 variant="ghost"
                 size="icon-circle"
                 aria-label="更多操作"
-                onClick={() => setMoreSheetOpen(true)}
+                onClick={() => setActiveSheet('more')}
                 className="size-9 text-secondary-foreground"
               >
                 <MoreHorizontal className="size-4" />
@@ -320,19 +333,29 @@ export function MobileChatScreen({
         {workspaceId && !isActiveCreationJob ? (
           <MobileSessionTabBar
             workspaceId={workspaceId}
-            onSelectWorkflowRun={(runId) => nav.openWorkflowRun(workspaceId, runId)}
-            onNewTab={() => openDraftTab(workspaceId)}
+            onNewTab={() => s.openDraftTab(workspaceId)}
           />
         ) : null}
 
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {isActiveCreationJob && workspaceCreationJob ? (
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-clip">
+          {isActiveCreationJob && s.workspaceCreationJob ? (
             <WorkspaceCreationView
-              key={workspaceCreationJob.clientJobId}
-              job={workspaceCreationJob}
+              key={s.workspaceCreationJob.clientJobId}
+              job={s.workspaceCreationJob}
             />
           ) : effectiveWorkflowRunSlot ? (
             effectiveWorkflowRunSlot
+          ) : activeWorkflowRun ? (
+            <MobileWorkflowRunScreen
+              rootRunId={activeWorkflowRun.id}
+              onOpenArtifact={(wsId, artId) => nav.openArtifact(artId, { workspaceId: wsId })}
+              onEnterNodeSession={
+                onSelectWorkflowNodeSession
+                  ? (_wsId, sid) => onSelectWorkflowNodeSession(sid)
+                  : (wsId, sid) => nav.openSession(wsId, sid)
+              }
+              actions={workflowRunActions}
+            />
           ) : controller.isCenteredDraft && turns.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <img src="./izzy-logo.svg" alt="Izzy" className="size-10" />
@@ -345,7 +368,7 @@ export function MobileChatScreen({
                     type="button"
                     variant="surface"
                     size="xs"
-                    onClick={() => setDirSheetOpen(true)}
+                    onClick={() => setActiveSheet('dir')}
                     className="h-8 gap-1.5 px-3"
                   >
                     <Folder className="size-3.5 text-muted-foreground" />
@@ -358,7 +381,7 @@ export function MobileChatScreen({
                       type="button"
                       variant="surface"
                       size="xs"
-                      onClick={() => setDraftWfSheetOpen(true)}
+                      onClick={() => setActiveSheet('draftWf')}
                       className="h-8 gap-1.5 px-3"
                     >
                       <Workflow className="size-3.5 text-workflow-text" />
@@ -368,30 +391,62 @@ export function MobileChatScreen({
               </div>
             </div>
           ) : (
-            <MobileChatStream
-              workspaceId={workspaceId}
-              sessionId={activeMainSessionId}
-              turns={turns}
-              hasMore={hasMoreTurns}
-              onLoadMore={activeMainSessionId ? handleLoadMore : undefined}
-              isLoading={isLoadingTurns}
-              loadError={turnLoadError}
-              onRetry={activeMainSessionId ? handleRetry : undefined}
-              selectionHostRef={selectionHostRef}
-              selectionOverlaySlot={selectionOverlaySlot}
-              onOpenSideChat={handleOpenSideChat}
-            />
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-clip">
+              {chatCompassTarget ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 z-20 h-14 bg-gradient-to-b from-surface-panel/90 via-surface-panel/50 to-transparent"
+                  />
+                  <MobileWorkflowCompassOverlay
+                    mode="chat"
+                    rootRunId={chatCompassTarget.rootRunId}
+                    viewedRunId={chatCompassTarget.runId}
+                    focusedNodeId={chatCompassTarget.nodeId}
+                    focusedSessionId={chatCompassTarget.sessionId}
+                    open={chatCompassOpen}
+                    onOpenChange={setChatCompassOpen}
+                    workflowRunsById={s.workflowRunsById}
+                    onSelectNodeSession={onSelectWorkflowNodeSession ?? noop}
+                    onJumpToRun={onJumpToWorkflowRun ?? noop}
+                    onAdvanceRun={onAdvanceWorkflowRun}
+                  />
+                  {chatCompassOpen ? (
+                    <div
+                      aria-hidden="true"
+                      data-mobile-compass-scrim=""
+                      onClick={() => setChatCompassOpen(false)}
+                      className="absolute inset-0 z-20 bg-media-scrim/14 backdrop-blur-[1px]"
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              <MobileChatStream
+                workspaceId={workspaceId}
+                sessionId={activeMainSessionId}
+                turns={turns}
+                hasMore={hasMoreTurns}
+                onLoadMore={activeMainSessionId ? handleLoadMore : undefined}
+                isLoading={isLoadingTurns}
+                loadError={turnLoadError}
+                onRetry={activeMainSessionId ? handleRetry : undefined}
+                selectionHostRef={selectionHostRef}
+                selectionOverlaySlot={selectionOverlaySlot}
+                topOverlayInset={Boolean(chatCompassTarget)}
+                onOpenSideChat={handleOpenSideChat}
+              />
+            </div>
           )}
         </main>
 
-        {!effectiveWorkflowRunSlot && !isActiveCreationJob ? (
+        {!showingWorkflow && !isActiveCreationJob ? (
           <MobileComposerDock
             controller={controller}
-            onOpenModelSheet={() => setModelSheetOpen(true)}
-            onOpenQueueSheet={() => setQueueSheetOpen(true)}
-            onOpenAnnotationsSheet={onOpenAnnotationsSheet ?? (() => setAnnotationTrayOpen(true))}
-            onOpenWebAnnotationsSheet={() => setWebAnnotationTrayOpen(true)}
-            onOpenSideChatSheet={onOpenSideChatSheet ?? (() => setSideChatOpen(true))}
+            onOpenModelSheet={() => setActiveSheet('model')}
+            onOpenQueueSheet={() => setActiveSheet('queue')}
+            onOpenAnnotationsSheet={onOpenAnnotationsSheet ?? (() => setActiveSheet('annotation'))}
+            onOpenWebAnnotationsSheet={() => setActiveSheet('webAnnotation')}
+            onOpenSideChatSheet={onOpenSideChatSheet ?? (() => setActiveSheet('sideChat'))}
             onToggleMentionStrip={() => setMentionOpen((v) => !v)}
             mentionSlot={
               <MobileMentionStrip
@@ -403,86 +458,17 @@ export function MobileChatScreen({
           />
         ) : null}
 
-        <MobileModelSheet
-          open={modelSheetOpen}
-          selection={controller.modelSelection}
-          providerLocked={controller.providerLocked}
-          onSelect={(provider, modelId, thinkingLevel) => {
-            if (controller.session) {
-              void controller.setSessionModel(
-                controller.session.id,
-                provider,
-                modelId,
-                thinkingLevel,
-              );
-            } else if (controller.workspace) {
-              controller.setDraftTabModel(
-                controller.workspace.id,
-                provider,
-                modelId,
-                thinkingLevel,
-              );
-            } else {
-              controller.setDraftComposerModel(provider, modelId, thinkingLevel);
-            }
-          }}
-          onClose={() => setModelSheetOpen(false)}
-        />
-
-        <MobileTabSheet
-          open={tabSheetOpen}
+        <MobileChatSheets
           workspaceId={workspaceId}
-          onOpenWorkflowRun={nav.openWorkflowRun}
-          onClose={() => setTabSheetOpen(false)}
-        />
-        <MobileQueueSheet
-          open={queueSheetOpen}
-          controller={controller}
-          onOpenOrigin={openOrigin}
-          onClose={() => setQueueSheetOpen(false)}
-        />
-        <MobileWorkspaceMoreSheet
-          open={moreSheetOpen}
-          workspaceId={workspaceId}
-          activeSessionId={activeMainSessionId}
+          ws={ws}
+          activeMainSessionId={activeMainSessionId}
           lastTurn={turns.at(-1)}
-          onClose={() => setMoreSheetOpen(false)}
+          controller={controller}
+          activeSheet={activeSheet}
+          onCloseSheet={closeSheet}
           onArchived={onBack}
+          onOpenSideSession={handleOpenSideSession}
           onOpenWorkflowRun={nav.openWorkflowRun}
-        />
-        <MobileDirectoryBrowserSheet
-          open={dirSheetOpen}
-          selectedDirectoryId={ws ? ws.directoryId : controller.draftComposer.directoryId}
-          hasPendingPath={!ws && Boolean(controller.draftComposer.pendingDirectoryPath)}
-          onClose={() => setDirSheetOpen(false)}
-          onSelectExistingDirectory={(directoryId) =>
-            applyDraftTarget({ kind: 'directory', directoryId })
-          }
-          onSelectScratch={() => applyDraftTarget({ kind: 'scratch' })}
-          onSelectHostPath={(path) => applyDraftTarget({ kind: 'path', path })}
-        />
-        <MobileAnnotationSheets
-          sessionId={activeMainSessionId}
-          trayOpen={annotationTrayOpen}
-          onCloseTray={() => setAnnotationTrayOpen(false)}
-          webTrayOpen={webAnnotationTrayOpen}
-          onCloseWebTray={() => setWebAnnotationTrayOpen(false)}
-          webAnnotationGroups={controller.webAnnotationGroups}
-          onDeleteWebComment={controller.deleteWebAnnotationComment}
-          onClearWebAnnotations={controller.clearWebAnnotations}
-          onPreviewImage={setLightboxArtifact}
-        />
-        <MobileSideChatSheet
-          open={sideChatOpen}
-          workspaceId={workspaceId}
-          parentSessionId={activeMainSessionId}
-          onClose={handleCloseSideChat}
-        />
-        <MobileDraftWorkflowSheet
-          open={draftWfSheetOpen}
-          selectedWorkflowId={controller.selectedDraftWorkflowId}
-          onSelect={(wfId) => setDraftWorkflowId(controller.composerKey, wfId)}
-          onClose={() => setDraftWfSheetOpen(false)}
         />
         {extraOverlaysSlot}
       </div>

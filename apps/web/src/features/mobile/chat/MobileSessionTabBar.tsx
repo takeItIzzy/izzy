@@ -14,6 +14,7 @@ import {
   getCollapsedBadgeClass,
   resolveNodeTabLabel,
   selectGroupedWorkspaceTabs,
+  type GroupedWorkspaceTabs,
   type TabFissionSignal,
   type WorkflowTabGroupClientState,
 } from '@/features/workflows/workflowTabGrouping';
@@ -22,6 +23,13 @@ import { resolveActiveMainSessionId } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
 const EMPTY_IDS: readonly string[] = [];
+
+export function shouldShowMobileSessionTabBar(grouped: GroupedWorkspaceTabs): boolean {
+  return (
+    grouped.totalVisibleTopLevelCount >= 2 ||
+    grouped.workflowGroups.some((g) => g.orderedChildSessions.length > 0)
+  );
+}
 
 export interface MobileSessionTabBarProps {
   readonly workspaceId: string;
@@ -100,9 +108,6 @@ export function MobileSessionTabBar({
     : effectiveActiveSessionId
       ? `ses:${effectiveActiveSessionId}`
       : '';
-  const totalTabs =
-    freeSessions.length +
-    workflowGroups.reduce((acc, g) => acc + 1 + g.orderedChildSessions.length, 0);
   const showDivider = workflowGroups.length > 0 && freeSessions.length > 0;
   const isArchived = s.workspacesById[workspaceId]?.status === 'archived';
   const flipDependencyKey = buildTabFlipDependencyKey(grouped);
@@ -149,7 +154,7 @@ export function MobileSessionTabBar({
     return () => window.cancelAnimationFrame(rafId);
   }, [activeKey, flipDependencyKey, scrollRailRef, updateScrollEdges, workspaceId]);
 
-  if (totalTabs < 2) return null;
+  if (!shouldShowMobileSessionTabBar(grouped)) return null;
 
   const maskImage = getTabScrollMaskImage(scrollEdges, 22, 28);
   const activeTabPillClass =
