@@ -121,6 +121,7 @@ export function createLayoutStoreActions(
           sessionsById: s.sessionsById,
           primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
           activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+          workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
         });
         const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1440;
         const shouldYieldSideChat =

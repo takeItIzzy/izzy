@@ -283,4 +283,59 @@ describe('MobileSessionTabBar', () => {
       adoptedHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     expect(adoptedTab).toContain('aria-selected="true"');
   });
+
+  it('orders workflow groups, divider, free sessions, collapsed badge, and store preview identically to desktop', () => {
+    const r1 = makeWorkflowRun('wf_root_1', { name: 'Alpha Flow', createdAt: 100 });
+    const r2 = makeWorkflowRun('wf_root_2', { name: 'Beta Flow', createdAt: 200 });
+    const nPrev = makeSession('ses_prev', 100, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_root_1:n1',
+      closedAt: 300,
+    });
+    const n2 = makeSession('ses_n2', 120, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_root_2:n1',
+    });
+    const free = makeSession('ses_free', 50);
+
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [nPrev.id]: nPrev, [n2.id]: n2, [free.id]: free },
+      primarySessionIdsByWorkspace: { ws_tab: [free.id] },
+      workflowRunsById: { [r1.id]: r1, [r2.id]: r2 },
+      openWorkflowRunTabsByWorkspace: { ws_tab: [r1.id, r2.id] },
+      workflowTabGroupByWorkspace: { ws_tab: { wf_root_1: { previewSessionId: 'ses_prev' } } },
+      activeSessionIdByWorkspace: { ws_tab: 'ses_prev' },
+      activeWorkflowRunIdByWorkspace: {},
+    });
+
+    const barHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(barHtml.indexOf('data-workflow-group="wf_root_1"')).toBeLessThan(
+      barHtml.indexOf('data-workflow-group="wf_root_2"'),
+    );
+    expect(barHtml.indexOf('data-workflow-group="wf_root_2"')).toBeLessThan(
+      barHtml.indexOf('data-tab-anchor="sep"'),
+    );
+    expect(barHtml.indexOf('data-tab-anchor="sep"')).toBeLessThan(
+      barHtml.indexOf('data-tab-anchor="free:ses_free"'),
+    );
+    expect(barHtml).toContain('data-preview="true"');
+    expect(barHtml).toContain('data-mobile-pin-tab="ses_prev"');
+    expect(barHtml).toContain('data-collapsed-badge="1"');
+    const prevBtn = barHtml.match(/<button[^>]*data-mobile-tab="ses:ses_prev"[^>]*>/)?.[0] ?? '';
+    expect(prevBtn).toContain('aria-selected="true"');
+
+    const sheetHtml = renderToStaticMarkup(
+      <MobileTabSheet open workspaceId="ws_tab" onClose={vi.fn()} />,
+    );
+    expect(sheetHtml.indexOf('data-mobile-sheet-group="wf_root_1"')).toBeLessThan(
+      sheetHtml.indexOf('data-mobile-sheet-group="wf_root_2"'),
+    );
+    expect(sheetHtml.indexOf('data-mobile-sheet-group="wf_root_2"')).toBeLessThan(
+      sheetHtml.indexOf('Session ses_free'),
+    );
+    expect(sheetHtml).toContain('data-preview="true"');
+  });
 });

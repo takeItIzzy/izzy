@@ -93,6 +93,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       sessionsById: s.sessionsById,
       primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
     });
     const sideId = activeMainId
       ? resolveActiveSideSessionId({

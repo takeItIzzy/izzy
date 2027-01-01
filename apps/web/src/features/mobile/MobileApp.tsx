@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { reportClientPresence, triggerWsResumeCheck } from '@/api/wsSessionBridge';
 import { MobileShell, type MobileStackLayer } from '@/components/layout/MobileShell';
@@ -56,9 +56,6 @@ export function MobileApp() {
   const isButlerRunning = useButlerStore((s) => s.isRunning);
   const hasButlerUnread = useButlerStore((s) => s.hasUnread);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
 
   const router = useMobileRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -131,24 +128,10 @@ export function MobileApp() {
   }, [daemonStatus, topEntry, activeWorkspaceId, workspacesById, workspaceCreationJob, router]);
 
   const focusedWorkspaceId = topEntry?.kind === 'workspace' ? topEntry.workspaceId : null;
-  const focusedSessionId = useMemo(
-    () =>
-      focusedWorkspaceId
-        ? resolveActiveMainSessionId({
-            workspaceId: focusedWorkspaceId,
-            workspacesById,
-            sessionsById,
-            primarySessionIdsByWorkspace,
-            activeSessionIdByWorkspace,
-          })
-        : null,
-    [
-      focusedWorkspaceId,
-      workspacesById,
-      sessionsById,
-      primarySessionIdsByWorkspace,
-      activeSessionIdByWorkspace,
-    ],
+  const focusedSessionId = useWorkbenchStore((s) =>
+    focusedWorkspaceId
+      ? resolveActiveMainSessionId({ ...s, workspaceId: focusedWorkspaceId })
+      : null,
   );
 
   // Foreground resume check + edge-triggered read sync + client presence reporting

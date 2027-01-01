@@ -61,8 +61,6 @@ export function MainHeader() {
   const unarchiveWorkspace = useWorkbenchStore((s) => s.unarchiveWorkspace);
   const renameWorkspace = useWorkbenchStore((s) => s.renameWorkspace);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
   const activeWorkflowRunIdByWorkspace = useWorkbenchStore((s) => s.activeWorkflowRunIdByWorkspace);
   const openAdoptWorkflowDialog = useWorkbenchStore((s) => s.openAdoptWorkflowDialog);
 
@@ -76,16 +74,11 @@ export function MainHeader() {
   const activeWorkflowRunId = workspace
     ? (activeWorkflowRunIdByWorkspace[workspace.id] ?? null)
     : null;
-  const activeMainSessionId =
+  const activeMainSessionId = useWorkbenchStore((s) =>
     workspace && !activeWorkflowRunId
-      ? resolveActiveMainSessionId({
-          workspaceId: workspace.id,
-          workspacesById,
-          sessionsById,
-          primarySessionIdsByWorkspace,
-          activeSessionIdByWorkspace,
-        })
-      : null;
+      ? resolveActiveMainSessionId({ ...s, workspaceId: workspace.id })
+      : null,
+  );
   const activeSession = activeMainSessionId ? sessionsById[activeMainSessionId] : undefined;
   const canAdoptSession = Boolean(
     workspace &&

@@ -162,6 +162,7 @@ export function createSessionHydration(deps: {
       sessionsById: state.sessionsById,
       primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: state.workflowTabGroupByWorkspace,
     });
     const cachedArtIds = state.artifactIdsByWorkspace[workspaceId];
     const hasKnownEmptyArtifacts = cachedArtIds !== undefined && cachedArtIds.length === 0;

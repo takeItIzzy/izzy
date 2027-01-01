@@ -396,4 +396,92 @@ describe('Workflow run rename and cross-type tab closing', () => {
     });
     expect(resolved).toBe('ses_adopted');
   });
+
+  it('clears previewSlot and peek on closeWorkflowRunTab/openWorkflowNodeSession and resolves preview sessions strictly', async () => {
+    const wf1 = run('wf_1', 300);
+    const closedNode: Session = {
+      ...ses('ses_prev'),
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_1:n1',
+      closedAt: 400,
+    };
+    const closedPrimary: Session = { ...ses('ses_primary_closed'), closedAt: 400 };
+    const otherWsNode: Session = {
+      ...ses('ses_other_ws'),
+      workspaceId: 'ws_2',
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_1:n1',
+      closedAt: 400,
+    };
+
+    expect(
+      resolveActiveMainSessionId({
+        workspaceId: 'ws_1',
+        workspacesById: { ws_1: ws(null) },
+        sessionsById: {
+          [closedNode.id]: closedNode,
+          [closedPrimary.id]: closedPrimary,
+          [otherWsNode.id]: otherWsNode,
+        },
+        primarySessionIdsByWorkspace: { ws_1: ['ses_primary_closed'] },
+        activeSessionIdByWorkspace: { ws_1: 'ses_prev' },
+        workflowTabGroupByWorkspace: { ws_1: { wf_1: { previewSessionId: 'ses_prev' } } },
+      }),
+    ).toBe('ses_prev');
+
+    expect(
+      resolveActiveMainSessionId({
+        workspaceId: 'ws_1',
+        workspacesById: { ws_1: ws(null) },
+        sessionsById: { [closedPrimary.id]: closedPrimary, [otherWsNode.id]: otherWsNode },
+        primarySessionIdsByWorkspace: { ws_1: ['ses_primary_closed'] },
+        activeSessionIdByWorkspace: { ws_1: 'ses_primary_closed' },
+        workflowTabGroupByWorkspace: { ws_1: { wf_1: { previewSessionId: 'ses_primary_closed' } } },
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveActiveMainSessionId({
+        workspaceId: 'ws_1',
+        workspacesById: { ws_1: ws(null) },
+        sessionsById: { [otherWsNode.id]: otherWsNode },
+        primarySessionIdsByWorkspace: {},
+        activeSessionIdByWorkspace: { ws_1: 'ses_other_ws' },
+        workflowTabGroupByWorkspace: { ws_1: { wf_1: { previewSessionId: 'ses_other_ws' } } },
+      }),
+    ).toBeNull();
+
+    vi.spyOn(workflowApi, 'patchRunTab').mockResolvedValue({
+      run: { ...wf1, tabOpen: false, updatedAt: 500 },
+    });
+    seed({
+      workflowRunsById: { wf_1: wf1 },
+      openWorkflowRunTabsByWorkspace: { ws_1: ['wf_1'] },
+      activeWorkflowRunIdByWorkspace: { ws_1: 'wf_1' },
+      workflowTabGroupByWorkspace: { ws_1: { wf_1: { previewSessionId: 'ses_prev' } } },
+      workflowPeekByWorkspace: {
+        ws_1: { rootRunId: 'wf_1', runId: 'wf_1', nodeId: 'n1', sessionId: 'ses_prev' },
+      },
+    });
+    await useWorkbenchStore.getState().closeWorkflowRunTab('ws_1', 'wf_1', 'single');
+    expect(
+      useWorkbenchStore.getState().workflowTabGroupByWorkspace['ws_1']?.['wf_1']?.previewSessionId,
+    ).toBeNull();
+    expect(useWorkbenchStore.getState().workflowPeekByWorkspace['ws_1']).toBeNull();
+
+    vi.spyOn(daemonClient, 'reopenSession').mockResolvedValue({
+      workspace: ws('ses_prev'),
+      session: { ...closedNode, closedAt: undefined },
+    });
+    vi.spyOn(daemonClient, 'listTurns').mockResolvedValue({ turns: [], hasMore: false });
+    vi.spyOn(daemonClient, 'listAnnotations').mockResolvedValue({ annotations: [] });
+    seed({
+      sessionsById: { [closedNode.id]: closedNode },
+      workflowPeekByWorkspace: {
+        ws_1: { rootRunId: 'wf_1', runId: 'wf_1', nodeId: 'n1', sessionId: 'ses_prev' },
+      },
+    });
+    useWorkbenchStore.getState().openWorkflowNodeSession('ses_prev');
+    expect(useWorkbenchStore.getState().workflowPeekByWorkspace['ws_1']).toBeNull();
+  });
 });

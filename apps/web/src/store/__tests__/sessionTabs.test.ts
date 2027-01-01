@@ -421,4 +421,56 @@ describe('closeDraftTab fallback with workflow tabs', () => {
     expect(s.composerTextBySessionKey[composerKey]).toBe('keep me');
     expect(s.draftWorkflowIdByComposerKey[composerKey]).toBe('tpl_1');
   });
+
+  it('emits collapse fission signal and clears workflow peek when switching to free or draft tab', async () => {
+    const ws = makeWorkspace('ws_1', null);
+    const run1 = makeWorkflowRun('wf_1', 'ws_1', 100);
+    const nodeSes: Session = {
+      ...makePrimarySession('ses_node', 'ws_1', 100),
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_1:n1',
+    };
+    const freeSes = makePrimarySession('ses_free', 'ws_1', 200);
+    vi.spyOn(daemonClient, 'listTurns').mockResolvedValue({ turns: [], hasMore: false });
+    vi.spyOn(daemonClient, 'listAnnotations').mockResolvedValue({ annotations: [] });
+    vi.spyOn(daemonClient, 'patchWorkspace').mockResolvedValue({ workspace: ws });
+
+    useWorkbenchStore.setState({
+      ...INITIAL_ENTITIES_STATE,
+      workspacesById: { ws_1: ws },
+      workspaceOrder: ['ws_1'],
+      sessionsById: { [nodeSes.id]: nodeSes, [freeSes.id]: freeSes },
+      primarySessionIdsByWorkspace: { ws_1: [freeSes.id] },
+      activeWorkspaceId: 'ws_1',
+      activeSessionIdByWorkspace: { ws_1: nodeSes.id },
+      workflowRunsById: { [run1.id]: run1 },
+      openWorkflowRunTabsByWorkspace: { ws_1: [run1.id] },
+      activeWorkflowRunIdByWorkspace: { ws_1: null },
+      workflowPeekByWorkspace: {
+        ws_1: { rootRunId: 'wf_1', runId: 'wf_1', nodeId: 'n1', sessionId: nodeSes.id },
+      },
+      tabFissionSignal: null,
+    });
+
+    await useWorkbenchStore.getState().selectSessionTab('ws_1', freeSes.id);
+    let s = useWorkbenchStore.getState();
+    expect(s.workflowPeekByWorkspace['ws_1']).toBeNull();
+    expect(s.tabFissionSignal?.collapse).toEqual({
+      rootRunId: 'wf_1',
+      label: nodeSes.title,
+    });
+    const firstNonce = s.tabFissionSignal?.nonce ?? 0;
+
+    useWorkbenchStore.setState({
+      activeSessionIdByWorkspace: { ws_1: nodeSes.id },
+      workflowPeekByWorkspace: {
+        ws_1: { rootRunId: 'wf_1', runId: 'wf_1', nodeId: 'n1', sessionId: nodeSes.id },
+      },
+    });
+    useWorkbenchStore.getState().openDraftTab('ws_1');
+    s = useWorkbenchStore.getState();
+    expect(s.workflowPeekByWorkspace['ws_1']).toBeNull();
+    expect(s.tabFissionSignal?.collapse?.rootRunId).toBe('wf_1');
+    expect(s.tabFissionSignal?.nonce).toBeGreaterThan(firstNonce);
+  });
 });

@@ -61,12 +61,16 @@ export function SessionTabBar() {
     [s.primarySessionIdsByWorkspace, s.sessionsById, wsId],
   );
   const activeWorkflowRunId = wsId ? (s.activeWorkflowRunIdByWorkspace[wsId] ?? null) : null;
+  const workflowTabGroupByRoot = wsId
+    ? (s.workflowTabGroupByWorkspace[wsId] ?? EMPTY_GROUP_STATE)
+    : EMPTY_GROUP_STATE;
   const activeMainSessionId = resolveActiveMainSessionId({
     workspaceId: wsId,
     workspacesById: s.workspacesById,
     sessionsById: s.sessionsById,
     primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
     activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+    workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
   });
   const grouped = useMemo(
     () =>
@@ -76,7 +80,7 @@ export function SessionTabBar() {
         primarySessionIds: wsId ? (s.primarySessionIdsByWorkspace[wsId] ?? EMPTY_IDS) : EMPTY_IDS,
         workflowRunsById: s.workflowRunsById,
         openWorkflowRunIds,
-        workflowTabGroupByRoot: EMPTY_GROUP_STATE,
+        workflowTabGroupByRoot,
         activeWorkflowRunId,
         activeMainSessionId,
         pendingUserInputsBySession: s.pendingUserInputsBySession,
@@ -91,6 +95,7 @@ export function SessionTabBar() {
       s.sessionsById,
       s.unreadCompletedSessionIds,
       s.workflowRunsById,
+      workflowTabGroupByRoot,
       wsId,
     ],
   );
@@ -112,8 +117,8 @@ export function SessionTabBar() {
       closedWorkflowRuns={closedWorkflowRuns}
       grouped={grouped}
       workflowRunsById={s.workflowRunsById}
-      workflowTabGroupByRoot={EMPTY_GROUP_STATE}
-      tabFissionSignal={null}
+      workflowTabGroupByRoot={workflowTabGroupByRoot}
+      tabFissionSignal={s.tabFissionSignal}
       activeWorkflowRunId={activeWorkflowRunId}
       activeMainSessionId={activeWorkflowRunId ? null : activeMainSessionId}
       draftTabOpen={Boolean(wsId && s.draftTabByWorkspace[wsId]?.open)}
@@ -135,11 +140,13 @@ export function SessionTabBar() {
       onSelectSession={(sid) => {
         if (wsId) void s.selectSessionTab(wsId, sid);
       }}
-      onSelectNodeSession={(_rootRunId, sid) => {
-        if (wsId) void s.selectSessionTab(wsId, sid);
+      onSelectNodeSession={(_rootRunId, sid) => s.openWorkflowNodeSessionPreview(sid)}
+      onPinNodeTab={(rootRunId, sid) => {
+        if (wsId) void s.pinWorkflowNodeTab(wsId, rootRunId, sid);
       }}
-      onPinNodeTab={(_rootRunId, sid) => void s.reopenSessionTab(sid)}
-      onCloseNodeTab={(_rootRunId, sid) => void s.closeSessionTab(sid, 'single')}
+      onCloseNodeTab={(rootRunId, sid) => {
+        if (wsId) void s.closeWorkflowNodeGroupTab(wsId, rootRunId, sid);
+      }}
       onOpenDraftTab={() => {
         if (!wsId) return;
         s.openDraftTab(wsId);
@@ -301,10 +308,11 @@ export function SessionTabBarView(props: SessionTabBarViewProps) {
   useEffect(() => {
     const railEl = scrollRailRef.current;
     if (!railEl) return;
+    const scrollTargetRunId = grouped.activeRootRunId ?? effectiveActiveRunId;
     const selector = isDraftTabActive
       ? '[data-session-tab="draft"]'
-      : effectiveActiveRunId
-        ? `[data-workflow-run-tab="${escapeAttrValue(effectiveActiveRunId)}"]`
+      : effectiveActiveRunId && scrollTargetRunId
+        ? `[data-workflow-run-tab="${escapeAttrValue(scrollTargetRunId)}"]`
         : effectiveActiveMainSessionId
           ? `[data-session-tab="${escapeAttrValue(effectiveActiveMainSessionId)}"]`
           : null;
@@ -317,6 +325,7 @@ export function SessionTabBarView(props: SessionTabBarViewProps) {
   }, [
     effectiveActiveMainSessionId,
     effectiveActiveRunId,
+    grouped.activeRootRunId,
     isDraftTabActive,
     scrollRailRef,
     updateScrollEdges,

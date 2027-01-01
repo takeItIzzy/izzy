@@ -91,6 +91,7 @@ export function MobileChatScreen({
       sessionsById: s.sessionsById,
       primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
     }),
   );
   const activeMainSession = useWorkbenchStore((s) =>
@@ -128,6 +129,14 @@ export function MobileChatScreen({
   const openWfCount = useWorkbenchStore((s) =>
     workspaceId ? (s.openWorkflowRunTabsByWorkspace[workspaceId]?.length ?? 0) : 0,
   );
+  const previewCount = useWorkbenchStore((s) => {
+    const groups = workspaceId ? s.workflowTabGroupByWorkspace[workspaceId] : undefined;
+    if (!groups || !workspaceId) return 0;
+    return Object.values(groups).filter((g) => {
+      const ses = g?.previewSessionId ? s.sessionsById[g.previewSessionId] : undefined;
+      return ses && ses.workspaceId === workspaceId && ses.closedAt !== undefined;
+    }).length;
+  });
   const hasWorkflowTemplates = useWorkbenchStore((s) => s.workflowOrder.length > 0);
   const selectedDraftTemplateName = useWorkbenchStore((s) =>
     controller.selectedDraftWorkflowId
@@ -152,7 +161,7 @@ export function MobileChatScreen({
     turns.length === 0 &&
     (isLoadingTurnsFlag || (rawTurns === undefined && !turnLoadError && hasExpectedTurns)),
   );
-  const hasMultipleTabs = openSessionCount + openWfCount >= 2;
+  const hasMultipleTabs = openSessionCount + previewCount + openWfCount >= 2;
   const isActiveCreationJob = Boolean(
     workspaceCreationJob &&
     ((workspaceId === null &&

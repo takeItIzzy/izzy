@@ -59,6 +59,7 @@ export function useComposerController(opts?: {
       sessionsById: s.sessionsById,
       primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
     }),
   );
   const session = useWorkbenchStore((s) =>

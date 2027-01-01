@@ -8,7 +8,6 @@ import {
   upsertWorkspaceAndSession,
 } from './entitiesSlice';
 import {
-  resolveWorkflowsRightDrawerState,
   resolveWorkspaceRightDrawerState,
   updateRightDrawerPrefsForMainCollapsed,
   updateWorkflowsRightDrawerPref,
@@ -25,6 +24,12 @@ import {
 import { createWorkflowTemplateAndGraphActions } from './workflowGraphMutations';
 import { createWorkflowRunNavActions } from './workflowRunNavActions';
 import { INITIAL_WORKFLOW_STORE_STATE, type WorkflowStoreSlice } from './workflowStoreTypes';
+import {
+  clearWorkflowTabGroupPreviews,
+  clearWorkspacePeekPatch,
+  createWorkflowUxActions,
+  resolveRememberedRunPath,
+} from './workflowUxActions';
 
 export { applyWorkflowWsEventWithDrawer } from './workflowWsDrawer';
 
@@ -36,41 +41,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
     ...INITIAL_WORKFLOW_STORE_STATE,
     ...createWorkflowTemplateAndGraphActions(set, get),
     ...createWorkflowRunNavActions(set, get),
-
-    openWorkflowTemplates: () =>
-      set((s) => {
-        const nextTemplateId =
-          s.activeWorkflowTemplateId && s.workflowsById[s.activeWorkflowTemplateId]
-            ? s.activeWorkflowTemplateId
-            : (s.workflowOrder[0] ?? null);
-        const activeTpl = nextTemplateId ? s.workflowsById[nextTemplateId] : undefined;
-        const target = s.workflowTemplateInspectorTarget;
-        const preservedTarget =
-          activeTpl && target
-            ? target.type === 'node'
-              ? activeTpl.graph.nodes.some((n) => n.id === target.id)
-                ? target
-                : null
-              : activeTpl.graph.edges.some((e) => e.id === target.id)
-                ? target
-                : null
-            : null;
-        const resolved = resolveWorkflowsRightDrawerState(s.rightDrawerPrefs, Boolean(activeTpl));
-        const nextPrefs =
-          !activeTpl && s.rightDrawerPrefs.workflows.mode === 'workflow'
-            ? updateWorkflowsRightDrawerPref(s.rightDrawerPrefs, { mode: 'closed' })
-            : s.rightDrawerPrefs;
-        return {
-          mainView: 'workflows',
-          butlerPreviewArtifactId: null,
-          activeWorkflowTemplateId: nextTemplateId,
-          workflowTemplateInspectorTarget: preservedTarget,
-          workflowStackedArtifactId: null,
-          rightDrawerMode: resolved.rightDrawerMode,
-          mainPaneCollapsed: resolved.mainPaneCollapsed,
-          rightDrawerPrefs: nextPrefs,
-        };
-      }),
+    ...createWorkflowUxActions(set, get),
 
     closeWorkflowRunTab: async (workspaceId, runId, scope = 'single') => {
       const state = get();
@@ -114,6 +85,8 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
       set((s) => ({
         ...(closeSessionsAndDraft ? clearDraftTabState(s, workspaceId) : {}),
         ...markWorkflowRunTabsClosed(s, workspaceId, targetRunIds),
+        ...clearWorkflowTabGroupPreviews(s, workspaceId, targetRunIds),
+        ...clearWorkspacePeekPatch(s, workspaceId),
         activeWorkflowRunIdByWorkspace: {
           ...s.activeWorkflowRunIdByWorkspace,
           [workspaceId]: nextActiveRunId,
@@ -122,7 +95,13 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
           ? {
               workflowRunStackByWorkspace: {
                 ...s.workflowRunStackByWorkspace,
-                [workspaceId]: nextActiveRunId ? [nextActiveRunId] : [],
+                [workspaceId]: nextActiveRunId
+                  ? resolveRememberedRunPath(
+                      s.workflowRunsById,
+                      s.rememberedRunStackByRoot,
+                      nextActiveRunId,
+                    )
+                  : [],
               },
               workflowInspectorTarget: null,
               workflowStackedArtifactId: null,
@@ -187,6 +166,7 @@ export function createWorkflowStoreSlice(set: StoreSet, get: StoreGet): Workflow
             ...s.activeWorkflowRunIdByWorkspace,
             [ses.workspaceId]: null,
           },
+          ...clearWorkspacePeekPatch(s, ses.workspaceId),
           rightDrawerMode: nextMode,
           mainPaneCollapsed: false,
           ...(nextPrefs !== s.rightDrawerPrefs ? { rightDrawerPrefs: nextPrefs } : {}),

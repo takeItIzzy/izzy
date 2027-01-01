@@ -97,6 +97,7 @@ export function createWorkspaceStoreActions(
         sessionsById: state.sessionsById,
         primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
         activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
+        workflowTabGroupByWorkspace: state.workflowTabGroupByWorkspace,
       });
 
       let seqToReport: number | null = null;
@@ -168,6 +169,7 @@ export function createWorkspaceStoreActions(
             sessionsById: state.sessionsById,
             primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
             activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
+            workflowTabGroupByWorkspace: state.workflowTabGroupByWorkspace,
           })
         : null;
       const activeSes = activeMainId ? state.sessionsById[activeMainId] : undefined;

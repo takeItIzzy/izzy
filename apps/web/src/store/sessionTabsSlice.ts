@@ -27,6 +27,13 @@ import {
   type ModelPreference,
   type WorkbenchState,
 } from './storeTypes';
+import {
+  clearMatchingPreviewSession,
+  clearWorkflowTabGroupPreviews,
+  clearWorkspacePeekPatch,
+  computeLeaveWorkflowGroupFissionSignal,
+  computeSessionSelectFissionSignal,
+} from './workflowUxActions';
 
 export { clearDraftTabState, DRAFT_WORKSPACE_COMPOSER_KEY, draftTabComposerKey };
 
@@ -65,6 +72,7 @@ export function createSessionTabsSliceActions(
         return;
       }
 
+      const fissionSignal = computeSessionSelectFissionSignal(state, workspaceId, ses);
       let seqToReport: number | null = null;
       set((s) => {
         const { nextState, seqToReport: nextSeq } = markSessionReadOptimistic(s, sessionId);
@@ -75,6 +83,8 @@ export function createSessionTabsSliceActions(
             : s.rightDrawerPrefs;
         return {
           ...nextState,
+          ...clearWorkspacePeekPatch(s, workspaceId),
+          ...(fissionSignal ? { tabFissionSignal: fissionSignal } : {}),
           activeSessionIdByWorkspace: {
             ...s.activeSessionIdByWorkspace,
             [workspaceId]: sessionId,
@@ -112,13 +122,7 @@ export function createSessionTabsSliceActions(
       if (!ws || ws.status === 'archived') return;
 
       const existingDraft = state.draftTabByWorkspace[workspaceId];
-      const activeMainId = resolveActiveMainSessionId({
-        workspaceId,
-        workspacesById: state.workspacesById,
-        sessionsById: state.sessionsById,
-        primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
-        activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
-      });
+      const activeMainId = resolveActiveMainSessionId({ ...state, workspaceId });
       const activeSes = activeMainId ? state.sessionsById[activeMainId] : undefined;
       const preferred =
         existingDraft ??
@@ -131,6 +135,7 @@ export function createSessionTabsSliceActions(
             }
           : state.draftComposer);
       const resolvedModel = resolveDraftModel(state.models, preferred);
+      const fissionSignal = computeLeaveWorkflowGroupFissionSignal(state, workspaceId);
 
       set((s) => {
         const nextPrefs =
@@ -138,6 +143,8 @@ export function createSessionTabsSliceActions(
             ? updateRightDrawerPrefsForMainCollapsed(s, false)
             : s.rightDrawerPrefs;
         return {
+          ...clearWorkspacePeekPatch(s, workspaceId),
+          ...(fissionSignal ? { tabFissionSignal: fissionSignal } : {}),
           draftTabByWorkspace: {
             ...s.draftTabByWorkspace,
             [workspaceId]: {
@@ -174,13 +181,7 @@ export function createSessionTabsSliceActions(
       );
       if (openSessionIds.length === 0 && openWorkflowRunIds.length === 0) return;
 
-      const currentActiveSessionId = resolveActiveMainSessionId({
-        workspaceId,
-        workspacesById: state.workspacesById,
-        sessionsById: state.sessionsById,
-        primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
-        activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
-      });
+      const currentActiveSessionId = resolveActiveMainSessionId({ ...state, workspaceId });
       const activeRunId = state.activeWorkflowRunIdByWorkspace[workspaceId] ?? null;
       const currentActiveRunId =
         activeRunId && openWorkflowRunIds.includes(activeRunId) ? activeRunId : null;
@@ -331,13 +332,7 @@ export function createSessionTabsSliceActions(
         ses &&
         ws?.status === 'active' &&
         (state.activeWorkflowRunIdByWorkspace[ses.workspaceId] ?? null) === null &&
-        resolveActiveMainSessionId({
-          workspaceId: ses.workspaceId,
-          workspacesById: state.workspacesById,
-          sessionsById: state.sessionsById,
-          primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
-          activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
-        }) === null,
+        resolveActiveMainSessionId({ ...state, workspaceId: ses.workspaceId }) === null,
       );
 
       if (isOthers && ses) {
@@ -345,6 +340,8 @@ export function createSessionTabsSliceActions(
         set((s) => ({
           ...clearDraftTabState(s, wsId),
           ...markWorkflowRunTabsClosed(s, wsId, patchWfTabs),
+          ...clearWorkflowTabGroupPreviews(s, wsId, patchWfTabs),
+          ...clearWorkspacePeekPatch(s, wsId),
           activeWorkflowRunIdByWorkspace: { ...s.activeWorkflowRunIdByWorkspace, [wsId]: null },
           activeSessionIdByWorkspace: { ...s.activeSessionIdByWorkspace, [wsId]: sessionId },
           activeAnnotationPopover: null,
@@ -433,6 +430,11 @@ export function createSessionTabsSliceActions(
     reopenSessionTab: async (sessionId) => {
       try {
         const res = await daemonClient.reopenSession(sessionId);
+        const fissionSignal = computeSessionSelectFissionSignal(
+          get(),
+          res.workspace.id,
+          res.session,
+        );
         let seqToReport: number | null = null;
         set((s) => {
           const { nextState, seqToReport: nextSeq } = markSessionReadOptimistic(s, res.session.id);
@@ -444,6 +446,9 @@ export function createSessionTabsSliceActions(
               : s.rightDrawerPrefs;
           return {
             ...next,
+            ...clearMatchingPreviewSession(s, res.workspace.id, res.session.id),
+            ...clearWorkspacePeekPatch(s, res.workspace.id),
+            ...(fissionSignal ? { tabFissionSignal: fissionSignal } : {}),
             activeSessionIdByWorkspace: {
               ...s.activeSessionIdByWorkspace,
               [res.workspace.id]: res.session.id,

@@ -46,7 +46,7 @@ type CompassCtaState =
       readonly sessionId: string | null;
     };
 
-function resolveCompassCta(run: WorkflowRun): CompassCtaState | null {
+export function resolveCompassCta(run: WorkflowRun): CompassCtaState | null {
   const node = run.currentNodeId
     ? run.graph.nodes.find((n) => n.id === run.currentNodeId)
     : undefined;
@@ -93,6 +93,7 @@ export function WorkflowCompass({
   onFocusAttentionNode,
 }: WorkflowCompassProps) {
   const storeRunsById = useWorkbenchStore((s) => s.workflowRunsById);
+  const advanceWorkflowRun = useWorkbenchStore((s) => s.advanceWorkflowRun);
   const workflowRunsById = workflowRunsByIdProp ?? storeRunsById;
 
   const shouldCompactToCapsule =
@@ -321,12 +322,15 @@ export function WorkflowCompass({
     if (!ctaState) return;
     if (ctaState.kind === 'advance') {
       if (onAdvanceRun) onAdvanceRun(viewedRun.id, ctaState.edgeId);
-      else onJumpToRun(viewedRun.id);
+      else void advanceWorkflowRun(viewedRun.id, ctaState.edgeId);
     } else if (onFocusAttentionNode) {
       onFocusAttentionNode(viewedRun.id, ctaState.nodeId, ctaState.sessionId);
     } else if (mode === 'graph' && onSelectNodeInGraph && ctaState.sessionId) {
       onSelectNodeInGraph(viewedRun.id, ctaState.nodeId, ctaState.sessionId);
-    } else if (ctaState.sessionId) {
+    } else if (
+      ctaState.sessionId &&
+      !(mode === 'chat' && ctaState.sessionId === focusedSessionId)
+    ) {
       onSelectNodeSession(ctaState.sessionId);
     } else {
       onJumpToRun(viewedRun.id);

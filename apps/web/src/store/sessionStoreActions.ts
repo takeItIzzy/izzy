@@ -5,6 +5,7 @@ import { notifyToast } from '@/components/patterns/notifyToast';
 import { mergeSendTurnResult, reduceArtifactContent, reduceTurnsPage } from './entitiesSlice';
 import { DEFAULT_TURNS_PAGE_LIMIT } from './sessionHydration';
 import { saveModelPreference, type ModelPreference, type WorkbenchState } from './storeTypes';
+import { findPreviewRootRunId } from './workflowUxActions';
 
 type StoreSet = StoreApi<WorkbenchState>['setState'];
 type StoreGet = StoreApi<WorkbenchState>['getState'];
@@ -129,6 +130,10 @@ export function createSessionStoreActions(
         if (shouldBackfill) {
           void get().loadMoreTurns(sessionId);
         }
+        if (workspaceId) {
+          const previewRootId = findPreviewRootRunId(get(), workspaceId, sessionId);
+          if (previewRootId) void get().pinWorkflowNodeTab(workspaceId, previewRootId, sessionId);
+        }
         return true;
       } catch (err) {
         if (err instanceof DaemonApiError && err.code === 'WORKTREE_LRU_DIRTY_BLOCKED') {
@@ -211,6 +216,10 @@ export function createSessionStoreActions(
             [sessionId]: { batches: res.batches, paused: res.paused },
           },
         }));
+        if (workspaceId) {
+          const previewRootId = findPreviewRootRunId(get(), workspaceId, sessionId);
+          if (previewRootId) void get().pinWorkflowNodeTab(workspaceId, previewRootId, sessionId);
+        }
         return res.batches.length > 0 ? 'queued' : 'dispatched';
       } catch (err) {
         notifyToast('error', err instanceof Error ? err.message : '加入排队失败');

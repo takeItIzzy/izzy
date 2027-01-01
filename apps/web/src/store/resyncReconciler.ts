@@ -30,6 +30,7 @@ export function reconcileCachesOnResync(
         sessionsById: nextBase.sessionsById,
         primarySessionIdsByWorkspace: nextBase.primarySessionIdsByWorkspace,
         activeSessionIdByWorkspace: prev.activeSessionIdByWorkspace,
+        workflowTabGroupByWorkspace: prev.workflowTabGroupByWorkspace,
       })
     : null;
   const sideId =

@@ -31,8 +31,6 @@ const EMPTY_TURNS: readonly Turn[] = [];
 export function ChatView() {
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
   const turnsBySession = useWorkbenchStore((s) => s.turnsBySession);
   const hasMoreTurnsBySession = useWorkbenchStore((s) => s.hasMoreTurnsBySession);
   const loadingTurnsBySession = useWorkbenchStore((s) => s.loadingTurnsBySession);
@@ -56,13 +54,9 @@ export function ChatView() {
   const selectSideSession = useWorkbenchStore((s) => s.selectSideSession);
 
   const workspace = activeWorkspaceId ? workspacesById[activeWorkspaceId] : undefined;
-  const activeMainSessionId = resolveActiveMainSessionId({
-    workspaceId: activeWorkspaceId,
-    workspacesById,
-    sessionsById,
-    primarySessionIdsByWorkspace,
-    activeSessionIdByWorkspace,
-  });
+  const activeMainSessionId = useWorkbenchStore((s) =>
+    resolveActiveMainSessionId({ ...s, workspaceId: activeWorkspaceId }),
+  );
   const session = activeMainSessionId ? sessionsById[activeMainSessionId] : undefined;
   const rawTurns = session ? turnsBySession[session.id] : undefined;
   const turns = useMemo(() => rawTurns ?? EMPTY_TURNS, [rawTurns]);

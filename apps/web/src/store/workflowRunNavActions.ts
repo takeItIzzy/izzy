@@ -1,9 +1,21 @@
 import type { StoreApi } from 'zustand';
 import { workflowApi } from '@/api/workflowApi';
 import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
+import {
+  resolveWorkflowsRightDrawerState,
+  updateWorkflowsRightDrawerPref,
+} from './rightDrawerPreferences';
 import type { WorkbenchState } from './storeTypes';
 import { upsertWorkflowRunState } from './workflowEntitiesReducer';
 import type { WorkflowStoreActions } from './workflowStoreTypes';
+import {
+  buildCollapsePayload,
+  buildTabFissionSignal,
+  clearWorkspacePeekPatch,
+  getWorkflowGroupChildSessions,
+  resolveRememberedRunPath,
+  resolveWorkspaceActiveRootRunId,
+} from './workflowUxActions';
 
 type StoreSet = StoreApi<WorkbenchState>['setState'];
 type StoreGet = StoreApi<WorkbenchState>['getState'];
@@ -13,6 +25,7 @@ export function createWorkflowRunNavActions(
   get: StoreGet,
 ): Pick<
   WorkflowStoreActions,
+  | 'openWorkflowTemplates'
   | 'selectWorkflowRunTab'
   | 'drillIntoWorkflowRun'
   | 'navigateWorkflowRunStack'
@@ -25,6 +38,18 @@ export function createWorkflowRunNavActions(
     const rootRunId = validPath[0]!;
     const rootRun = state.workflowRunsById[rootRunId]!;
     const isArchived = state.workspacesById[workspaceId]?.status === 'archived';
+    const prevActiveRootId = resolveWorkspaceActiveRootRunId(state, workspaceId);
+    const collapse =
+      prevActiveRootId && prevActiveRootId !== rootRunId
+        ? buildCollapsePayload(state, workspaceId, prevActiveRootId)
+        : undefined;
+    const expand =
+      prevActiveRootId !== rootRunId &&
+      getWorkflowGroupChildSessions(state, workspaceId, rootRunId).length > 0
+        ? { rootRunId, kind: 'expand' as const }
+        : undefined;
+    const fissionSignal = buildTabFissionSignal(workspaceId, { collapse, expand });
+
     set((s) => {
       const open = s.openWorkflowRunTabsByWorkspace[workspaceId] ?? [];
       const currentRoot = s.workflowRunsById[rootRunId] ?? rootRun;
@@ -56,6 +81,12 @@ export function createWorkflowRunNavActions(
           ...s.workflowRunStackByWorkspace,
           [workspaceId]: validPath,
         },
+        rememberedRunStackByRoot: {
+          ...s.rememberedRunStackByRoot,
+          [rootRunId]: validPath,
+        },
+        ...clearWorkspacePeekPatch(s, workspaceId),
+        ...(fissionSignal ? { tabFissionSignal: fissionSignal } : {}),
         workflowInspectorTarget: null,
         workflowStackedArtifactId: null,
         rightDrawerMode: 'closed',
@@ -71,10 +102,50 @@ export function createWorkflowRunNavActions(
   };
 
   return {
+    openWorkflowTemplates: () =>
+      set((s) => {
+        const nextTemplateId =
+          s.activeWorkflowTemplateId && s.workflowsById[s.activeWorkflowTemplateId]
+            ? s.activeWorkflowTemplateId
+            : (s.workflowOrder[0] ?? null);
+        const activeTpl = nextTemplateId ? s.workflowsById[nextTemplateId] : undefined;
+        const target = s.workflowTemplateInspectorTarget;
+        const preservedTarget =
+          activeTpl && target
+            ? target.type === 'node'
+              ? activeTpl.graph.nodes.some((n) => n.id === target.id)
+                ? target
+                : null
+              : activeTpl.graph.edges.some((e) => e.id === target.id)
+                ? target
+                : null
+            : null;
+        const resolved = resolveWorkflowsRightDrawerState(s.rightDrawerPrefs, Boolean(activeTpl));
+        const nextPrefs =
+          !activeTpl && s.rightDrawerPrefs.workflows.mode === 'workflow'
+            ? updateWorkflowsRightDrawerPref(s.rightDrawerPrefs, { mode: 'closed' })
+            : s.rightDrawerPrefs;
+        return {
+          mainView: 'workflows',
+          butlerPreviewArtifactId: null,
+          activeWorkflowTemplateId: nextTemplateId,
+          workflowTemplateInspectorTarget: preservedTarget,
+          workflowStackedArtifactId: null,
+          rightDrawerMode: resolved.rightDrawerMode,
+          mainPaneCollapsed: resolved.mainPaneCollapsed,
+          rightDrawerPrefs: nextPrefs,
+        };
+      }),
+
     selectWorkflowRunTab: (workspaceId, runId) => {
       const state = get();
-      if (!state.workflowRunsById[runId]) return;
-      openRunPath(workspaceId, selectRunAncestryPath(state.workflowRunsById, runId));
+      const run = state.workflowRunsById[runId];
+      if (!run) return;
+      const path =
+        run.parentRunId === null
+          ? resolveRememberedRunPath(state.workflowRunsById, state.rememberedRunStackByRoot, runId)
+          : selectRunAncestryPath(state.workflowRunsById, runId);
+      openRunPath(workspaceId, path);
     },
 
     drillIntoWorkflowRun: (workspaceId, childRunId) => {
@@ -88,11 +159,22 @@ export function createWorkflowRunNavActions(
         const currentStack = s.workflowRunStackByWorkspace[workspaceId];
         if (!currentStack || currentStack.length === 0) return s;
         const clamped = Math.max(0, Math.min(targetIndex, currentStack.length - 1));
+        const nextStack = currentStack.slice(0, clamped + 1);
+        const rootRunId = nextStack[0];
         return {
           workflowRunStackByWorkspace: {
             ...s.workflowRunStackByWorkspace,
-            [workspaceId]: currentStack.slice(0, clamped + 1),
+            [workspaceId]: nextStack,
           },
+          ...(rootRunId
+            ? {
+                rememberedRunStackByRoot: {
+                  ...s.rememberedRunStackByRoot,
+                  [rootRunId]: nextStack,
+                },
+              }
+            : {}),
+          ...clearWorkspacePeekPatch(s, workspaceId),
           workflowInspectorTarget: null,
           workflowStackedArtifactId: null,
           ...(s.rightDrawerMode === 'workflow'

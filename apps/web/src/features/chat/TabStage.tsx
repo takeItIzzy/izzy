@@ -26,8 +26,6 @@ export function TabStage() {
   const workspaceCreationJob = useWorkbenchStore((s) => s.workspaceCreationJob);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
   const sideChatOpenBySession = useWorkbenchStore((s) => s.sideChatOpenBySession);
   const sideChatWidth = useWorkbenchStore((s) => s.sideChatWidth);
   const sideSessionIdsByParent = useWorkbenchStore((s) => s.sideSessionIdsByParent);
@@ -45,13 +43,9 @@ export function TabStage() {
   }, [effectiveWidth]);
 
   const workspace = activeWorkspaceId ? workspacesById[activeWorkspaceId] : undefined;
-  const activeMainSessionId = resolveActiveMainSessionId({
-    workspaceId: workspace?.id ?? null,
-    workspacesById,
-    sessionsById,
-    primarySessionIdsByWorkspace,
-    activeSessionIdByWorkspace,
-  });
+  const activeMainSessionId = useWorkbenchStore((s) =>
+    resolveActiveMainSessionId({ ...s, workspaceId: workspace?.id ?? null }),
+  );
 
   const isArchived = workspace?.status === 'archived';
   const isActiveCreationJob = Boolean(

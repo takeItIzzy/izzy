@@ -1,23 +1,8 @@
 import { parseWorkflowNodeRunLink, type Session, type WorkflowRun } from '@izzy/shared';
+import type { TabFissionSignal, WorkflowTabGroupClientState } from '@/store/workflowStoreTypes';
 import { findRootRunId, resolveDeepAttention } from './workflowHierarchySelectors';
 
-export interface WorkflowTabGroupClientState {
-  readonly previewSessionId: string | null;
-}
-
-export interface TabFissionSignal {
-  readonly workspaceId: string;
-  readonly nonce: number;
-  readonly expand?: {
-    readonly rootRunId: string;
-    readonly kind: 'split' | 'expand';
-    readonly targetSessionId?: string;
-  };
-  readonly collapse?: {
-    readonly rootRunId: string;
-    readonly label: string;
-  };
-}
+export type { TabFissionSignal, WorkflowTabGroupClientState };
 
 export type WorkflowGroupAttention = 'waiting' | 'running' | 'unread' | null;
 

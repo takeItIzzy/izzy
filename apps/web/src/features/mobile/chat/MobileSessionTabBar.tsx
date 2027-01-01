@@ -39,7 +39,7 @@ export function MobileSessionTabBar({
   onSelectWorkflowRun,
   onNewTab,
   workflowTabGroupByRoot,
-  tabFissionSignal = null,
+  tabFissionSignal,
   onSelectNodeSession,
   onPinNodeTab,
   onCloseNodeTab,
@@ -49,12 +49,19 @@ export function MobileSessionTabBar({
   const activeRunId = onSelectWorkflowRun
     ? null
     : (s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null);
+  const effectiveGroupByRoot = workflowTabGroupByRoot ?? s.workflowTabGroupByWorkspace[workspaceId];
+  const effectiveGroupByWorkspace = workflowTabGroupByRoot
+    ? { ...s.workflowTabGroupByWorkspace, [workspaceId]: workflowTabGroupByRoot }
+    : s.workflowTabGroupByWorkspace;
+  const effectiveFissionSignal =
+    tabFissionSignal === undefined ? s.tabFissionSignal : tabFissionSignal;
   const activeSessionId = resolveActiveMainSessionId({
     workspaceId,
     workspacesById: s.workspacesById,
     sessionsById: s.sessionsById,
     primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
     activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+    workflowTabGroupByWorkspace: effectiveGroupByWorkspace,
   });
 
   const grouped = useMemo(
@@ -65,7 +72,7 @@ export function MobileSessionTabBar({
         primarySessionIds: s.primarySessionIdsByWorkspace[workspaceId],
         workflowRunsById: s.workflowRunsById,
         openWorkflowRunIds: openRunIds,
-        workflowTabGroupByRoot,
+        workflowTabGroupByRoot: effectiveGroupByRoot,
         activeWorkflowRunId: activeRunId,
         activeMainSessionId: activeSessionId,
         pendingUserInputsBySession: s.pendingUserInputsBySession,
@@ -74,13 +81,13 @@ export function MobileSessionTabBar({
     [
       activeRunId,
       activeSessionId,
+      effectiveGroupByRoot,
       openRunIds,
       s.pendingUserInputsBySession,
       s.primarySessionIdsByWorkspace,
       s.sessionsById,
       s.unreadCompletedSessionIds,
       s.workflowRunsById,
-      workflowTabGroupByRoot,
       workspaceId,
     ],
   );
@@ -89,7 +96,7 @@ export function MobileSessionTabBar({
   const effectiveActiveRunId = grouped.activeWorkflowRunId;
   const effectiveActiveSessionId = grouped.activeMainSessionId;
   const activeKey = effectiveActiveRunId
-    ? `wf:${effectiveActiveRunId}`
+    ? `wf:${grouped.activeRootRunId ?? effectiveActiveRunId}`
     : effectiveActiveSessionId
       ? `ses:${effectiveActiveSessionId}`
       : '';
@@ -103,7 +110,7 @@ export function MobileSessionTabBar({
   const motion = useWorkflowTabMotion({
     workspaceId,
     workflowGroups,
-    tabFissionSignal,
+    tabFissionSignal: effectiveFissionSignal,
     flipDependencyKey,
     flipDurationMs: 280,
     ghostSlideDistancePx: 28,
@@ -291,7 +298,7 @@ export function MobileSessionTabBar({
                                 data-mobile-tab={key}
                                 onClick={() => {
                                   if (onSelectNodeSession) onSelectNodeSession(rootRun.id, ses.id);
-                                  else void s.selectSessionTab(workspaceId, ses.id);
+                                  else s.openWorkflowNodeSessionPreview(ses.id);
                                 }}
                                 className={cn(
                                   'h-full max-w-[180px] gap-1.5 rounded-xl border-0 pl-2 text-[12px] active:translate-y-0',
@@ -332,7 +339,7 @@ export function MobileSessionTabBar({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (onPinNodeTab) onPinNodeTab(rootRun.id, ses.id);
-                                    else void s.reopenSessionTab(ses.id);
+                                    else void s.pinWorkflowNodeTab(workspaceId, rootRun.id, ses.id);
                                   }}
                                   className={cn(
                                     'absolute size-5 rounded-md text-muted-foreground opacity-80 hover:bg-accent hover:text-primary-text',
@@ -351,7 +358,12 @@ export function MobileSessionTabBar({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (onCloseNodeTab) onCloseNodeTab(rootRun.id, ses.id);
-                                    else void s.closeSessionTab(ses.id, 'single');
+                                    else
+                                      void s.closeWorkflowNodeGroupTab(
+                                        workspaceId,
+                                        rootRun.id,
+                                        ses.id,
+                                      );
                                   }}
                                   className={cn(
                                     'absolute right-1 size-5 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',

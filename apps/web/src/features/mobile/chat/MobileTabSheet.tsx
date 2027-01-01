@@ -54,9 +54,13 @@ export function MobileTabSheet({
   const openWorkflowRunTabsByWorkspace = useWorkbenchStore((s) => s.openWorkflowRunTabsByWorkspace);
   const activeWorkflowRunIdByWorkspace = useWorkbenchStore((s) => s.activeWorkflowRunIdByWorkspace);
   const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
+  const workflowTabGroupByWorkspace = useWorkbenchStore((s) => s.workflowTabGroupByWorkspace);
   const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
   const unreadCompletedSessionIds = useWorkbenchStore((s) => s.unreadCompletedSessionIds);
   const selectSessionTab = useWorkbenchStore((s) => s.selectSessionTab);
+  const openWorkflowNodeSessionPreview = useWorkbenchStore((s) => s.openWorkflowNodeSessionPreview);
+  const pinWorkflowNodeTab = useWorkbenchStore((s) => s.pinWorkflowNodeTab);
+  const closeWorkflowNodeGroupTab = useWorkbenchStore((s) => s.closeWorkflowNodeGroupTab);
   const openDraftTab = useWorkbenchStore((s) => s.openDraftTab);
   const closeSessionTab = useWorkbenchStore((s) => s.closeSessionTab);
   const reopenSessionTab = useWorkbenchStore((s) => s.reopenSessionTab);
@@ -88,12 +92,19 @@ export function MobileTabSheet({
     : workspaceId
       ? (activeWorkflowRunIdByWorkspace[workspaceId] ?? null)
       : null;
+  const effectiveGroupByRoot =
+    workflowTabGroupByRoot ?? (workspaceId ? workflowTabGroupByWorkspace[workspaceId] : undefined);
+  const effectiveGroupByWorkspace =
+    workflowTabGroupByRoot && workspaceId
+      ? { ...workflowTabGroupByWorkspace, [workspaceId]: workflowTabGroupByRoot }
+      : workflowTabGroupByWorkspace;
   const activeSessionId = resolveActiveMainSessionId({
     workspaceId,
     workspacesById,
     sessionsById,
     primarySessionIdsByWorkspace,
     activeSessionIdByWorkspace,
+    workflowTabGroupByWorkspace: effectiveGroupByWorkspace,
   });
 
   const grouped = useMemo(
@@ -104,7 +115,7 @@ export function MobileTabSheet({
         primarySessionIds: workspaceId ? primarySessionIdsByWorkspace[workspaceId] : undefined,
         workflowRunsById,
         openWorkflowRunIds: openRunIds,
-        workflowTabGroupByRoot,
+        workflowTabGroupByRoot: effectiveGroupByRoot,
         activeWorkflowRunId: activeRunId,
         activeMainSessionId: activeSessionId,
         pendingUserInputsBySession,
@@ -113,13 +124,13 @@ export function MobileTabSheet({
     [
       activeRunId,
       activeSessionId,
+      effectiveGroupByRoot,
       openRunIds,
       pendingUserInputsBySession,
       primarySessionIdsByWorkspace,
       sessionsById,
       unreadCompletedSessionIds,
       workflowRunsById,
-      workflowTabGroupByRoot,
       workspaceId,
     ],
   );
@@ -263,7 +274,7 @@ export function MobileTabSheet({
                                   if (onSelectNodeSession) {
                                     onSelectNodeSession(workspaceId, rootRun.id, ses.id);
                                   } else {
-                                    void selectSessionTab(workspaceId, ses.id);
+                                    openWorkflowNodeSessionPreview(ses.id);
                                   }
                                 }
                                 onClose();
@@ -299,11 +310,9 @@ export function MobileTabSheet({
                                 size="icon-xs"
                                 aria-label="固定标签页"
                                 onClick={() => {
-                                  if (workspaceId && onPinNodeTab) {
-                                    onPinNodeTab(workspaceId, rootRun.id, ses.id);
-                                  } else {
-                                    void reopenSessionTab(ses.id);
-                                  }
+                                  if (!workspaceId) return;
+                                  if (onPinNodeTab) onPinNodeTab(workspaceId, rootRun.id, ses.id);
+                                  else void pinWorkflowNodeTab(workspaceId, rootRun.id, ses.id);
                                 }}
                                 className="size-6 rounded-md text-muted-foreground hover:text-primary-text"
                               >
@@ -318,10 +327,11 @@ export function MobileTabSheet({
                                 size="icon-xs"
                                 aria-label={`关闭 ${ses.title}`}
                                 onClick={() => {
-                                  if (workspaceId && onCloseNodeTab) {
+                                  if (!workspaceId) return;
+                                  if (onCloseNodeTab) {
                                     onCloseNodeTab(workspaceId, rootRun.id, ses.id);
                                   } else {
-                                    void closeSessionTab(ses.id, 'single');
+                                    void closeWorkflowNodeGroupTab(workspaceId, rootRun.id, ses.id);
                                   }
                                 }}
                                 className="size-6 rounded-md text-muted-foreground hover:text-foreground"

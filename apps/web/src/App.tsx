@@ -190,6 +190,7 @@ function DesktopWorkbenchApp({ compactDesktop }: { readonly compactDesktop: bool
           sessionsById: s.sessionsById,
           primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
           activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+          workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
         })
       : null,
   );
@@ -242,6 +243,7 @@ function DesktopWorkbenchApp({ compactDesktop }: { readonly compactDesktop: bool
               sessionsById: s.sessionsById,
               primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
               activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+              workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
             })
           : null;
       reportClientPresence(visible, focusedSessionId);
