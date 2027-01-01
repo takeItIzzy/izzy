@@ -1,127 +1,122 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { WorkflowRun } from '@izzy/shared';
-import { GitCommitHorizontal, Plus, Workflow } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { ChevronRight, GitCommitHorizontal, Pin, Plus, Workflow, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { computeTabScrollEdges } from '@/features/chat/tabs/SessionTabBar';
 import { getWorkflowRunTabIconClass } from '@/features/chat/tabs/WorkflowRunTabItem';
+import {
+  getTabScrollMaskImage,
+  useTabScrollEdges,
+  useWorkflowTabMotion,
+} from '@/features/workflows/useWorkflowTabMotion';
+import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
+import {
+  buildTabFlipDependencyKey,
+  escapeAttrValue,
+  getCollapsedBadgeClass,
+  resolveNodeTabLabel,
+  selectGroupedWorkspaceTabs,
+  type TabFissionSignal,
+  type WorkflowTabGroupClientState,
+} from '@/features/workflows/workflowTabGrouping';
 import { cn } from '@/lib/utils';
-import { resolveActiveMainSessionId, selectOpenMainTabSessions } from '@/store/storeTypes';
+import { resolveActiveMainSessionId } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 
 const EMPTY_IDS: readonly string[] = [];
-
-function getTabMaskImage(edges: {
-  readonly left: boolean;
-  readonly right: boolean;
-}): string | undefined {
-  if (edges.left && edges.right) {
-    return 'linear-gradient(to right, transparent, black 22px, black calc(100% - 28px), transparent)';
-  }
-  if (edges.left) {
-    return 'linear-gradient(to right, transparent, black 22px)';
-  }
-  if (edges.right) {
-    return 'linear-gradient(to right, black calc(100% - 28px), transparent)';
-  }
-  return undefined;
-}
 
 export interface MobileSessionTabBarProps {
   readonly workspaceId: string;
   readonly onSelectWorkflowRun?: (runId: string) => void;
   readonly onNewTab: () => void;
+  readonly workflowTabGroupByRoot?: Readonly<Record<string, WorkflowTabGroupClientState>>;
+  readonly tabFissionSignal?: TabFissionSignal | null;
+  readonly onSelectNodeSession?: (rootRunId: string, sessionId: string) => void;
+  readonly onPinNodeTab?: (rootRunId: string, sessionId: string) => void;
+  readonly onCloseNodeTab?: (rootRunId: string, sessionId: string) => void;
 }
 
 export function MobileSessionTabBar({
   workspaceId,
   onSelectWorkflowRun,
   onNewTab,
+  workflowTabGroupByRoot,
+  tabFissionSignal = null,
+  onSelectNodeSession,
+  onPinNodeTab,
+  onCloseNodeTab,
 }: MobileSessionTabBarProps) {
-  const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
-  const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
-  const unreadCompletedSessionIds = useWorkbenchStore((s) => s.unreadCompletedSessionIds);
-  const openWorkflowRunTabsByWorkspace = useWorkbenchStore((s) => s.openWorkflowRunTabsByWorkspace);
-  const activeWorkflowRunIdByWorkspace = useWorkbenchStore((s) => s.activeWorkflowRunIdByWorkspace);
-  const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
-  const selectSessionTab = useWorkbenchStore((s) => s.selectSessionTab);
-  const selectWorkflowRunTab = useWorkbenchStore((s) => s.selectWorkflowRunTab);
-
-  const openSessions = useMemo(
-    () =>
-      selectOpenMainTabSessions({
-        workspaceId,
-        sessionsById,
-        primarySessionIdsByWorkspace,
-      }),
-    [primarySessionIdsByWorkspace, sessionsById, workspaceId],
-  );
-
-  const openRuns = useMemo(() => {
-    const ids = openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS;
-    return ids.map((id) => workflowRunsById[id]).filter((r): r is WorkflowRun => Boolean(r));
-  }, [openWorkflowRunTabsByWorkspace, workflowRunsById, workspaceId]);
-
+  const s = useWorkbenchStore();
+  const openRunIds = s.openWorkflowRunTabsByWorkspace[workspaceId] ?? EMPTY_IDS;
   const activeRunId = onSelectWorkflowRun
     ? null
-    : (activeWorkflowRunIdByWorkspace[workspaceId] ?? null);
-  const activeSessionId =
-    resolveActiveMainSessionId({
+    : (s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null);
+  const activeSessionId = resolveActiveMainSessionId({
+    workspaceId,
+    workspacesById: s.workspacesById,
+    sessionsById: s.sessionsById,
+    primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
+    activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+  });
+
+  const grouped = useMemo(
+    () =>
+      selectGroupedWorkspaceTabs({
+        workspaceId,
+        sessionsById: s.sessionsById,
+        primarySessionIds: s.primarySessionIdsByWorkspace[workspaceId],
+        workflowRunsById: s.workflowRunsById,
+        openWorkflowRunIds: openRunIds,
+        workflowTabGroupByRoot,
+        activeWorkflowRunId: activeRunId,
+        activeMainSessionId: activeSessionId,
+        pendingUserInputsBySession: s.pendingUserInputsBySession,
+        unreadCompletedSessionIds: s.unreadCompletedSessionIds,
+      }),
+    [
+      activeRunId,
+      activeSessionId,
+      openRunIds,
+      s.pendingUserInputsBySession,
+      s.primarySessionIdsByWorkspace,
+      s.sessionsById,
+      s.unreadCompletedSessionIds,
+      s.workflowRunsById,
+      workflowTabGroupByRoot,
       workspaceId,
-      workspacesById,
-      sessionsById,
-      primarySessionIdsByWorkspace,
-      activeSessionIdByWorkspace,
-    }) ?? '';
-  const activeKey = activeRunId ? `wf:${activeRunId}` : `ses:${activeSessionId}`;
-  const totalTabs = openSessions.length + openRuns.length;
+    ],
+  );
 
-  const scrollRailRef = useRef<HTMLDivElement>(null);
-  const tabsGroupRef = useRef<HTMLDivElement>(null);
-  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+  const { workflowGroups, freeSessions } = grouped;
+  const effectiveActiveRunId = grouped.activeWorkflowRunId;
+  const effectiveActiveSessionId = grouped.activeMainSessionId;
+  const activeKey = effectiveActiveRunId
+    ? `wf:${effectiveActiveRunId}`
+    : effectiveActiveSessionId
+      ? `ses:${effectiveActiveSessionId}`
+      : '';
+  const totalTabs =
+    freeSessions.length +
+    workflowGroups.reduce((acc, g) => acc + 1 + g.orderedChildSessions.length, 0);
+  const showDivider = workflowGroups.length > 0 && freeSessions.length > 0;
+  const isArchived = s.workspacesById[workspaceId]?.status === 'archived';
+  const flipDependencyKey = buildTabFlipDependencyKey(grouped);
 
-  const updateScrollEdges = useCallback(() => {
-    const railEl = scrollRailRef.current;
-    if (!railEl) return;
-    const next = computeTabScrollEdges({
-      scrollLeft: railEl.scrollLeft,
-      clientWidth: railEl.clientWidth,
-      scrollWidth: railEl.scrollWidth,
-    });
-    setScrollEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
-  }, []);
-
-  useEffect(() => {
-    let rafId: number | null = null;
-    const schedule = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        updateScrollEdges();
-      });
-    };
-    schedule();
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        if (rafId !== null) window.cancelAnimationFrame(rafId);
-      };
-    }
-    const observer = new ResizeObserver(schedule);
-    if (scrollRailRef.current) observer.observe(scrollRailRef.current);
-    if (tabsGroupRef.current) observer.observe(tabsGroupRef.current);
-    return () => {
-      observer.disconnect();
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-    };
-  }, [updateScrollEdges, totalTabs, workspaceId]);
+  const motion = useWorkflowTabMotion({
+    workspaceId,
+    workflowGroups,
+    tabFissionSignal,
+    flipDependencyKey,
+    flipDurationMs: 280,
+    ghostSlideDistancePx: 28,
+  });
+  const { scrollRailRef, tabsGroupRef, scrollEdges, updateScrollEdges } = useTabScrollEdges(
+    `${workspaceId}:${flipDependencyKey}`,
+  );
 
   useEffect(() => {
     const railEl = scrollRailRef.current;
-    if (!railEl) return;
+    if (!railEl || !activeKey) return;
     const target = railEl.querySelector<HTMLElement>(
-      `[data-mobile-tab="${CSS.escape(activeKey)}"]`,
+      `[data-mobile-tab="${escapeAttrValue(activeKey)}"]`,
     );
     if (target) {
       const railRect = railEl.getBoundingClientRect();
@@ -129,27 +124,42 @@ export function MobileSessionTabBar({
       const targetLeft = targetRect.left - railRect.left + railEl.scrollLeft;
       const targetRight = targetLeft + targetRect.width;
       const pad = 28;
+      let nextLeft: number | null = null;
       if (targetLeft - pad < railEl.scrollLeft) {
-        railEl.scrollLeft = Math.max(0, targetLeft - pad);
+        nextLeft = Math.max(0, targetLeft - pad);
       } else if (targetRight + pad > railEl.scrollLeft + railEl.clientWidth) {
-        railEl.scrollLeft = targetRight + pad - railEl.clientWidth;
+        nextLeft = targetRight + pad - railEl.clientWidth;
+      }
+      if (nextLeft !== null) {
+        if (typeof railEl.scrollTo === 'function') {
+          railEl.scrollTo({ left: nextLeft, behavior: 'smooth' });
+        } else {
+          railEl.scrollLeft = nextLeft;
+        }
       }
     }
     const rafId = window.requestAnimationFrame(updateScrollEdges);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeKey, totalTabs, updateScrollEdges, workspaceId]);
+  }, [activeKey, flipDependencyKey, scrollRailRef, updateScrollEdges, workspaceId]);
 
-  // Hide tab bar when there is only 1 primary session and no workflow tabs
   if (totalTabs < 2) return null;
 
-  const maskImage = getTabMaskImage(scrollEdges);
+  const maskImage = getTabScrollMaskImage(scrollEdges, 22, 28);
+  const activeTabPillClass =
+    'border-transparent font-semibold text-foreground [background:var(--ds-segmented-thumb-bg)] [box-shadow:var(--ds-segmented-thumb-shadow)] hover:[background:var(--ds-segmented-thumb-bg)] forced-colors:border forced-colors:border-[Highlight]';
 
   return (
     <div
+      ref={motion.barRef}
       data-mobile-tab-bar="true"
-      className="flex shrink-0 touch-pan-x items-center border-b border-border/55 pt-0 pr-2 pb-0.5 pl-1.5 select-none"
+      className="relative flex shrink-0 touch-pan-x items-center border-b border-border/55 pt-0 pr-2 pb-0.5 pl-1.5 select-none"
     >
-      <div className="flex min-w-0 flex-1 items-center">
+      <canvas
+        ref={motion.tabCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 size-full"
+      />
+      <div className="relative z-10 flex min-w-0 flex-1 items-center">
         <div className="relative flex min-w-0 flex-1 items-center">
           <div
             ref={scrollRailRef}
@@ -160,81 +170,251 @@ export function MobileSessionTabBar({
             className="flex min-w-0 touch-pan-x items-center overflow-x-auto overflow-y-hidden overscroll-x-contain overscroll-y-none py-1.5 scroll-px-7 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <div ref={tabsGroupRef} className="inline-flex shrink-0 items-center gap-1 px-1">
-              {openSessions.map((s) => {
-                const key = `ses:${s.id}`;
-                const active = !activeRunId && s.id === activeSessionId;
-                const isWaiting = Boolean(pendingUserInputsBySession[s.id]);
-                const isRunning = s.status === 'running';
-                const isUnread = Boolean(unreadCompletedSessionIds[s.id]);
+              {workflowGroups.map((group) => {
+                const { rootRun, orderedChildSessions, previewSession, isExpanded, isGroupActive } =
+                  group;
+                const wfActive = group.isRootTabActive;
+                const showGhost = !isExpanded && motion.collapseGhost?.rootRunId === rootRun.id;
+
                 return (
-                  <Button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    variant="ghost"
-                    size="xs"
-                    data-mobile-tab={key}
-                    onClick={() => void selectSessionTab(workspaceId, s.id)}
+                  <div
+                    key={rootRun.id}
+                    data-tab-anchor={`group:${rootRun.id}`}
+                    data-workflow-group={rootRun.id}
+                    data-expanded={isExpanded ? 'true' : 'false'}
                     className={cn(
-                      'h-8 shrink-0 gap-1.5 rounded-xl border px-2.5 text-[12px] active:translate-y-0',
-                      active
-                        ? 'border-transparent font-semibold text-foreground [background:var(--ds-segmented-thumb-bg)] [box-shadow:var(--ds-segmented-thumb-shadow)] hover:[background:var(--ds-segmented-thumb-bg)] forced-colors:border forced-colors:border-[Highlight]'
-                        : 'border-transparent font-normal text-secondary-foreground hover:bg-accent',
+                      'relative flex shrink-0 items-center rounded-[13px] transition-[background-color,box-shadow,padding] duration-200',
+                      isExpanded ? cn('gap-1 p-0.5', motionStyles.groupTray) : 'p-0',
                     )}
                   >
-                    {s.kind === 'workflow_node' ? (
-                      <GitCommitHorizontal
+                    <div
+                      ref={(el) => motion.setRootTabRef(rootRun.id, el)}
+                      className="flex shrink-0 items-center"
+                    >
+                      <Button
+                        type="button"
+                        role="tab"
+                        aria-selected={wfActive}
+                        variant="ghost"
+                        size="xs"
+                        data-mobile-tab={`wf:${rootRun.id}`}
+                        onClick={() => {
+                          if (onSelectWorkflowRun) onSelectWorkflowRun(rootRun.id);
+                          else s.selectWorkflowRunTab(workspaceId, rootRun.id);
+                        }}
                         className={cn(
-                          'size-3.5 shrink-0',
-                          isWaiting
-                            ? 'text-warning'
-                            : isRunning
-                              ? 'animate-pulse text-primary'
-                              : isUnread
-                                ? 'text-success'
-                                : 'text-workflow-text',
+                          'h-8 shrink-0 gap-1.5 rounded-xl border px-2.5 text-[12px] active:translate-y-0',
+                          wfActive
+                            ? activeTabPillClass
+                            : isGroupActive && isExpanded
+                              ? 'border-transparent font-medium text-foreground/85 hover:bg-card/55'
+                              : 'border-transparent font-normal text-secondary-foreground hover:bg-accent',
                         )}
-                      />
-                    ) : isWaiting ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-warning" />
-                    ) : isRunning ? (
-                      <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
-                    ) : isUnread ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                      >
+                        <Workflow
+                          className={cn(
+                            'size-3.5 shrink-0',
+                            getWorkflowRunTabIconClass(rootRun.status),
+                          )}
+                        />
+                        <span className="max-w-[116px] truncate">{rootRun.name}</span>
+                        {!isExpanded && orderedChildSessions.length > 0 ? (
+                          <span
+                            key={`badge-${rootRun.id}-${orderedChildSessions.length}`}
+                            data-collapsed-badge={orderedChildSessions.length}
+                            className={cn(
+                              'ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-semibold tabular-nums',
+                              getCollapsedBadgeClass(group.aggregateAttention),
+                              motionStyles.badgePop,
+                            )}
+                          >
+                            {orderedChildSessions.length}
+                          </span>
+                        ) : null}
+                      </Button>
+                    </div>
+
+                    {showGhost && motion.collapseGhost ? (
+                      <div
+                        ref={motion.ghostRef}
+                        key={`ghost-${motion.collapseGhost.nonce}`}
+                        data-collapse-ghost={motion.collapseGhost.rootRunId}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-full z-20 ml-1 flex h-7 items-center gap-1 rounded-xl border border-border/60 bg-card/85 px-2 text-[11.5px] whitespace-nowrap text-muted-foreground"
+                      >
+                        <GitCommitHorizontal className="size-3 shrink-0 text-workflow-text" />
+                        <span className="max-w-[112px] truncate">{motion.collapseGhost.title}</span>
+                      </div>
                     ) : null}
-                    <span>{s.title}</span>
-                  </Button>
+
+                    {isExpanded ? (
+                      <div
+                        ref={(el) => motion.setChildGroupRef(rootRun.id, el)}
+                        className="flex shrink-0 items-center gap-1"
+                      >
+                        <ChevronRight
+                          className="size-3 shrink-0 text-muted-foreground/45"
+                          aria-hidden="true"
+                        />
+                        {orderedChildSessions.map((ses) => {
+                          const key = `ses:${ses.id}`;
+                          const isPreview = previewSession?.id === ses.id;
+                          const isTabActive =
+                            !group.isRootTabActive && ses.id === effectiveActiveSessionId;
+                          const isWaiting = Boolean(s.pendingUserInputsBySession[ses.id]);
+                          const isRunning = ses.status === 'running';
+                          const isUnread = Boolean(s.unreadCompletedSessionIds[ses.id]);
+                          const label = resolveNodeTabLabel(ses, s.workflowRunsById);
+                          const showPin = Boolean(isPreview && !isArchived);
+                          const showClose = !isArchived;
+
+                          return (
+                            <div
+                              key={key}
+                              ref={(el) => motion.setChildTabRef(ses.id, el)}
+                              data-preview={isPreview ? 'true' : 'false'}
+                              className={cn(
+                                'relative flex h-8 shrink-0 items-center rounded-xl transition-colors duration-150',
+                                isPreview
+                                  ? isTabActive
+                                    ? 'border border-dashed border-border-strong/80'
+                                    : 'border border-dashed border-border-strong/45 bg-transparent'
+                                  : 'border border-transparent',
+                              )}
+                            >
+                              <Button
+                                type="button"
+                                role="tab"
+                                aria-selected={isTabActive}
+                                variant="ghost"
+                                size="xs"
+                                data-mobile-tab={key}
+                                onClick={() => {
+                                  if (onSelectNodeSession) onSelectNodeSession(rootRun.id, ses.id);
+                                  else void s.selectSessionTab(workspaceId, ses.id);
+                                }}
+                                className={cn(
+                                  'h-full max-w-[180px] gap-1.5 rounded-xl border-0 pl-2 text-[12px] active:translate-y-0',
+                                  showPin && showClose ? 'pr-12' : showClose ? 'pr-6.5' : 'pr-2.5',
+                                  isTabActive
+                                    ? activeTabPillClass
+                                    : 'font-normal text-secondary-foreground hover:bg-accent',
+                                )}
+                              >
+                                <GitCommitHorizontal
+                                  className={cn(
+                                    'size-3.5 shrink-0',
+                                    isWaiting
+                                      ? 'text-warning'
+                                      : isRunning
+                                        ? 'animate-pulse text-primary'
+                                        : isUnread
+                                          ? 'text-success'
+                                          : 'text-workflow-text',
+                                  )}
+                                />
+                                <span className="truncate">
+                                  {label.prefix ? (
+                                    <span className="mr-1 font-normal text-muted-foreground">
+                                      {label.prefix} ·
+                                    </span>
+                                  ) : null}
+                                  {label.title}
+                                </span>
+                              </Button>
+                              {showPin ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label="固定标签页"
+                                  data-mobile-pin-tab={ses.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (onPinNodeTab) onPinNodeTab(rootRun.id, ses.id);
+                                    else void s.reopenSessionTab(ses.id);
+                                  }}
+                                  className={cn(
+                                    'absolute size-5 rounded-md text-muted-foreground opacity-80 hover:bg-accent hover:text-primary-text',
+                                    showClose ? 'right-6' : 'right-1',
+                                  )}
+                                >
+                                  <Pin className="size-2.5" />
+                                </Button>
+                              ) : null}
+                              {showClose ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label="关闭节点标签"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (onCloseNodeTab) onCloseNodeTab(rootRun.id, ses.id);
+                                    else void s.closeSessionTab(ses.id, 'single');
+                                  }}
+                                  className={cn(
+                                    'absolute right-1 size-5 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',
+                                    isTabActive ? 'opacity-80' : 'opacity-55',
+                                  )}
+                                >
+                                  <X className="size-2.5" />
+                                </Button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
                 );
               })}
 
-              {openRuns.map((wf) => {
-                const key = `wf:${wf.id}`;
-                const active = activeRunId === wf.id;
-                const wfIconCls = getWorkflowRunTabIconClass(wf.status);
+              {showDivider ? (
+                <span
+                  data-tab-anchor="sep"
+                  aria-hidden="true"
+                  className="mx-0.5 h-4 w-px shrink-0 bg-border-strong/55"
+                />
+              ) : null}
+
+              {freeSessions.map((ses) => {
+                const key = `ses:${ses.id}`;
+                const active = effectiveActiveRunId === null && ses.id === effectiveActiveSessionId;
+                const isWaiting = Boolean(s.pendingUserInputsBySession[ses.id]);
+                const isRunning = ses.status === 'running';
+                const isUnread = Boolean(s.unreadCompletedSessionIds[ses.id]);
                 return (
-                  <Button
+                  <div
                     key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    variant="ghost"
-                    size="xs"
-                    data-mobile-tab={key}
-                    onClick={() => {
-                      if (onSelectWorkflowRun) onSelectWorkflowRun(wf.id);
-                      else selectWorkflowRunTab(workspaceId, wf.id);
-                    }}
-                    className={cn(
-                      'h-8 shrink-0 gap-1.5 rounded-xl border px-2.5 text-[12px] active:translate-y-0',
-                      active
-                        ? 'border-transparent font-semibold text-foreground [background:var(--ds-segmented-thumb-bg)] [box-shadow:var(--ds-segmented-thumb-shadow)] hover:[background:var(--ds-segmented-thumb-bg)] forced-colors:border forced-colors:border-[Highlight]'
-                        : 'border-transparent font-normal text-secondary-foreground hover:bg-accent',
-                    )}
+                    data-tab-anchor={`free:${ses.id}`}
+                    className="flex shrink-0 items-center"
                   >
-                    <Workflow className={cn('size-3.5 shrink-0', wfIconCls)} />
-                    <span>{wf.name}</span>
-                  </Button>
+                    <Button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      variant="ghost"
+                      size="xs"
+                      data-mobile-tab={key}
+                      onClick={() => void s.selectSessionTab(workspaceId, ses.id)}
+                      className={cn(
+                        'h-8 shrink-0 gap-1.5 rounded-xl border px-2.5 text-[12px] active:translate-y-0',
+                        active
+                          ? activeTabPillClass
+                          : 'border-transparent font-normal text-secondary-foreground hover:bg-accent',
+                      )}
+                    >
+                      {isWaiting ? (
+                        <span className="size-1.5 shrink-0 rounded-full bg-warning" />
+                      ) : isRunning ? (
+                        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
+                      ) : isUnread ? (
+                        <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                      ) : null}
+                      <span className="max-w-[164px] truncate">{ses.title}</span>
+                    </Button>
+                  </div>
                 );
               })}
             </div>
@@ -256,6 +436,7 @@ export function MobileSessionTabBar({
           type="button"
           variant="ghost"
           size="icon-xs"
+          data-tab-anchor="plus"
           aria-label="新建对话"
           onClick={onNewTab}
           className="ml-0.5 size-8 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"

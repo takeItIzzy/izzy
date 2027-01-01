@@ -1,191 +1,158 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { Session, TabCloseScope } from '@izzy/shared';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import {
+  computeTabScrollEdges,
+  getTabScrollMaskImage,
+  useTabScrollEdges,
+  useWorkflowTabMotion,
+} from '@/features/workflows/useWorkflowTabMotion';
+import {
+  buildGroupedTabsFromLegacyProps,
+  buildTabFlipDependencyKey,
+  escapeAttrValue,
+  partitionWorkspacePrimarySessions,
+  selectGroupedWorkspaceTabs,
+  type GroupedWorkspaceTabs,
+  type TabFissionSignal,
+  type WorkflowTabGroupClientState,
+} from '@/features/workflows/workflowTabGrouping';
 import type { WorkflowRun } from '@/store/workflowStoreTypes';
-import { resolveActiveMainSessionId, selectOpenMainTabSessions } from '@/store/storeTypes';
+import { resolveActiveMainSessionId } from '@/store/storeTypes';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { requestMainComposerFocus } from '../composerFocusSignal';
 import { SessionTabItem } from './SessionTabItem';
 import { selectClosedWorkflowRuns, TabHistoryPopover } from './TabHistoryPopover';
-import { WorkflowRunTabItem } from './WorkflowRunTabItem';
+import { WorkflowGroupTabCluster } from './WorkflowGroupTabCluster';
+
+export { computeTabScrollEdges, partitionWorkspacePrimarySessions };
 
 const EMPTY_IDS: readonly string[] = [];
-
-export function partitionWorkspacePrimarySessions(
-  orderedIds: readonly string[],
-  sessionsById: Readonly<Record<string, Session>>,
-): { readonly openTabs: Session[]; readonly closedTabs: Session[] } {
-  const openTabs: Session[] = [];
-  const closedTabs: Session[] = [];
-  for (const id of orderedIds) {
-    const ses = sessionsById[id];
-    if (!ses || ses.kind !== 'primary') continue;
-    if (ses.closedAt === undefined) {
-      openTabs.push(ses);
-    } else {
-      closedTabs.push(ses);
-    }
-  }
-  closedTabs.sort((a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt));
-  return { openTabs, closedTabs };
-}
-
-export function computeTabScrollEdges(metrics: {
-  readonly scrollLeft: number;
-  readonly clientWidth: number;
-  readonly scrollWidth: number;
-}): { readonly left: boolean; readonly right: boolean } {
-  const maxScroll = metrics.scrollWidth - metrics.clientWidth;
-  if (maxScroll <= 1) {
-    return { left: false, right: false };
-  }
-  return {
-    left: metrics.scrollLeft > 1,
-    right: metrics.scrollLeft < maxScroll - 1,
-  };
-}
-
-function getTabScrollMaskImage(edges: {
-  readonly left: boolean;
-  readonly right: boolean;
-}): string | undefined {
-  if (edges.left && edges.right) {
-    return 'linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)';
-  }
-  if (edges.left) {
-    return 'linear-gradient(to right, transparent, black 20px)';
-  }
-  if (edges.right) {
-    return 'linear-gradient(to right, black calc(100% - 20px), transparent)';
-  }
-  return undefined;
-}
+const EMPTY_SESSIONS: readonly Session[] = [];
+const EMPTY_GROUP_STATE: Readonly<Record<string, WorkflowTabGroupClientState>> = {};
 
 export function SessionTabBar() {
-  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
-  const workspaceCreationJob = useWorkbenchStore((s) => s.workspaceCreationJob);
-  const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
-  const draftTabByWorkspace = useWorkbenchStore((s) => s.draftTabByWorkspace);
-  const pendingUserInputsBySession = useWorkbenchStore((s) => s.pendingUserInputsBySession);
-  const unreadCompletedSessionIds = useWorkbenchStore((s) => s.unreadCompletedSessionIds);
-  const sideChatOpenBySession = useWorkbenchStore((s) => s.sideChatOpenBySession);
-  const selectSessionTab = useWorkbenchStore((s) => s.selectSessionTab);
-  const openDraftTab = useWorkbenchStore((s) => s.openDraftTab);
-  const closeDraftTab = useWorkbenchStore((s) => s.closeDraftTab);
-  const closeSessionTab = useWorkbenchStore((s) => s.closeSessionTab);
-  const reopenSessionTab = useWorkbenchStore((s) => s.reopenSessionTab);
-  const renameSession = useWorkbenchStore((s) => s.renameSession);
-  const toggleTabSideChat = useWorkbenchStore((s) => s.toggleTabSideChat);
-  const workflowRunIdsByWorkspace = useWorkbenchStore((s) => s.workflowRunIdsByWorkspace);
-  const openWorkflowRunTabsByWorkspace = useWorkbenchStore((s) => s.openWorkflowRunTabsByWorkspace);
-  const activeWorkflowRunIdByWorkspace = useWorkbenchStore((s) => s.activeWorkflowRunIdByWorkspace);
-  const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
-  const selectWorkflowRunTab = useWorkbenchStore((s) => s.selectWorkflowRunTab);
-  const closeWorkflowRunTab = useWorkbenchStore((s) => s.closeWorkflowRunTab);
-  const renameWorkflowRun = useWorkbenchStore((s) => s.renameWorkflowRun);
-  const saveWorkflowRunAsTemplate = useWorkbenchStore((s) => s.saveWorkflowRunAsTemplate);
-  const startDraftWorkflowRun = useWorkbenchStore((s) => s.startDraftWorkflowRun);
-  const togglePauseWorkflowRun = useWorkbenchStore((s) => s.togglePauseWorkflowRun);
-  const terminateWorkflowRun = useWorkbenchStore((s) => s.terminateWorkflowRun);
-  const openAdoptWorkflowDialog = useWorkbenchStore((s) => s.openAdoptWorkflowDialog);
-
-  const workspace = activeWorkspaceId ? workspacesById[activeWorkspaceId] : undefined;
-  const openWorkflowRuns = useMemo(() => {
-    if (!workspace) return [] as WorkflowRun[];
-    const ids = openWorkflowRunTabsByWorkspace[workspace.id] ?? EMPTY_IDS;
-    return ids.map((id) => workflowRunsById[id]).filter((r): r is WorkflowRun => Boolean(r));
-  }, [workspace, openWorkflowRunTabsByWorkspace, workflowRunsById]);
-  const closedWorkflowRuns = useMemo(() => {
-    if (!workspace) return [] as WorkflowRun[];
-    return selectClosedWorkflowRuns(
-      workflowRunIdsByWorkspace[workspace.id] ?? EMPTY_IDS,
-      openWorkflowRunTabsByWorkspace[workspace.id] ?? EMPTY_IDS,
-      workflowRunsById,
-    );
-  }, [workspace, workflowRunIdsByWorkspace, openWorkflowRunTabsByWorkspace, workflowRunsById]);
-  const activeWorkflowRunId = workspace
-    ? (activeWorkflowRunIdByWorkspace[workspace.id] ?? null)
-    : null;
-  const { openTabs, closedTabs } = useMemo(() => {
-    if (!workspace) return { openTabs: [] as Session[], closedTabs: [] as Session[] };
-    const ids = primarySessionIdsByWorkspace[workspace.id] ?? EMPTY_IDS;
-    const base = partitionWorkspacePrimarySessions(ids, sessionsById);
-    const openTabs = selectOpenMainTabSessions({
-      workspaceId: workspace.id,
-      sessionsById,
-      primarySessionIdsByWorkspace,
-    });
-    return { openTabs, closedTabs: base.closedTabs };
-  }, [workspace, primarySessionIdsByWorkspace, sessionsById]);
-
-  const draftTab = workspace ? draftTabByWorkspace[workspace.id] : undefined;
-  const activeMainSessionId = resolveActiveMainSessionId({
-    workspaceId: workspace?.id ?? null,
-    workspacesById,
-    sessionsById,
-    primarySessionIdsByWorkspace,
-    activeSessionIdByWorkspace,
-  });
-
-  const isActiveCreationJob = Boolean(
-    workspaceCreationJob &&
-    ((workspaceCreationJob.workspaceId === null && activeWorkspaceId === null) ||
-      (workspaceCreationJob.workspaceId !== null &&
-        workspaceCreationJob.workspaceId === activeWorkspaceId)),
+  const s = useWorkbenchStore();
+  const workspace = s.activeWorkspaceId ? s.workspacesById[s.activeWorkspaceId] : undefined;
+  const wsId = workspace?.id ?? null;
+  const openWorkflowRunIds = wsId
+    ? (s.openWorkflowRunTabsByWorkspace[wsId] ?? EMPTY_IDS)
+    : EMPTY_IDS;
+  const closedWorkflowRuns = useMemo(
+    () =>
+      wsId
+        ? selectClosedWorkflowRuns(
+            s.workflowRunIdsByWorkspace[wsId] ?? EMPTY_IDS,
+            openWorkflowRunIds,
+            s.workflowRunsById,
+          )
+        : ([] as WorkflowRun[]),
+    [openWorkflowRunIds, s.workflowRunIdsByWorkspace, s.workflowRunsById, wsId],
   );
-
-  if (!workspace && !isActiveCreationJob) {
-    return null;
-  }
+  const closedTabs = useMemo(
+    () =>
+      wsId
+        ? partitionWorkspacePrimarySessions(
+            s.primarySessionIdsByWorkspace[wsId] ?? EMPTY_IDS,
+            s.sessionsById,
+          ).closedTabs
+        : ([] as Session[]),
+    [s.primarySessionIdsByWorkspace, s.sessionsById, wsId],
+  );
+  const activeWorkflowRunId = wsId ? (s.activeWorkflowRunIdByWorkspace[wsId] ?? null) : null;
+  const activeMainSessionId = resolveActiveMainSessionId({
+    workspaceId: wsId,
+    workspacesById: s.workspacesById,
+    sessionsById: s.sessionsById,
+    primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
+    activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+  });
+  const grouped = useMemo(
+    () =>
+      selectGroupedWorkspaceTabs({
+        workspaceId: wsId,
+        sessionsById: s.sessionsById,
+        primarySessionIds: wsId ? (s.primarySessionIdsByWorkspace[wsId] ?? EMPTY_IDS) : EMPTY_IDS,
+        workflowRunsById: s.workflowRunsById,
+        openWorkflowRunIds,
+        workflowTabGroupByRoot: EMPTY_GROUP_STATE,
+        activeWorkflowRunId,
+        activeMainSessionId,
+        pendingUserInputsBySession: s.pendingUserInputsBySession,
+        unreadCompletedSessionIds: s.unreadCompletedSessionIds,
+      }),
+    [
+      activeMainSessionId,
+      activeWorkflowRunId,
+      openWorkflowRunIds,
+      s.pendingUserInputsBySession,
+      s.primarySessionIdsByWorkspace,
+      s.sessionsById,
+      s.unreadCompletedSessionIds,
+      s.workflowRunsById,
+      wsId,
+    ],
+  );
+  const job = s.workspaceCreationJob;
+  const isActiveCreationJob = Boolean(
+    job &&
+    ((job.workspaceId === null && s.activeWorkspaceId === null) ||
+      (job.workspaceId !== null && job.workspaceId === s.activeWorkspaceId)),
+  );
+  if (!workspace && !isActiveCreationJob) return null;
 
   return (
     <SessionTabBarView
-      workspaceId={workspace?.id ?? null}
+      workspaceId={wsId}
       isArchived={workspace?.status === 'archived'}
       isProvisioning={isActiveCreationJob}
-      openTabs={openTabs}
+      openTabs={EMPTY_SESSIONS}
       closedTabs={closedTabs}
       closedWorkflowRuns={closedWorkflowRuns}
-      workflowRuns={openWorkflowRuns}
+      grouped={grouped}
+      workflowRunsById={s.workflowRunsById}
+      workflowTabGroupByRoot={EMPTY_GROUP_STATE}
+      tabFissionSignal={null}
       activeWorkflowRunId={activeWorkflowRunId}
       activeMainSessionId={activeWorkflowRunId ? null : activeMainSessionId}
-      draftTabOpen={Boolean(draftTab?.open)}
-      pendingUserInputsBySession={pendingUserInputsBySession}
-      unreadCompletedSessionIds={unreadCompletedSessionIds}
-      sideChatOpenBySession={sideChatOpenBySession}
+      draftTabOpen={Boolean(wsId && s.draftTabByWorkspace[wsId]?.open)}
+      pendingUserInputsBySession={s.pendingUserInputsBySession}
+      unreadCompletedSessionIds={s.unreadCompletedSessionIds}
+      sideChatOpenBySession={s.sideChatOpenBySession}
       onSelectWorkflowRun={(runId) => {
-        if (workspace) selectWorkflowRunTab(workspace.id, runId);
+        if (wsId) s.selectWorkflowRunTab(wsId, runId);
       }}
       onCloseWorkflowRun={(runId, scope = 'single') => {
-        if (workspace) void closeWorkflowRunTab(workspace.id, runId, scope);
+        if (wsId) void s.closeWorkflowRunTab(wsId, runId, scope);
       }}
-      onRenameWorkflowRun={(runId, name) => void renameWorkflowRun(runId, name)}
-      onSaveWorkflowRunAsTemplate={(runId) => void saveWorkflowRunAsTemplate(runId)}
-      onStartDraftWorkflowRun={(runId) => void startDraftWorkflowRun(runId)}
-      onTogglePauseWorkflowRun={(runId) => void togglePauseWorkflowRun(runId)}
-      onTerminateWorkflowRun={(runId) => void terminateWorkflowRun(runId)}
-      onAdoptWorkflow={openAdoptWorkflowDialog}
-      onSelectSession={(sessionId) => {
-        if (workspace) void selectSessionTab(workspace.id, sessionId);
+      onRenameWorkflowRun={(runId, name) => void s.renameWorkflowRun(runId, name)}
+      onSaveWorkflowRunAsTemplate={(runId) => void s.saveWorkflowRunAsTemplate(runId)}
+      onStartDraftWorkflowRun={(runId) => void s.startDraftWorkflowRun(runId)}
+      onTogglePauseWorkflowRun={(runId) => void s.togglePauseWorkflowRun(runId)}
+      onTerminateWorkflowRun={(runId) => void s.terminateWorkflowRun(runId)}
+      onAdoptWorkflow={s.openAdoptWorkflowDialog}
+      onSelectSession={(sid) => {
+        if (wsId) void s.selectSessionTab(wsId, sid);
       }}
+      onSelectNodeSession={(_rootRunId, sid) => {
+        if (wsId) void s.selectSessionTab(wsId, sid);
+      }}
+      onPinNodeTab={(_rootRunId, sid) => void s.reopenSessionTab(sid)}
+      onCloseNodeTab={(_rootRunId, sid) => void s.closeSessionTab(sid, 'single')}
       onOpenDraftTab={() => {
-        if (!workspace) return;
-        openDraftTab(workspace.id);
+        if (!wsId) return;
+        s.openDraftTab(wsId);
         requestMainComposerFocus();
       }}
       onCloseDraftTab={() => {
-        if (workspace) closeDraftTab(workspace.id);
+        if (wsId) s.closeDraftTab(wsId);
       }}
-      onCloseSession={(sessionId, scope) => void closeSessionTab(sessionId, scope)}
-      onReopenSession={(sessionId) => void reopenSessionTab(sessionId)}
-      onRenameSession={(sessionId, title) => void renameSession(sessionId, title)}
-      onToggleSideChat={(sessionId) => {
-        if (workspace) void toggleTabSideChat(sessionId);
+      onCloseSession={(sid, scope) => void s.closeSessionTab(sid, scope)}
+      onReopenSession={(sid) => void s.reopenSessionTab(sid)}
+      onRenameSession={(sid, title) => void s.renameSession(sid, title)}
+      onToggleSideChat={(sid) => {
+        if (wsId) void s.toggleTabSideChat(sid);
       }}
     />
   );
@@ -199,6 +166,10 @@ export interface SessionTabBarViewProps {
   readonly closedTabs: readonly Session[];
   readonly closedWorkflowRuns?: readonly WorkflowRun[];
   readonly workflowRuns?: readonly WorkflowRun[];
+  readonly grouped?: GroupedWorkspaceTabs;
+  readonly workflowRunsById?: Readonly<Record<string, WorkflowRun>>;
+  readonly workflowTabGroupByRoot?: Readonly<Record<string, WorkflowTabGroupClientState>>;
+  readonly tabFissionSignal?: TabFissionSignal | null;
   readonly activeWorkflowRunId?: string | null;
   readonly activeMainSessionId: string | null;
   readonly draftTabOpen: boolean;
@@ -214,6 +185,9 @@ export interface SessionTabBarViewProps {
   readonly onTerminateWorkflowRun?: (runId: string) => void;
   readonly onAdoptWorkflow?: (sessionId: string) => void;
   readonly onSelectSession: (sessionId: string) => void;
+  readonly onSelectNodeSession?: (rootRunId: string, sessionId: string) => void;
+  readonly onPinNodeTab?: (rootRunId: string, sessionId: string) => void;
+  readonly onCloseNodeTab?: (rootRunId: string, sessionId: string) => void;
   readonly onOpenDraftTab: () => void;
   readonly onCloseDraftTab: () => void;
   readonly onCloseSession: (sessionId: string, scope: TabCloseScope) => void;
@@ -222,109 +196,117 @@ export interface SessionTabBarViewProps {
   readonly onToggleSideChat: (sessionId: string) => void;
 }
 
-export function SessionTabBarView({
-  workspaceId,
-  isArchived,
-  isProvisioning = false,
-  openTabs,
-  closedTabs,
-  closedWorkflowRuns = [],
-  workflowRuns = [],
-  activeWorkflowRunId = null,
-  activeMainSessionId,
-  draftTabOpen,
-  pendingUserInputsBySession,
-  unreadCompletedSessionIds,
-  sideChatOpenBySession,
-  onSelectWorkflowRun,
-  onCloseWorkflowRun,
-  onRenameWorkflowRun,
-  onSaveWorkflowRunAsTemplate,
-  onStartDraftWorkflowRun,
-  onTogglePauseWorkflowRun,
-  onTerminateWorkflowRun,
-  onAdoptWorkflow,
-  onSelectSession,
-  onOpenDraftTab,
-  onCloseDraftTab,
-  onCloseSession,
-  onReopenSession,
-  onRenameSession,
-  onToggleSideChat,
-}: SessionTabBarViewProps) {
+export function SessionTabBarView(props: SessionTabBarViewProps) {
+  const {
+    workspaceId,
+    isArchived,
+    isProvisioning = false,
+    openTabs,
+    closedTabs,
+    closedWorkflowRuns = [],
+    workflowRuns = [],
+    grouped: groupedProp,
+    workflowRunsById: workflowRunsByIdProp,
+    workflowTabGroupByRoot,
+    tabFissionSignal = null,
+    activeWorkflowRunId = null,
+    activeMainSessionId,
+    draftTabOpen,
+    pendingUserInputsBySession,
+    unreadCompletedSessionIds,
+    sideChatOpenBySession,
+    onSelectWorkflowRun,
+    onCloseWorkflowRun,
+    onRenameWorkflowRun,
+    onSaveWorkflowRunAsTemplate,
+    onStartDraftWorkflowRun,
+    onTogglePauseWorkflowRun,
+    onTerminateWorkflowRun,
+    onAdoptWorkflow,
+    onSelectSession,
+    onSelectNodeSession,
+    onPinNodeTab,
+    onCloseNodeTab,
+    onOpenDraftTab,
+    onCloseDraftTab,
+    onCloseSession,
+    onReopenSession,
+    onRenameSession,
+    onToggleSideChat,
+  } = props;
+
+  const effectiveRunsById = useMemo(() => {
+    if (workflowRunsByIdProp) return workflowRunsByIdProp;
+    const map: Record<string, WorkflowRun> = {};
+    for (const run of workflowRuns) map[run.id] = run;
+    return map;
+  }, [workflowRuns, workflowRunsByIdProp]);
+
+  const grouped = useMemo(
+    () =>
+      groupedProp ??
+      buildGroupedTabsFromLegacyProps({
+        workspaceId,
+        openTabs,
+        workflowRuns,
+        workflowRunsById: effectiveRunsById,
+        workflowTabGroupByRoot,
+        activeWorkflowRunId,
+        activeMainSessionId,
+        pendingUserInputsBySession,
+        unreadCompletedSessionIds,
+      }),
+    [
+      activeMainSessionId,
+      activeWorkflowRunId,
+      effectiveRunsById,
+      groupedProp,
+      openTabs,
+      pendingUserInputsBySession,
+      unreadCompletedSessionIds,
+      workflowRuns,
+      workflowTabGroupByRoot,
+      workspaceId,
+    ],
+  );
+
   const canCreateTab = Boolean(workspaceId && !isArchived && !isProvisioning);
+  const { workflowGroups, freeSessions } = grouped;
+  const effectiveActiveRunId = grouped.activeWorkflowRunId;
+  const effectiveActiveMainSessionId = grouped.activeMainSessionId;
   const showDraftTab = Boolean(
     !isProvisioning &&
     workspaceId &&
     !isArchived &&
     (draftTabOpen ||
-      (openTabs.length === 0 && workflowRuns.length === 0) ||
-      (activeMainSessionId === null && activeWorkflowRunId === null)),
+      (freeSessions.length === 0 && workflowGroups.length === 0) ||
+      (effectiveActiveMainSessionId === null && effectiveActiveRunId === null)),
   );
-  const isDraftTabActive = activeMainSessionId === null && activeWorkflowRunId === null;
+  const isDraftTabActive = effectiveActiveMainSessionId === null && effectiveActiveRunId === null;
+  const showDivider = workflowGroups.length > 0 && (freeSessions.length > 0 || showDraftTab);
+  const flipDependencyKey = buildTabFlipDependencyKey(grouped, showDraftTab);
 
-  const scrollRailRef = useRef<HTMLDivElement>(null);
-  const tabsGroupRef = useRef<HTMLDivElement>(null);
-  const [scrollEdges, setScrollEdges] = useState<{ left: boolean; right: boolean }>({
-    left: false,
-    right: false,
-  });
-
-  const updateScrollEdges = useCallback(() => {
-    const railEl = scrollRailRef.current;
-    if (!railEl) return;
-    const next = computeTabScrollEdges({
-      scrollLeft: railEl.scrollLeft,
-      clientWidth: railEl.clientWidth,
-      scrollWidth: railEl.scrollWidth,
-    });
-    setScrollEdges((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
-  }, []);
-
-  useEffect(() => {
-    let rafId: number | null = null;
-    const schedule = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        updateScrollEdges();
-      });
-    };
-
-    updateScrollEdges();
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        if (rafId !== null) window.cancelAnimationFrame(rafId);
-      };
-    }
-
-    const observer = new ResizeObserver(schedule);
-    if (scrollRailRef.current) observer.observe(scrollRailRef.current);
-    if (tabsGroupRef.current) observer.observe(tabsGroupRef.current);
-
-    return () => {
-      observer.disconnect();
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-    };
-  }, [
-    updateScrollEdges,
-    workflowRuns.length,
-    openTabs.length,
-    showDraftTab,
-    closedTabs.length,
-    closedWorkflowRuns.length,
+  const motion = useWorkflowTabMotion({
     workspaceId,
-  ]);
+    workflowGroups,
+    tabFissionSignal,
+    flipDependencyKey,
+    flipDurationMs: 300,
+    ghostSlideDistancePx: 32,
+  });
+  const scrollDeps = `${workspaceId ?? ''}:${flipDependencyKey}:${closedTabs.length}:${closedWorkflowRuns.length}`;
+  const { scrollRailRef, tabsGroupRef, scrollEdges, updateScrollEdges } =
+    useTabScrollEdges(scrollDeps);
 
   useEffect(() => {
     const railEl = scrollRailRef.current;
     if (!railEl) return;
     const selector = isDraftTabActive
       ? '[data-session-tab="draft"]'
-      : activeWorkflowRunId
-        ? `[data-workflow-run-tab="${CSS.escape(activeWorkflowRunId)}"]`
-        : activeMainSessionId
-          ? `[data-session-tab="${CSS.escape(activeMainSessionId)}"]`
+      : effectiveActiveRunId
+        ? `[data-workflow-run-tab="${escapeAttrValue(effectiveActiveRunId)}"]`
+        : effectiveActiveMainSessionId
+          ? `[data-session-tab="${escapeAttrValue(effectiveActiveMainSessionId)}"]`
           : null;
     if (!selector) return;
     const target = railEl.querySelector<HTMLElement>(selector);
@@ -332,17 +314,24 @@ export function SessionTabBarView({
       target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       updateScrollEdges();
     }
-  }, [workspaceId, activeWorkflowRunId, activeMainSessionId, isDraftTabActive, updateScrollEdges]);
+  }, [
+    effectiveActiveMainSessionId,
+    effectiveActiveRunId,
+    isDraftTabActive,
+    scrollRailRef,
+    updateScrollEdges,
+    workspaceId,
+  ]);
 
-  if (!workspaceId) {
-    return null;
-  }
+  if (!workspaceId) return null;
 
+  const maskImage = getTabScrollMaskImage(scrollEdges, 20, 20);
   const newTabButton = canCreateTab ? (
     <Button
       type="button"
       variant="ghost"
       size="icon-xs"
+      data-tab-anchor="plus"
       title="新建会话"
       aria-label="新建会话"
       onClick={onOpenDraftTab}
@@ -352,120 +341,132 @@ export function SessionTabBarView({
     </Button>
   ) : null;
 
-  const maskImage = getTabScrollMaskImage(scrollEdges);
-
   return (
     <div
+      ref={motion.barRef}
       data-session-tab-bar="true"
-      className="flex h-10 shrink-0 items-center justify-between border-b border-border pr-1.5 pl-3 select-none"
+      className="relative flex h-10 shrink-0 items-center justify-between border-b border-border pr-1.5 pl-3 select-none"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <canvas
+        ref={motion.tabCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 size-full"
+      />
+      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
         <div
           ref={scrollRailRef}
           role="tablist"
           aria-label="会话标签页"
           onScroll={updateScrollEdges}
           style={maskImage ? { maskImage } : undefined}
-          className={cn(
-            'flex min-w-0 items-center overflow-x-auto py-1 scroll-px-5 [scrollbar-width:none]',
-          )}
+          className="flex min-w-0 items-center overflow-x-auto py-1 scroll-px-5 [scrollbar-width:none]"
         >
           <div ref={tabsGroupRef} className="inline-flex shrink-0 items-center gap-1">
-            {isProvisioning && openTabs.length === 0 ? (
+            {isProvisioning && freeSessions.length === 0 && workflowGroups.length === 0 ? (
               <SessionTabItem title="新会话" active isProvisioning onSelect={() => {}} />
             ) : null}
-
-            {workflowRuns.map((run, idx) => (
-              <WorkflowRunTabItem
-                key={run.id}
-                run={run}
-                active={run.id === activeWorkflowRunId}
+            {workflowGroups.map((group, idx) => (
+              <WorkflowGroupTabCluster
+                key={group.rootRun.id}
+                group={group}
+                workflowRunsById={effectiveRunsById}
+                activeMainSessionId={effectiveActiveMainSessionId}
                 isArchived={isArchived}
                 canClose={canCreateTab}
-                hasOtherOpenTabs={workflowRuns.length > 1 || openTabs.length > 0 || showDraftTab}
+                hasOtherOpenTabs={
+                  workflowGroups.length > 1 || freeSessions.length > 0 || showDraftTab
+                }
                 hasRightOpenTabs={
-                  idx < workflowRuns.length - 1 || openTabs.length > 0 || showDraftTab
+                  idx < workflowGroups.length - 1 || freeSessions.length > 0 || showDraftTab
                 }
-                onSelect={() => onSelectWorkflowRun?.(run.id)}
-                onClose={
-                  onCloseWorkflowRun
-                    ? (scope = 'single') => onCloseWorkflowRun(run.id, scope)
-                    : undefined
+                pendingUserInputsBySession={pendingUserInputsBySession}
+                unreadCompletedSessionIds={unreadCompletedSessionIds}
+                sideChatOpenBySession={sideChatOpenBySession}
+                collapseGhost={motion.collapseGhost}
+                ghostRef={motion.ghostRef}
+                setRootTabRef={motion.setRootTabRef}
+                setChildGroupRef={motion.setChildGroupRef}
+                setChildTabRef={motion.setChildTabRef}
+                onSelectWorkflowRun={onSelectWorkflowRun}
+                onCloseWorkflowRun={onCloseWorkflowRun}
+                onRenameWorkflowRun={onRenameWorkflowRun}
+                onSaveWorkflowRunAsTemplate={onSaveWorkflowRunAsTemplate}
+                onStartDraftWorkflowRun={onStartDraftWorkflowRun}
+                onTogglePauseWorkflowRun={onTogglePauseWorkflowRun}
+                onTerminateWorkflowRun={onTerminateWorkflowRun}
+                onSelectNodeSession={(rootId, sid) =>
+                  onSelectNodeSession ? onSelectNodeSession(rootId, sid) : onSelectSession(sid)
                 }
-                onRename={
-                  onRenameWorkflowRun ? (name) => onRenameWorkflowRun(run.id, name) : undefined
-                }
-                onSaveAsTemplate={
-                  onSaveWorkflowRunAsTemplate
-                    ? () => onSaveWorkflowRunAsTemplate(run.id)
-                    : undefined
-                }
-                onStartRun={
-                  onStartDraftWorkflowRun ? () => onStartDraftWorkflowRun(run.id) : undefined
-                }
-                onTogglePause={
-                  onTogglePauseWorkflowRun ? () => onTogglePauseWorkflowRun(run.id) : undefined
-                }
-                onTerminate={
-                  onTerminateWorkflowRun ? () => onTerminateWorkflowRun(run.id) : undefined
-                }
+                onPinNodeTab={onPinNodeTab}
+                onCloseNodeTab={onCloseNodeTab}
+                onRenameSession={onRenameSession}
+                onToggleSideChat={onToggleSideChat}
               />
             ))}
-
-            {openTabs.map((ses, idx) => (
-              <SessionTabItem
+            {showDivider ? (
+              <span
+                data-tab-anchor="sep"
+                aria-hidden="true"
+                className="mx-1 h-4 w-px shrink-0 bg-border-strong/55"
+              />
+            ) : null}
+            {freeSessions.map((ses, idx) => (
+              <div
                 key={ses.id}
-                title={ses.title}
-                session={ses}
-                active={ses.id === activeMainSessionId}
-                isArchived={isArchived}
-                isProvisioning={isProvisioning && ses.id === activeMainSessionId}
-                isWaitingInput={Boolean(pendingUserInputsBySession[ses.id])}
-                hasUnread={Boolean(unreadCompletedSessionIds[ses.id])}
-                canClose={canCreateTab}
-                sideChatOpen={Boolean(sideChatOpenBySession[ses.id])}
-                hasOtherOpenTabs={workflowRuns.length > 0 || openTabs.length > 1 || showDraftTab}
-                hasRightOpenTabs={idx < openTabs.length - 1 || showDraftTab}
-                onSelect={() => onSelectSession(ses.id)}
-                onClose={(scope = 'single') => onCloseSession(ses.id, scope)}
-                onRename={(nextTitle) => onRenameSession(ses.id, nextTitle)}
-                onToggleSideChat={() => onToggleSideChat(ses.id)}
-                onAdoptWorkflow={onAdoptWorkflow ? () => onAdoptWorkflow(ses.id) : undefined}
-              />
-            ))}
-
-            {showDraftTab ? (
-              <SessionTabItem
-                title="新会话"
-                isDraft
-                isArchived={isArchived}
-                active={isDraftTabActive}
-                canClose={Boolean(canCreateTab && (openTabs.length > 0 || workflowRuns.length > 0))}
-                onSelect={() => {
-                  if (workspaceId && !isDraftTabActive) {
-                    onOpenDraftTab();
+                data-tab-anchor={`free:${ses.id}`}
+                className="flex shrink-0 items-center"
+              >
+                <SessionTabItem
+                  title={ses.title}
+                  session={ses}
+                  active={effectiveActiveRunId === null && ses.id === effectiveActiveMainSessionId}
+                  isArchived={isArchived}
+                  isProvisioning={isProvisioning && ses.id === effectiveActiveMainSessionId}
+                  isWaitingInput={Boolean(pendingUserInputsBySession[ses.id])}
+                  hasUnread={Boolean(unreadCompletedSessionIds[ses.id])}
+                  canClose={canCreateTab}
+                  sideChatOpen={Boolean(sideChatOpenBySession[ses.id])}
+                  hasOtherOpenTabs={
+                    workflowGroups.length > 0 || freeSessions.length > 1 || showDraftTab
                   }
-                }}
-                onClose={onCloseDraftTab}
-              />
+                  hasRightOpenTabs={idx < freeSessions.length - 1 || showDraftTab}
+                  onSelect={() => onSelectSession(ses.id)}
+                  onClose={(scope = 'single') => onCloseSession(ses.id, scope)}
+                  onRename={(nextTitle) => onRenameSession(ses.id, nextTitle)}
+                  onToggleSideChat={() => onToggleSideChat(ses.id)}
+                  onAdoptWorkflow={onAdoptWorkflow ? () => onAdoptWorkflow(ses.id) : undefined}
+                />
+              </div>
+            ))}
+            {showDraftTab ? (
+              <div data-tab-anchor="draft" className="flex shrink-0 items-center">
+                <SessionTabItem
+                  title="新会话"
+                  isDraft
+                  isArchived={isArchived}
+                  active={isDraftTabActive}
+                  canClose={Boolean(
+                    canCreateTab && (freeSessions.length > 0 || workflowGroups.length > 0),
+                  )}
+                  onSelect={() => {
+                    if (workspaceId && !isDraftTabActive) onOpenDraftTab();
+                  }}
+                  onClose={onCloseDraftTab}
+                />
+              </div>
             ) : null}
           </div>
         </div>
-
         {newTabButton}
       </div>
-
       <TabHistoryPopover
         closedSessions={closedTabs}
         closedWorkflowRuns={closedWorkflowRuns}
         pendingUserInputsBySession={pendingUserInputsBySession}
-        onSelectHistorySession={(sessionId) => {
+        onSelectHistorySession={(sid) => {
           if (!workspaceId) return;
-          if (isArchived) {
-            onSelectSession(sessionId);
-          } else {
-            onReopenSession(sessionId);
-          }
+          if (isArchived) onSelectSession(sid);
+          else onReopenSession(sid);
         }}
         onSelectHistoryWorkflowRun={(runId) => {
           if (workspaceId) onSelectWorkflowRun?.(runId);

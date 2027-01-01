@@ -6,6 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
+import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
+import {
+  getCollapsedBadgeClass,
+  type WorkflowGroupAttention,
+} from '@/features/workflows/workflowTabGrouping';
 import { WorkflowRunTabContextMenu } from './WorkflowRunTabContextMenu';
 
 const WORKFLOW_RUN_TAB_ICON_CLASS: Record<WorkflowRun['status'], string> = {
@@ -26,6 +31,9 @@ export function getWorkflowRunTabIconClass(status: WorkflowRun['status']): strin
 export interface WorkflowRunTabItemProps {
   readonly run: WorkflowRun;
   readonly active: boolean;
+  readonly inGroupTray?: boolean;
+  readonly collapsedChildCount?: number;
+  readonly collapsedAttention?: WorkflowGroupAttention;
   readonly isArchived?: boolean;
   readonly canClose?: boolean;
   readonly hasOtherOpenTabs?: boolean;
@@ -42,6 +50,9 @@ export interface WorkflowRunTabItemProps {
 export function WorkflowRunTabItem({
   run,
   active,
+  inGroupTray = false,
+  collapsedChildCount = 0,
+  collapsedAttention = null,
   isArchived = false,
   canClose = false,
   hasOtherOpenTabs = false,
@@ -87,7 +98,13 @@ export function WorkflowRunTabItem({
       onAuxClick={handleAuxClick}
       className={cn(
         'group relative flex h-7 shrink-0 items-center rounded-xl border transition-all',
-        active ? 'border-border bg-card shadow-card' : 'border-transparent hover:bg-accent',
+        inGroupTray
+          ? active
+            ? 'border-border/90 bg-card shadow-card'
+            : 'border-transparent bg-transparent hover:bg-card/55'
+          : active
+            ? 'border-border bg-card shadow-card'
+            : 'border-transparent hover:bg-accent',
       )}
     >
       {editing ? (
@@ -130,12 +147,29 @@ export function WorkflowRunTabItem({
               'h-full max-w-[196px] gap-1.5 rounded-xl border-0 py-0 text-[12px] hover:bg-transparent active:translate-y-0',
               canClose && onClose ? 'pr-6 pl-2.5' : 'px-2.5',
               active
-                ? 'font-medium text-foreground'
-                : 'font-normal text-secondary-foreground hover:text-foreground',
+                ? inGroupTray
+                  ? 'font-semibold text-foreground'
+                  : 'font-medium text-foreground'
+                : inGroupTray
+                  ? 'font-medium text-foreground/85 hover:text-foreground'
+                  : 'font-normal text-secondary-foreground hover:text-foreground',
             )}
           >
             <Workflow className={cn('size-3 shrink-0', getWorkflowRunTabIconClass(run.status))} />
             <span className="truncate">{run.name}</span>
+            {collapsedChildCount > 0 ? (
+              <span
+                key={`badge-${run.id}-${collapsedChildCount}`}
+                data-collapsed-badge={collapsedChildCount}
+                className={cn(
+                  'ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-semibold tabular-nums',
+                  getCollapsedBadgeClass(collapsedAttention),
+                  motionStyles.badgePop,
+                )}
+              >
+                {collapsedChildCount}
+              </span>
+            ) : null}
           </Button>
           {canClose && onClose ? (
             <Button

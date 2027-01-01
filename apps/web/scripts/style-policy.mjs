@@ -59,6 +59,7 @@ const FEATURE_CSS_ALLOWLIST = new Set([
   'src/features/chat/queue/QueueMessageRow.module.css',
   'src/features/shares/ShareCommentsDrawer.module.css',
   'src/features/workflows/InlineWorkflowCard.module.css',
+  'src/features/workflows/WorkflowStageMotion.module.css',
 ]);
 const ALLOWED_GLOBAL_HOOKS = new Set(['.katex-display']);
 
