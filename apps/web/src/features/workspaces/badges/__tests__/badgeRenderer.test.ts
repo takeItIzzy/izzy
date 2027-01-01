@@ -321,7 +321,7 @@ describe('badgeRenderer', () => {
     expect(
       attachBadgeCanvas('workflows', slots[2] as unknown as HTMLElement, { cssSize: 34 }),
     ).toBe(true);
-    expect(attachBadgeCanvas('bot', slots[3] as unknown as HTMLElement, { cssSize: 66 })).toBe(
+    expect(attachBadgeCanvas('bot', slots[3] as unknown as HTMLElement, { cssSize: 64 })).toBe(
       true,
     );
 
@@ -362,19 +362,32 @@ describe('badgeRenderer', () => {
     }
   });
 
-  it('keeps bot pure 2D with zero WebGL contexts and reports lost when bot 2D is unavailable', () => {
+  it('keeps bot pure 2D, honors showShadow updates, and reports lost when 2D is unavailable', () => {
     const botSlot = createFakeSlot();
-    expect(attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 66 })).toBe(true);
+    const el = botSlot as unknown as HTMLElement;
+    expect(attachBadgeCanvas('bot', el, { cssSize: 64, showShadow: false })).toBe(true);
     expect(webglCreates).toBe(0);
-    expect(botSlot.children[0]!.width).toBe(132);
-    expect(botSlot.children[0]!.ctx2dStats.arcCalls).toBeGreaterThan(0);
+    const canvas = botSlot.children[0]!;
+    expect(canvas.width).toBe(128);
+    expect(canvas.ctx2dStats.arcCalls).toBe(1);
+    triggerBadgeSpin('bot');
+    expect(canvas.width).toBe(128);
+    attachBadgeCanvas('bot', el, { cssSize: 64, showShadow: true });
+    expect(canvas.ctx2dStats.arcCalls).toBe(3);
+    attachBadgeCanvas('bot', el, { cssSize: 64, showShadow: false });
+    expect(canvas.ctx2dStats.arcCalls).toBe(4);
+    attachBadgeCanvas('bot', el, { cssSize: 64, showShadow: false });
+    expect(canvas.ctx2dStats.arcCalls).toBe(4);
+
+    resetBadgeRendererForTests();
+    expect(attachBadgeCanvas('bot', createFakeSlot() as unknown as HTMLElement)).toBe(true);
+    expect(createdCanvases.at(-1)!.ctx2dStats.arcCalls).toBe(2);
 
     resetBadgeRendererForTests();
     fail2dForNextCanvas = true;
-    const failedSlot = createFakeSlot();
-    expect(attachBadgeCanvas('bot', failedSlot as unknown as HTMLElement, { cssSize: 66 })).toBe(
-      false,
-    );
+    expect(
+      attachBadgeCanvas('bot', createFakeSlot() as unknown as HTMLElement, { cssSize: 64 }),
+    ).toBe(false);
     expect(isBadgeContextLost('bot')).toBe(true);
     expect(webglCreates).toBe(0);
   });
@@ -383,7 +396,7 @@ describe('badgeRenderer', () => {
     const wsSlot = createFakeSlot();
     const botSlot = createFakeSlot();
     attachBadgeCanvas('workspace', wsSlot as unknown as HTMLElement, { cssSize: 34 });
-    attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 66 });
+    attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 64 });
     setBotBadgeWorking(true);
 
     const lostKinds: string[] = [];
@@ -430,7 +443,7 @@ describe('badgeRenderer', () => {
     const botSlot = createFakeSlot();
     attachBadgeCanvas('workspace', wsSlot as unknown as HTMLElement, { cssSize: 34 });
     attachBadgeCanvas('tasks', tasksSlot as unknown as HTMLElement, { cssSize: 34 });
-    attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 66 });
+    attachBadgeCanvas('bot', botSlot as unknown as HTMLElement, { cssSize: 64 });
     setBadgeVisible('tasks', false);
 
     const wsPuts0 = wsSlot.children[0]!.ctx2dStats.putImageDataCalls;

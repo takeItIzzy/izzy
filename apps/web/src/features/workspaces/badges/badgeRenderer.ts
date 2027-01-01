@@ -24,6 +24,7 @@ interface BadgeController {
   readonly canvas: HTMLCanvasElement;
   readonly ctx2d: CanvasRenderingContext2D | null;
   cssSize: number;
+  showShadow: boolean;
   visible: boolean;
   spinning: boolean;
   spinStartTs: number;
@@ -88,7 +89,9 @@ function ensureRuntime(): BadgeWebglRuntime {
 function paintBadge2D(ctrl: BadgeController): void {
   if (!ctrl.ctx2d) return;
   if (ctrl.kind === 'bot') {
-    paintBotSphere2D(ctrl.ctx2d, ctrl.canvas.width, ctrl.botState.pose, { showShadow: true });
+    paintBotSphere2D(ctrl.ctx2d, ctrl.canvas.width, ctrl.botState.pose, {
+      showShadow: ctrl.showShadow,
+    });
     return;
   }
   paintBadgeFallback2D(ctrl.kind, ctrl.ctx2d, ctrl.canvas.width, {
@@ -213,7 +216,11 @@ function handleDocumentVisibilityChange(): void {
   repaintVisibleBadgesAndResume();
 }
 
-function createBadgeController(kind: BadgeKind, cssSize: number): BadgeController {
+function createBadgeController(
+  kind: BadgeKind,
+  cssSize: number,
+  showShadow: boolean,
+): BadgeController {
   const runtime = kind === 'bot' ? null : ensureRuntime();
   const canvas = document.createElement('canvas');
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_BADGE_DPR);
@@ -228,6 +235,7 @@ function createBadgeController(kind: BadgeKind, cssSize: number): BadgeControlle
     canvas,
     ctx2d,
     cssSize,
+    showShadow,
     visible: true,
     spinning: false,
     spinStartTs: 0,
@@ -264,20 +272,29 @@ function createBadgeController(kind: BadgeKind, cssSize: number): BadgeControlle
   return ctrl;
 }
 
-function getBadgeController(kind: BadgeKind, cssSize?: number): BadgeController {
+function getBadgeController(
+  kind: BadgeKind,
+  cssSize?: number,
+  showShadow?: boolean,
+): BadgeController {
   const existing = controllers[kind];
   if (existing) {
-    if (cssSize !== undefined && !existing.contextLost && existing.cssSize !== cssSize) {
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_BADGE_DPR);
-      const pxSize = Math.round(cssSize * dpr);
-      existing.cssSize = cssSize;
-      existing.canvas.width = pxSize;
-      existing.canvas.height = pxSize;
+    const sizeChanged = cssSize !== undefined && existing.cssSize !== cssSize;
+    const shadowChanged = showShadow !== undefined && existing.showShadow !== showShadow;
+    if (!existing.contextLost && (sizeChanged || shadowChanged)) {
+      if (sizeChanged) {
+        const dpr = Math.min(window.devicePixelRatio || 1, MAX_BADGE_DPR);
+        const pxSize = Math.round(cssSize * dpr);
+        existing.cssSize = cssSize;
+        existing.canvas.width = pxSize;
+        existing.canvas.height = pxSize;
+      }
+      if (shadowChanged) existing.showShadow = showShadow;
       existing.render();
     }
     return existing;
   }
-  const created = createBadgeController(kind, cssSize ?? BADGE_CSS_SIZE);
+  const created = createBadgeController(kind, cssSize ?? BADGE_CSS_SIZE, showShadow ?? true);
   controllers[kind] = created;
   if (kind === 'bot') {
     if (desiredBotWorking && !isReducedMotion() && !document.hidden) {
@@ -375,11 +392,15 @@ export function isBadgeContextLost(kind: BadgeKind): boolean {
 export function attachBadgeCanvas(
   kind: BadgeKind,
   slot: HTMLElement,
-  options?: { readonly cssSize?: number },
+  options?: { readonly cssSize?: number; readonly showShadow?: boolean },
 ): boolean {
   if (typeof document === 'undefined') return false;
   ensureVisibilityListener();
-  const ctrl = getBadgeController(kind, options?.cssSize ?? BADGE_CSS_SIZE);
+  const ctrl = getBadgeController(
+    kind,
+    options?.cssSize ?? BADGE_CSS_SIZE,
+    options?.showShadow ?? true,
+  );
   if (!ctrl.ctx2d || ctrl.contextLost) return false;
   ctrl.visible = true;
   if (ctrl.canvas.parentElement !== slot) {

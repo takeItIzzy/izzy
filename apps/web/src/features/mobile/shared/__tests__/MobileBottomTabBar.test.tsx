@@ -37,8 +37,8 @@ describe('MobileBottomTabBar', () => {
     expect(html).toContain('任务');
     expect(html).toContain('工作流');
     expect(html).toContain('data-mobile-butler-btn=""');
-    expect(html).toContain('translate-y-[2px]');
-    expect(html).toContain('width:66px;height:66px');
+    expect(html).not.toContain('translate-y-[2px]');
+    expect(html).toContain('width:64px;height:64px');
   });
 
   it('falls back only the three WebGL badges while keeping bot slot on WebGL context loss', () => {
@@ -56,7 +56,7 @@ describe('MobileBottomTabBar', () => {
 
     expect(html.match(/<svg/g)?.length).toBe(3);
     const butlerMarkup = html.slice(html.indexOf('data-mobile-butler-btn=""'));
-    expect(butlerMarkup).toContain('width:66px;height:66px');
+    expect(butlerMarkup).toContain('width:64px;height:64px');
     expect(butlerMarkup).not.toContain('<svg');
   });
 
