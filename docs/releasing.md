@@ -14,6 +14,41 @@ Izzy 采用 **单主干（Trunk-Based Development）** 模式：不维护长期 
    pnpm install:mac
    ```
 
+### 可选：本地稳定签名以保留 macOS 系统权限
+
+默认情况下，`package-mac.mjs` 使用 ad-hoc 签名（`codesign --sign -`），零配置且不会读取本机钥匙串。但由于 ad-hoc 产物每次重装都会改变 `cdhash`，macOS TCC 会将其视为新应用并要求重新授予文稿、桌面、下载、本地网络、麦克风、通知等权限。
+
+如需在本地反复重装时保留系统权限，可显式指定一张稳定的代码签名证书（通过 `@electron/osx-sign` 与 `apps/desktop/entitlements.mac.plist` 签名，且不会修改仓库配置）：
+
+1. **在 `~/.zshrc` 中持久化配置（跨所有 git worktree 生效、不入库）**：
+   ```bash
+   export IZZY_CODESIGN_IDENTITY="Developer ID Application: <Your Name> (<TEAM_ID>)"
+   # 或 Apple Development 证书：
+   # export IZZY_CODESIGN_IDENTITY="Apple Development: <Your Name> (<TEAM_ID>)"
+   # 或下方的免费本地自签名证书：
+   # export IZZY_CODESIGN_IDENTITY="Izzy Local Dev"
+   ```
+   也支持单次命令行覆盖（优先级高于环境变量，传入 `-` 或 `ad-hoc` 可强制回退为 ad-hoc）：
+   ```bash
+   pnpm --filter @izzy/desktop package:mac -- --sign-identity "Izzy Local Dev"
+   pnpm --filter @izzy/desktop package:mac -- --sign-identity -
+   ```
+
+2. **无付费 Apple 开发者账号时创建免费本地自签名证书**：
+   1. 打开「钥匙串访问」→ 菜单栏「钥匙串访问」→「证书助理」→「创建证书…」。
+   2. 名称填写 `Izzy Local Dev`，身份类型选「自签名根证书」，证书类型选「代码签名」，创建到「登录」钥匙串。
+   3. 双击该证书展开「信任」，将「代码签名」设为「始终信任」，然后运行 `security find-identity -v -p codesigning` 确认已列出有效签名身份。
+
+3. **签名参数默认值与环境变量覆盖**：
+   - `Developer ID Application:` 证书默认开启 Hardened Runtime 并使用 Apple TSA 时间戳。
+   - 其他证书（含 `Apple Development` 与本地自签名证书）默认关闭 Hardened Runtime 且 `timestamp: 'none'`，避免离线或非 Apple 证书被 TSA 拒绝。
+   - 如需覆盖默认行为，可设置：
+     - `IZZY_CODESIGN_TIMESTAMP=none`（离线或自定义 TSA URL）
+     - `IZZY_CODESIGN_HARDENED_RUNTIME=1` / `0`（显式开关 Hardened Runtime）
+     - `IZZY_CODESIGN_KEYCHAIN=/path/to/login.keychain-db`（指定钥匙串路径）
+
+> 首次从 ad-hoc 切换至稳定证书后，macOS 仍会要求重新授权一次系统权限；此后使用同一证书重装将保持既有授权。
+
 ## 2. 合入 `main`
 
 确认本地自用稳定后，先执行检查与测试，再合入 `main` 并推送：

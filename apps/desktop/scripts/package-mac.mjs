@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { packager } from '@electron/packager';
+import { buildPackagerOsxSignOptions, resolveMacSigningConfig } from './mac-signing.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -296,6 +297,8 @@ async function main() {
     throw new Error('package-mac.mjs must be run on macOS');
   }
 
+  const signingConfig = resolveMacSigningConfig(process.argv, process.env);
+  const entitlementsPlist = path.join(desktopDir, 'entitlements.mac.plist');
   const mainCjs = path.join(desktopDir, 'dist/main.cjs');
   const preloadCjs = path.join(desktopDir, 'dist/preload.cjs');
   const daemonCjs = path.join(repoRoot, 'apps/daemon/dist/index.cjs');
@@ -311,10 +314,21 @@ async function main() {
     assertExists(daemonSchema, 'daemon schema'),
     assertExists(webIndex, 'web dist'),
     assertExists(iconIcns, 'mac icon'),
+    ...(signingConfig.mode === 'identity'
+      ? [assertExists(entitlementsPlist, 'mac entitlements plist')]
+      : []),
     ...REQUIRED_THIRD_PARTY_LICENSE_FILES.map((file) =>
       assertExists(path.join(desktopDir, 'licenses', file), `third-party license (${file})`),
     ),
   ]);
+
+  if (signingConfig.mode === 'identity') {
+    console.log(
+      `Signing mode: identity (${signingConfig.identity}, hardenedRuntime=${signingConfig.hardenedRuntime}, timestamp=${signingConfig.timestamp ?? 'apple-default'})`,
+    );
+  } else {
+    console.log('Signing mode: ad-hoc');
+  }
 
   const desktopPkg = JSON.parse(await fs.readFile(path.join(desktopDir, 'package.json'), 'utf8'));
   const electronPkg = JSON.parse(
@@ -382,7 +396,7 @@ async function main() {
       overwrite: true,
       icon: iconIcns,
       extraResource: [stageResourcesDaemonDir, stageResourcesWebDir],
-      osxSign: false,
+      osxSign: buildPackagerOsxSignOptions(signingConfig, entitlementsPlist),
       extendInfo: {
         CFBundleDisplayName: APP_NAME,
         NSLocalNetworkUsageDescription:
@@ -406,9 +420,13 @@ async function main() {
       ),
     );
 
-    await execFileAsync('codesign', ['--force', '--deep', '--sign', '-', builtAppPath]);
-    await execFileAsync('codesign', ['--verify', '--deep', '--strict', builtAppPath]);
-    console.log(`Packaged and signed: ${builtAppPath}`);
+    if (signingConfig.mode === 'adhoc') {
+      await execFileAsync('codesign', ['--force', '--deep', '--sign', '-', builtAppPath]);
+      await execFileAsync('codesign', ['--verify', '--deep', '--strict', builtAppPath]);
+      console.log(`Packaged and signed (ad-hoc): ${builtAppPath}`);
+    } else {
+      console.log(`Packaged and signed (${signingConfig.identity}): ${builtAppPath}`);
+    }
 
     if (shouldInstall) {
       const { reopened } = await installToApplications(builtAppPath);
