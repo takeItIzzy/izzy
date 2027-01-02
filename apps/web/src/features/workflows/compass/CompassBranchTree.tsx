@@ -1,6 +1,7 @@
 import { isSubworkflowNode, type WorkflowNodeRunStatus, type WorkflowRun } from '@izzy/shared';
 import { Check, ChevronRight, Circle, LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { resolveWorkflowProgressDisplay } from '@/features/workflows/inlineWorkflowCardHelpers';
 import {
   resolveDeepAttention,
   selectSubworkflowRuntimeSummary,
@@ -119,6 +120,13 @@ export function CompassBranchTree({
 
         if (isSub && childRun) {
           const isChildViewed = childRun.id === viewedRunId;
+          const progress = resolveWorkflowProgressDisplay({
+            run: childRun,
+            doneCount: subSummary?.completedCount ?? 0,
+            totalCount: subSummary?.totalCount ?? 0,
+            completedExitLabel: subSummary?.completedExitLabel,
+            partialCompletedFallback: 'label',
+          });
           return (
             <div
               key={node.id}
@@ -150,9 +158,17 @@ export function CompassBranchTree({
                     <span className="truncate">{node.title}</span>
                   </span>
                   {!isExpanded ? (
-                    <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground/45 tabular-nums">
-                      {subSummary?.completedCount ?? 0}/{subSummary?.totalCount ?? 0}
-                    </span>
+                    progress.kind === 'exit' ? (
+                      <span className="max-w-[76px] shrink-0 truncate rounded-full bg-workflow-soft/80 px-1.5 text-[9px] font-medium text-workflow-text">
+                        {progress.label}
+                      </span>
+                    ) : (
+                      <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground/45 tabular-nums">
+                        {progress.kind === 'count'
+                          ? `${progress.done}/${progress.total}`
+                          : progress.label}
+                      </span>
+                    )
                   ) : null}
                 </Button>
                 <Button

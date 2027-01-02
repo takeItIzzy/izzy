@@ -4,6 +4,7 @@ import { ArrowRight, ChevronDown, GitBranch, Workflow } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CompassBranchTree, StatusNodeDot } from '@/features/workflows/compass/CompassBranchTree';
 import { resolveCompassCta } from '@/features/workflows/compass/WorkflowCompass';
+import { resolveWorkflowProgressDisplay } from '@/features/workflows/inlineWorkflowCardHelpers';
 import {
   resolveDeepAttention,
   selectRunAncestryPath,
@@ -127,10 +128,10 @@ export function MobileWorkflowCompassOverlay({
 
   if (!rootRun || !viewedRun) return null;
 
-  const doneCount = viewedRun.graph.nodes.filter(
-    (n) => viewedRun.nodeStates[n.id]?.status === 'done',
-  ).length;
-  const totalCount = viewedRun.graph.nodes.length;
+  const progress = resolveWorkflowProgressDisplay({
+    run: viewedRun,
+    partialCompletedFallback: 'label',
+  });
   const shortRunName = viewedRun.name.replace(/与验证$|子流$/, '');
 
   const handleCtaClick = () => {
@@ -179,7 +180,7 @@ export function MobileWorkflowCompassOverlay({
         {mode === 'graph' ? (
           <>
             <span className="font-mono text-[11px] font-semibold tabular-nums">
-              {doneCount}/{totalCount}
+              {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
             </span>
             {deepAttention ? (
               <span
@@ -246,8 +247,15 @@ export function MobileWorkflowCompassOverlay({
               <span className="truncate">{rootRun.name}</span>
             </Button>
 
-            <span className="shrink-0 font-mono text-[10px] font-medium text-muted-foreground/60 tabular-nums">
-              {doneCount}/{totalCount}
+            <span
+              className={cn(
+                'shrink-0',
+                progress.kind === 'exit'
+                  ? 'max-w-[92px] truncate rounded-full bg-workflow-soft/80 px-1.5 text-[9.5px] font-medium text-workflow-text'
+                  : 'font-mono text-[10px] font-medium text-muted-foreground/60 tabular-nums',
+              )}
+            >
+              {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
             </span>
           </div>
 

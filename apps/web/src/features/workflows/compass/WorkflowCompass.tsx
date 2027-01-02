@@ -9,6 +9,7 @@ import {
   measureRelativeRects,
   prefersReducedMotion,
 } from '@/features/workflows/workflowFlipMotion';
+import { resolveWorkflowProgressDisplay } from '@/features/workflows/inlineWorkflowCardHelpers';
 import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
 import { resolveNodeAttention } from '@/features/workflows/workflowNodeAttention';
 import { escapeAttrValue } from '@/features/workflows/workflowTabGrouping';
@@ -157,10 +158,8 @@ export function WorkflowCompass({
             viewedRun.nodeStates[n.id]?.sessionIds.includes(focusedSessionId),
           )
         : undefined;
-    if (!matchedNode) return null;
-    const ns = viewedRun.nodeStates[matchedNode.id];
-    if (!ns) return null;
-    return { run: viewedRun, node: matchedNode, ns };
+    const ns = matchedNode ? viewedRun.nodeStates[matchedNode.id] : undefined;
+    return matchedNode && ns ? { run: viewedRun, node: matchedNode, ns } : null;
   }, [focusedNodeId, focusedSessionId, viewedRun]);
 
   const ctaState = useMemo(() => (viewedRun ? resolveCompassCta(viewedRun) : null), [viewedRun]);
@@ -312,10 +311,10 @@ export function WorkflowCompass({
 
   if (!rootRun || !viewedRun) return null;
 
-  const doneCount = viewedRun.graph.nodes.filter(
-    (n) => viewedRun.nodeStates[n.id]?.status === 'done',
-  ).length;
-  const totalCount = viewedRun.graph.nodes.length;
+  const progress = resolveWorkflowProgressDisplay({
+    run: viewedRun,
+    partialCompletedFallback: 'label',
+  });
   const shortRunName = viewedRun.name.replace(/与验证$|子流$/, '');
 
   const handleCtaClick = () => {
@@ -365,8 +364,15 @@ export function WorkflowCompass({
           <span className="truncate">{rootRun.name}</span>
         </Button>
 
-        <span className="shrink-0 font-mono text-[10px] font-medium text-muted-foreground/55 tabular-nums">
-          {doneCount}/{totalCount}
+        <span
+          className={cn(
+            'shrink-0',
+            progress.kind === 'exit'
+              ? 'max-w-[92px] truncate rounded-full bg-workflow-soft/80 px-1.5 text-[9.5px] font-medium text-workflow-text'
+              : 'font-mono text-[10px] font-medium text-muted-foreground/55 tabular-nums',
+          )}
+        >
+          {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
         </span>
       </div>
 

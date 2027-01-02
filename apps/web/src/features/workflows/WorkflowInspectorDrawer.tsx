@@ -151,6 +151,7 @@ export function WorkflowInspectorDrawer() {
         nodeState={ns}
         attention={attention}
         isCompleted={isCompleted}
+        isRunCompleted={run?.status === 'completed'}
         canDeleteNode={canDeleteNode}
         hasRun={Boolean(run)}
         showTemplateHeader={showTemplateInfo}

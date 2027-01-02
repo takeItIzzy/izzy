@@ -23,6 +23,10 @@ import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
 import { Button } from '@/components/ui/button';
+import {
+  extractWorkflowGoalSubtitle,
+  resolveWorkflowProgressDisplay,
+} from '@/features/workflows/inlineWorkflowCardHelpers';
 import { cn } from '@/lib/utils';
 
 export interface WorkflowPeekTurnListProps {
@@ -163,20 +167,25 @@ function PeekTurnCapsule({
   if (item.type === 'workflow_run_ref') {
     const child = workflowRunsById[item.runId];
     if (!child) return null;
-    const done = child.graph.nodes.filter((n) => child.nodeStates[n.id]?.status === 'done').length;
+    const progress = resolveWorkflowProgressDisplay({
+      run: child,
+      partialCompletedFallback: 'label',
+    });
+    const goalSubtitle = extractWorkflowGoalSubtitle(child.goal, child.name);
     return (
       <Button
         type="button"
         variant="ghost"
         size="xs"
         data-peek-capsule="subworkflow"
+        title={goalSubtitle ? `${child.name} — ${goalSubtitle}` : child.name}
         onClick={() => onDrillIntoRun?.(child.id)}
         className="h-6 max-w-full gap-1.5 rounded-full border border-workflow/25 bg-workflow-soft/75 px-2.5 text-[11px] font-medium text-workflow-text hover:bg-workflow-soft"
       >
         <Layers className="size-3 shrink-0" />
         <span className="truncate">{child.name}</span>
         <span className="font-mono text-[10px] opacity-80 tabular-nums">
-          {done}/{child.graph.nodes.length}
+          {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
         </span>
         <ChevronRight className="size-3 shrink-0" />
       </Button>

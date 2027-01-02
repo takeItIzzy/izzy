@@ -13,6 +13,7 @@ import {
   InlineWorkflowStepGlyph,
   resolveStatusMeta,
   resolveStepState,
+  resolveWorkflowProgressDisplay,
   SHADOW_CLASS_BY_TONE,
 } from '@/features/workflows/inlineWorkflowCardHelpers';
 import {
@@ -72,6 +73,13 @@ export function MobileSubworkflowCard({
   const totalCount =
     subSummary && subSummary.totalCount > 0 ? subSummary.totalCount : innerNodes.length;
   const completedCount = subSummary?.completedCount ?? 0;
+  const progress = resolveWorkflowProgressDisplay({
+    run: activeChildRun,
+    doneCount: completedCount,
+    totalCount,
+    completedExitLabel: subSummary?.completedExitLabel,
+    partialCompletedFallback: 'hide',
+  });
   const canDrill = Boolean(activeChildRun);
 
   useEffect(() => {
@@ -149,15 +157,15 @@ export function MobileSubworkflowCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {subSummary?.completedExitLabel ? (
+            {progress.kind === 'exit' ? (
               <span className="inline-flex h-[18px] max-w-[104px] items-center rounded-full bg-workflow-soft/80 px-2 text-[10px] font-medium text-workflow-text">
-                <span className="truncate">{subSummary.completedExitLabel}</span>
+                <span className="truncate">{progress.label}</span>
               </span>
-            ) : (
+            ) : progress.kind === 'count' ? (
               <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                {completedCount}/{totalCount}
+                {progress.done}/{progress.total}
               </span>
-            )}
+            ) : null}
             {canDrill ? (
               <ChevronRight
                 className="size-3.5 shrink-0 text-muted-foreground/80"
@@ -170,6 +178,10 @@ export function MobileSubworkflowCard({
         <div className="flex flex-col pt-0.5">
           {innerNodes.map((inner, idx) => {
             const step = resolveStepState(activeChildRun, inner);
+            const nextNode = innerNodes[idx + 1];
+            const nextSkipped = nextNode
+              ? resolveStepState(activeChildRun, nextNode).skipped
+              : false;
             const isLast = idx === innerNodes.length - 1;
             return (
               <div
@@ -186,7 +198,9 @@ export function MobileSubworkflowCard({
                       aria-hidden="true"
                       className={cn(
                         'my-0.5 min-h-2 w-[1.5px] flex-1 rounded-full motion-safe:transition-colors motion-safe:duration-300',
-                        step.status === 'done' ? 'bg-success/55' : 'bg-foreground/18',
+                        step.status === 'done' && !nextSkipped
+                          ? 'bg-success/55'
+                          : 'bg-foreground/18',
                       )}
                     />
                   ) : null}

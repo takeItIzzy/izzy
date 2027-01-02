@@ -102,9 +102,10 @@ export function resolveStepState(
   readonly status: WorkflowNodeVisualTone;
   readonly round: number;
   readonly statusLabel: string;
+  readonly skipped: boolean;
 } {
   if (!run) {
-    return { status: 'pending', round: 0, statusLabel: '待执行' };
+    return { status: 'pending', round: 0, statusLabel: '待执行', skipped: false };
   }
   const isAtLimitOrWait =
     run.currentNodeId === node.id &&
@@ -113,6 +114,7 @@ export function resolveStepState(
       run.status === 'stopped_without_handoff');
   const ns = run.nodeStates[node.id];
   const raw = ns?.status ?? 'pending';
+  const skipped = run.status === 'completed' && raw === 'pending';
   const status: WorkflowNodeVisualTone =
     isAtLimitOrWait || raw === 'waiting_subworkflow' ? 'waiting_input' : raw;
   const statusLabel = isAtLimitOrWait
@@ -131,8 +133,82 @@ export function resolveStepState(
             ? '等待子流'
             : raw === 'waiting_input'
               ? '待确认'
-              : '待执行';
-  return { status, round: ns?.round ?? 0, statusLabel };
+              : skipped
+                ? '已跳过'
+                : '待执行';
+  return { status, round: ns?.round ?? 0, statusLabel, skipped };
+}
+
+export type WorkflowProgressDisplay =
+  | { readonly kind: 'exit'; readonly label: string }
+  | { readonly kind: 'completed_label'; readonly label: '已完成' }
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'count'; readonly done: number; readonly total: number };
+
+export type WorkflowProgressLabelDisplay = Exclude<
+  WorkflowProgressDisplay,
+  { readonly kind: 'hidden' }
+>;
+
+export function resolveWorkflowProgressDisplay(opts: {
+  readonly run?: WorkflowRun | null;
+  readonly doneCount?: number;
+  readonly totalCount?: number;
+  readonly completedExitLabel?: string | null;
+  readonly partialCompletedFallback: 'label';
+}): WorkflowProgressLabelDisplay;
+export function resolveWorkflowProgressDisplay(opts: {
+  readonly run?: WorkflowRun | null;
+  readonly doneCount?: number;
+  readonly totalCount?: number;
+  readonly completedExitLabel?: string | null;
+  readonly partialCompletedFallback: 'hide';
+}): WorkflowProgressDisplay;
+export function resolveWorkflowProgressDisplay(opts: {
+  readonly run?: WorkflowRun | null;
+  readonly doneCount?: number;
+  readonly totalCount?: number;
+  readonly completedExitLabel?: string | null;
+  readonly partialCompletedFallback: 'hide' | 'label';
+}): WorkflowProgressDisplay {
+  const { run, completedExitLabel, partialCompletedFallback } = opts;
+  const exitLabel =
+    completedExitLabel?.trim() ||
+    (run?.completedExitId
+      ? (run.graph.exits?.find((ex) => ex.id === run.completedExitId)?.label ?? run.completedExitId)
+      : null);
+  if (exitLabel) return { kind: 'exit', label: exitLabel };
+  const total = opts.totalCount ?? run?.graph.nodes.length ?? 0;
+  const done =
+    opts.doneCount ??
+    (run ? run.graph.nodes.filter((n) => run.nodeStates[n.id]?.status === 'done').length : 0);
+  if (run?.status === 'completed' && total > 0 && done < total) {
+    return partialCompletedFallback === 'label'
+      ? { kind: 'completed_label', label: '已完成' }
+      : { kind: 'hidden' };
+  }
+  return { kind: 'count', done, total };
+}
+
+export function extractWorkflowGoalSubtitle(
+  goal: string | null | undefined,
+  runName: string,
+): string | null {
+  if (!goal) return null;
+  const firstLine = goal
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!firstLine) return null;
+  const cleaned = firstLine
+    .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, '')
+    .replace(/^(`|\*\*|__)(.*)\1$/, '$2')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim();
+  if (!cleaned || cleaned === runName.trim()) return null;
+  return cleaned;
 }
 
 export function getStepTitleClass(status: WorkflowNodeVisualTone): string {
@@ -188,7 +264,8 @@ export function resolveInlineWorkflowWindow(
   let startIndex: number;
 
   if (run.status === 'completed') {
-    startIndex = maxStart;
+    const lastDoneIdx = nodes.findLastIndex((n) => run.nodeStates[n.id]?.status === 'done');
+    startIndex = lastDoneIdx >= 0 ? Math.max(0, Math.min(lastDoneIdx - 1, maxStart)) : maxStart;
   } else {
     let anchorIndex = -1;
     if (run.currentNodeId) {

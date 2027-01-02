@@ -156,7 +156,9 @@ export function MobileAgentNodeCard({
                       ? `第 ${Math.max(1, roundCount)} 轮`
                       : status === 'waiting_input'
                         ? '待确认'
-                        : '待执行'}
+                        : run.status === 'completed'
+                          ? '已跳过'
+                          : '待执行'}
           </Badge>
         </div>
 

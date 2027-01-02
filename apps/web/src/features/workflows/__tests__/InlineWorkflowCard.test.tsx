@@ -379,6 +379,7 @@ describe('InlineWorkflowCard', () => {
       status: 'pending',
       round: 0,
       statusLabel: '待执行',
+      skipped: false,
     });
 
     const twoWin = resolveInlineWorkflowWindow(null, twoNodes);

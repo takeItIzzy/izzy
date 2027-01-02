@@ -10,7 +10,7 @@ import { AuraSurfaceLayer } from '@/components/patterns/aura/AuraSurfaceLayer';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { SHADOW_CLASS_BY_TONE } from './inlineWorkflowCardHelpers';
+import { resolveWorkflowProgressDisplay, SHADOW_CLASS_BY_TONE } from './inlineWorkflowCardHelpers';
 import styles from './InlineWorkflowCard.module.css';
 import { InlineWorkflowTimeline } from './InlineWorkflowTimeline';
 import {
@@ -84,6 +84,13 @@ export function WorkflowSubworkflowNodeCard({
   const eCount = activeChildRun?.graph.exits?.length ?? subTemplate?.graph.exits?.length ?? 0;
   const totalCount = subSummary && subSummary.totalCount > 0 ? subSummary.totalCount : nCount;
   const completedCount = subSummary?.completedCount ?? 0;
+  const progress = resolveWorkflowProgressDisplay({
+    run: activeChildRun,
+    doneCount: completedCount,
+    totalCount,
+    completedExitLabel: subSummary?.completedExitLabel,
+    partialCompletedFallback: 'hide',
+  });
   const templateMeta = eCount > 0 ? `${nCount} 节点 · ${eCount} 出口` : `${nCount} 节点`;
   const canDrill = Boolean(run && activeChildRun && onDrillIn);
 
@@ -202,25 +209,25 @@ export function WorkflowSubworkflowNodeCard({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                {run && subSummary?.completedExitLabel ? (
-                  <span className="inline-flex h-[18px] max-w-[104px] items-center rounded-full bg-workflow-soft/80 px-2 text-[10px] font-medium text-workflow-text">
-                    <span className="truncate">{subSummary.completedExitLabel}</span>
-                  </span>
-                ) : run ? (
-                  <span className="font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
-                    <span
-                      key={countTickState.ticked ? `done-${completedCount}` : 'done-init'}
-                      className={countTickState.ticked ? styles.countTick : undefined}
-                    >
-                      {completedCount}
-                    </span>
-                    /{totalCount}
-                  </span>
-                ) : (
+                {!run ? (
                   <span className="font-mono text-[10px] font-medium text-muted-foreground/85 tabular-nums">
                     {templateMeta}
                   </span>
-                )}
+                ) : progress.kind === 'exit' ? (
+                  <span className="inline-flex h-[18px] max-w-[104px] items-center rounded-full bg-workflow-soft/80 px-2 text-[10px] font-medium text-workflow-text">
+                    <span className="truncate">{progress.label}</span>
+                  </span>
+                ) : progress.kind === 'count' ? (
+                  <span className="font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                    <span
+                      key={countTickState.ticked ? `done-${progress.done}` : 'done-init'}
+                      className={countTickState.ticked ? styles.countTick : undefined}
+                    >
+                      {progress.done}
+                    </span>
+                    /{progress.total}
+                  </span>
+                ) : null}
 
                 {canDrill ? (
                   <ChevronRight
