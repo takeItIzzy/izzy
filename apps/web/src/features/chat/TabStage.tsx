@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TabSideChatPanel } from '@/features/sidechat/TabSideChatPanel';
-import { WorkflowCompass } from '@/features/workflows/compass/WorkflowCompass';
+import {
+  shouldCompactWorkflowCompass,
+  WorkflowCompass,
+} from '@/features/workflows/compass/WorkflowCompass';
 import {
   findRootRunId,
   parseWorkflowNodeRunLink,
@@ -163,6 +166,12 @@ export function TabStage({
     stageWidth - (sideChatOpen && !overlayMode ? effectiveWidth : 0),
   );
 
+  const compactChatCompass = Boolean(
+    chatCompassTarget &&
+    workspace &&
+    shouldCompactWorkflowCompass({ mode: 'chat', containerWidth: mainPaneWidth }),
+  );
+
   return (
     <div ref={stageRef} className="relative flex min-h-0 flex-1 overflow-x-clip">
       <div
@@ -183,7 +192,7 @@ export function TabStage({
           <WorkflowRunView runId={activeWorkflowRun.id} />
         ) : (
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <ChatView />
+            <ChatView topOverlayInset={compactChatCompass} />
             <Composer />
             {chatCompassTarget && workspace ? (
               <WorkflowCompass

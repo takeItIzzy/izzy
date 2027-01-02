@@ -6,8 +6,14 @@ import { INITIAL_ENTITIES_STATE } from '@/store/entitiesSlice';
 import { INITIAL_WORKFLOW_STORE_STATE } from '@/store/workflowStoreTypes';
 
 let capturedCompassProps: WorkflowCompassProps | undefined;
+let capturedChatTopOverlayInset: boolean | undefined;
 
-vi.mock('../ChatView', () => ({ ChatView: () => <div data-mock-chat-view="" /> }));
+vi.mock('../ChatView', () => ({
+  ChatView: (props: { readonly topOverlayInset?: boolean }) => {
+    capturedChatTopOverlayInset = props.topOverlayInset;
+    return <div data-mock-chat-view="" />;
+  },
+}));
 vi.mock('../Composer', () => ({ Composer: () => <div data-mock-composer="" /> }));
 vi.mock('@/features/sidechat/TabSideChatPanel', () => ({
   TabSideChatPanel: () => <div data-mock-side-chat="" />,
@@ -17,12 +23,17 @@ vi.mock('@/features/workflows/WorkflowRunView', () => ({
     <div data-mock-workflow-run-view={runId} />
   ),
 }));
-vi.mock('@/features/workflows/compass/WorkflowCompass', () => ({
-  WorkflowCompass: (props: WorkflowCompassProps) => {
-    capturedCompassProps = props;
-    return <div data-mock-workflow-compass={props.mode} />;
-  },
-}));
+vi.mock('@/features/workflows/compass/WorkflowCompass', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/workflows/compass/WorkflowCompass')>();
+  return {
+    ...actual,
+    WorkflowCompass: (props: WorkflowCompassProps) => {
+      capturedCompassProps = props;
+      return <div data-mock-workflow-compass={props.mode} />;
+    },
+  };
+});
 vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/useWorkbenchStore')>();
   const mockUseWorkbenchStore = Object.assign(
@@ -121,6 +132,7 @@ function makeSession(id: string, overrides: Partial<Session> = {}): Session {
 
 afterEach(() => {
   capturedCompassProps = undefined;
+  capturedChatTopOverlayInset = undefined;
   vi.restoreAllMocks();
   useWorkbenchStore.setState(initialState, true);
 });
@@ -144,6 +156,7 @@ describe('TabStage node-chat WorkflowCompass integration', () => {
     const freeHtml = renderToStaticMarkup(<TabStage />);
     expect(freeHtml).not.toContain('data-mock-workflow-compass');
     expect(capturedCompassProps).toBeUndefined();
+    expect(capturedChatTopOverlayInset).toBe(false);
 
     useWorkbenchStore.setState({
       activeWorkflowRunIdByWorkspace: { ws_1: 'wfr_root' },
@@ -195,6 +208,7 @@ describe('TabStage node-chat WorkflowCompass integration', () => {
     expect(capturedCompassProps!.focusedSessionId).toBe('ses_node');
     // Default stageWidth is 1000, non-overlay side chat width 360 -> 640
     expect(capturedCompassProps!.containerWidth).toBe(640);
+    expect(capturedChatTopOverlayInset).toBe(true);
 
     // onSelectNodeSession -> openWorkflowNodeSessionPreview (unpinned goes to preview slot)
     capturedCompassProps!.onSelectNodeSession('ses_sibling');

@@ -16,7 +16,15 @@ vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
 
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { MobileWorkflowCompassOverlay } from '@/features/mobile/workflows/MobileWorkflowCompassOverlay';
-import { resolveCompassCta, WorkflowCompass } from '../WorkflowCompass';
+import {
+  CHAT_COLUMN_MAX_WIDTH_PX,
+  DESKTOP_COMPASS_CARD_WIDTH_PX,
+  DESKTOP_COMPASS_EDGE_INSET_PX,
+  DESKTOP_COMPASS_MIN_GAP_PX,
+  resolveCompassCta,
+  WIDE_CHAT_THRESHOLD_PX,
+  WorkflowCompass,
+} from '../WorkflowCompass';
 
 const initialState = useWorkbenchStore.getState();
 
@@ -185,11 +193,18 @@ describe('WorkflowCompass', () => {
       onJumpToRun: vi.fn(),
     };
 
+    expect((WIDE_CHAT_THRESHOLD_PX - CHAT_COLUMN_MAX_WIDTH_PX) / 2).toBeGreaterThanOrEqual(
+      DESKTOP_COMPASS_CARD_WIDTH_PX + DESKTOP_COMPASS_EDGE_INSET_PX + DESKTOP_COMPASS_MIN_GAP_PX,
+    );
     expect(
-      renderToStaticMarkup(<WorkflowCompass {...base} mode="chat" containerWidth={1159} />),
+      renderToStaticMarkup(
+        <WorkflowCompass {...base} mode="chat" containerWidth={WIDE_CHAT_THRESHOLD_PX - 1} />,
+      ),
     ).toContain('data-workflow-compass-capsule=""');
     expect(
-      renderToStaticMarkup(<WorkflowCompass {...base} mode="chat" containerWidth={1160} />),
+      renderToStaticMarkup(
+        <WorkflowCompass {...base} mode="chat" containerWidth={WIDE_CHAT_THRESHOLD_PX} />,
+      ),
     ).toContain('data-workflow-compass-card=""');
 
     expect(

@@ -105,7 +105,12 @@ describe('Phase 3 render optimizations', () => {
       desktopHtml.match(/<div[^>]*data-chat-scroll="true"[^>]*>/)?.[0] ?? '';
     expect(desktopScrollerTag).toContain('overflow-x-hidden');
     expect(desktopScrollerTag).toContain('overflow-y-auto');
+    expect(desktopScrollerTag).toContain('py-5');
     assertTurnsNotDeferred(desktopHtml);
+
+    const insetHtml = renderToStaticMarkup(<ChatView topOverlayInset />);
+    const insetScrollerTag = insetHtml.match(/<div[^>]*data-chat-scroll="true"[^>]*>/)?.[0] ?? '';
+    expect(insetScrollerTag).toContain('pt-14 pb-5');
     assertTurnsNotDeferred(
       renderToStaticMarkup(
         <MobileChatStream

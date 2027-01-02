@@ -36,8 +36,27 @@ export interface WorkflowCompassProps {
   readonly onFocusAttentionNode?: (runId: string, nodeId: string, sessionId: string | null) => void;
 }
 
-const WIDE_CHAT_THRESHOLD_PX = 1160;
+export const CHAT_COLUMN_MAX_WIDTH_PX = 768; // matches ChatView `max-w-3xl`
+export const DESKTOP_COMPASS_CARD_WIDTH_PX = 244;
+export const DESKTOP_COMPASS_EDGE_INSET_PX = 16; // matches `right-4`
+export const DESKTOP_COMPASS_MIN_GAP_PX = 16;
+export const WIDE_CHAT_THRESHOLD_PX =
+  CHAT_COLUMN_MAX_WIDTH_PX +
+  2 * (DESKTOP_COMPASS_CARD_WIDTH_PX + DESKTOP_COMPASS_EDGE_INSET_PX + DESKTOP_COMPASS_MIN_GAP_PX);
 const NARROW_PEEK_THRESHOLD_PX = 920;
+
+export function shouldCompactWorkflowCompass(opts: {
+  readonly mode: 'graph' | 'chat';
+  readonly containerWidth: number;
+  readonly hasPeekOpen?: boolean;
+}): boolean {
+  return (
+    (opts.mode === 'chat' && opts.containerWidth < WIDE_CHAT_THRESHOLD_PX) ||
+    (opts.mode === 'graph' &&
+      Boolean(opts.hasPeekOpen) &&
+      opts.containerWidth < NARROW_PEEK_THRESHOLD_PX)
+  );
+}
 
 type CompassCtaState =
   | { readonly kind: 'advance'; readonly label: string; readonly edgeId?: string }
@@ -98,9 +117,11 @@ export function WorkflowCompass({
   const advanceWorkflowRun = useWorkbenchStore((s) => s.advanceWorkflowRun);
   const workflowRunsById = workflowRunsByIdProp ?? storeRunsById;
 
-  const shouldCompactToCapsule =
-    (mode === 'chat' && containerWidth < WIDE_CHAT_THRESHOLD_PX) ||
-    (mode === 'graph' && Boolean(hasPeekOpen) && containerWidth < NARROW_PEEK_THRESHOLD_PX);
+  const shouldCompactToCapsule = shouldCompactWorkflowCompass({
+    mode,
+    containerWidth,
+    hasPeekOpen,
+  });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [manualExpand, setManualExpand] = useState<Record<string, boolean>>({});
   const rootRef = useRef<HTMLDivElement>(null);

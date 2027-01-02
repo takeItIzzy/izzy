@@ -28,7 +28,7 @@ import { useWorktreeDiffStat } from './WorktreeDiffBadge';
 
 const EMPTY_TURNS: readonly Turn[] = [];
 
-export function ChatView() {
+export function ChatView({ topOverlayInset = false }: { readonly topOverlayInset?: boolean } = {}) {
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
   const turnsBySession = useWorkbenchStore((s) => s.turnsBySession);
@@ -406,7 +406,8 @@ export function ChatView() {
           onTouchStart={handleUserScrollIntent}
           onPointerDown={handleUserScrollIntent}
           className={cn(
-            'relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 focus:outline-none',
+            'relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none',
+            topOverlayInset ? 'pt-14 pb-5' : 'py-5',
             turns.length > 0 ? 'px-8 md:px-10' : 'px-4 md:px-6',
           )}
         >
