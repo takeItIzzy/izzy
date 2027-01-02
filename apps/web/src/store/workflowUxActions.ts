@@ -1,9 +1,17 @@
 import type { Session } from '@izzy/shared';
 import type { StoreApi } from 'zustand';
+import { daemonClient } from '@/api/daemonClient';
+import { reportSessionRead } from '@/api/wsSessionBridge';
+import { notifyToast } from '@/components/patterns/notifyToast';
+import {
+  findRootRunId,
+  selectRunAncestryPath,
+} from '@/features/workflows/workflowHierarchySelectors';
+import { resolveNodeTabLabel } from '@/features/workflows/workflowTabGrouping';
+import { upsertWorkspaceAndSession } from './entitiesSlice';
 import {
   clearWorkflowTabGroupPreviews,
   clearWorkspacePeekPatch,
-  executePinWorkflowNodeTab,
   resolveRememberedRunPath,
   resolveSessionRootRunId,
 } from './workflowTabMutations';
@@ -13,12 +21,6 @@ export {
   resolveRememberedRunPath,
   resolveSessionRootRunId,
 };
-import { reportSessionRead } from '@/api/wsSessionBridge';
-import {
-  findRootRunId,
-  selectRunAncestryPath,
-} from '@/features/workflows/workflowHierarchySelectors';
-import { resolveNodeTabLabel } from '@/features/workflows/workflowTabGrouping';
 import {
   resolveWorkspaceRightDrawerState,
   updateRightDrawerPrefsForMainCollapsed,
@@ -364,15 +366,59 @@ export function createWorkflowUxActions(
       void get().selectSessionTab(wsId, sessionId);
     },
 
-    pinWorkflowNodeTab: (workspaceId, rootRunId, sessionId) =>
-      executePinWorkflowNodeTab(
-        set,
-        get,
-        workspaceId,
-        rootRunId,
-        sessionId,
-        syncSubscribedSessions,
-      ),
+    /**
+     * Promotes a workflow node preview slot to a pinned tab via `daemonClient.reopenSession`
+     * without stealing focus from the workflow stage/peek card or clearing the slot on failure.
+     */
+    pinWorkflowNodeTab: async (workspaceId, rootRunId, sessionId) => {
+      const state = get();
+      if (state.workspacesById[workspaceId]?.status === 'archived') return;
+      const ses = state.sessionsById[sessionId];
+      if (!ses) return;
+
+      if (ses.closedAt !== undefined) {
+        const prevActiveMainId = resolveActiveMainSessionId({ ...state, workspaceId });
+        let res: Awaited<ReturnType<typeof daemonClient.reopenSession>>;
+        try {
+          res = await daemonClient.reopenSession(sessionId);
+        } catch (err) {
+          notifyToast('error', err instanceof Error ? err.message : '固定标签页失败');
+          return;
+        }
+        set((s) => {
+          const next = upsertWorkspaceAndSession(s, res.workspace, res.session);
+          const shouldPreserveActive = !Object.hasOwn(s.activeSessionIdByWorkspace, workspaceId);
+          const shouldClearPreview =
+            res.session.closedAt === undefined &&
+            s.workflowTabGroupByWorkspace[workspaceId]?.[rootRunId]?.previewSessionId === sessionId;
+          return {
+            ...next,
+            ...(shouldPreserveActive
+              ? {
+                  activeSessionIdByWorkspace: {
+                    ...s.activeSessionIdByWorkspace,
+                    [workspaceId]: prevActiveMainId,
+                  },
+                }
+              : {}),
+            ...(shouldClearPreview
+              ? clearWorkflowTabGroupPreviews(s, workspaceId, [rootRunId])
+              : {}),
+          };
+        });
+        syncSubscribedSessions?.();
+        return;
+      }
+
+      set((s) => {
+        if (
+          s.workflowTabGroupByWorkspace[workspaceId]?.[rootRunId]?.previewSessionId !== sessionId
+        ) {
+          return s;
+        }
+        return clearWorkflowTabGroupPreviews(s, workspaceId, [rootRunId]);
+      });
+    },
 
     closeWorkflowNodeGroupTab: async (workspaceId, rootRunId, sessionId) => {
       const state = get();

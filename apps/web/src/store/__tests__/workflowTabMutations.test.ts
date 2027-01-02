@@ -351,4 +351,94 @@ describe('workflowTabMutations (P1-1 and P1-2 regressions)', () => {
     expect(s.sessionsById['ses_a']?.closedAt).toBe(900);
     expect(s.activeWorkflowRunIdByWorkspace['ws_1']).toBe('wf_b');
   });
+
+  it('closes only visually-right free sessions on closeSessionTab(right) without touching newer pinned workflow nodes', async () => {
+    const wfLeft = makeRun('wf_left', 100);
+    const nodeNewer = makeSes('ses_node_newer', 500, { workflowNodeRunId: 'wf_left:n1' });
+    const freeLeft = makeSes('ses_free_1', 100, { kind: 'primary' });
+    const freeMid = makeSes('ses_free_2', 200, { kind: 'primary' });
+    const freeRight = makeSes('ses_free_3', 300, { kind: 'primary' });
+    vi.spyOn(daemonClient, 'listTurns').mockResolvedValue({ turns: [], hasMore: false });
+    vi.spyOn(daemonClient, 'listAnnotations').mockResolvedValue({ annotations: [] });
+    const closeSpy = vi.spyOn(daemonClient, 'closeSession').mockImplementation(async (sid) => ({
+      workspace: makeWs('ses_free_2'),
+      closedSessions: [{ ...freeRight, id: sid, closedAt: 900 }],
+    }));
+
+    seed({
+      sessionsById: {
+        ses_node_newer: nodeNewer,
+        ses_free_1: freeLeft,
+        ses_free_2: freeMid,
+        ses_free_3: freeRight,
+      },
+      primarySessionIdsByWorkspace: { ws_1: ['ses_free_1', 'ses_free_2', 'ses_free_3'] },
+      workflowRunsById: { wf_left: wfLeft },
+      openWorkflowRunTabsByWorkspace: { ws_1: ['wf_left'] },
+      activeSessionIdByWorkspace: { ws_1: 'ses_free_3' },
+      activeWorkflowRunIdByWorkspace: { ws_1: null },
+      draftTabByWorkspace: { ws_1: DRAFT_TAB },
+    });
+
+    await useWorkbenchStore.getState().closeSessionTab('ses_free_2', 'right');
+    expect(closeSpy.mock.calls).toEqual([['ses_free_3', { scope: 'single' }]]);
+    const s = useWorkbenchStore.getState();
+    expect(s.sessionsById['ses_node_newer']?.closedAt).toBeUndefined();
+    expect(s.sessionsById['ses_free_1']?.closedAt).toBeUndefined();
+    expect(s.sessionsById['ses_free_2']?.closedAt).toBeUndefined();
+    expect(s.sessionsById['ses_free_3']?.closedAt).toBe(900);
+    expect(s.draftTabByWorkspace['ws_1']).toBeUndefined();
+    expect(s.activeSessionIdByWorkspace['ws_1']).toBe('ses_free_2');
+
+    // When no free sessions lie to the right, closeSession is not called at all
+    closeSpy.mockClear();
+    seed({
+      sessionsById: { ses_node_newer: nodeNewer, ses_free_1: freeLeft },
+      primarySessionIdsByWorkspace: { ws_1: ['ses_free_1'] },
+      workflowRunsById: { wf_left: wfLeft },
+      openWorkflowRunTabsByWorkspace: { ws_1: ['wf_left'] },
+      activeSessionIdByWorkspace: { ws_1: 'ses_free_1' },
+      activeWorkflowRunIdByWorkspace: { ws_1: null },
+      draftTabByWorkspace: { ws_1: DRAFT_TAB },
+    });
+    await useWorkbenchStore.getState().closeSessionTab('ses_free_1', 'right');
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(useWorkbenchStore.getState().sessionsById['ses_node_newer']?.closedAt).toBeUndefined();
+    expect(useWorkbenchStore.getState().draftTabByWorkspace['ws_1']).toBeUndefined();
+  });
+
+  it('clears previewSlot on degraded tabOpen:false groups during closeSessionTab(others)', async () => {
+    const wfOpen = makeRun('wf_open', 100);
+    const wfDegraded = makeRun('wf_deg', 200, 200, { tabOpen: false });
+    const free = makeSes('ses_free', 50, { kind: 'primary' });
+    const degPrev = makeSes('ses_deg_prev', 250, {
+      workflowNodeRunId: 'wf_deg:n1',
+      closedAt: 400,
+    });
+    const patchTabSpy = vi.spyOn(workflowApi, 'patchRunTab').mockResolvedValue({
+      run: { ...wfOpen, tabOpen: false, updatedAt: 900 },
+    });
+    vi.spyOn(daemonClient, 'closeSession').mockResolvedValue({
+      workspace: makeWs('ses_free'),
+      closedSessions: [],
+    });
+
+    seed({
+      sessionsById: { ses_free: free, ses_deg_prev: degPrev },
+      primarySessionIdsByWorkspace: { ws_1: ['ses_free'] },
+      workflowRunsById: { wf_open: wfOpen, wf_deg: wfDegraded },
+      openWorkflowRunTabsByWorkspace: { ws_1: ['wf_open'] },
+      workflowTabGroupByWorkspace: { ws_1: { wf_deg: { previewSessionId: 'ses_deg_prev' } } },
+      activeSessionIdByWorkspace: { ws_1: 'ses_deg_prev' },
+      activeWorkflowRunIdByWorkspace: { ws_1: null },
+    });
+
+    await useWorkbenchStore.getState().closeSessionTab('ses_free', 'others');
+    expect(patchTabSpy).toHaveBeenCalledWith('wf_open', { open: false });
+    expect(patchTabSpy).not.toHaveBeenCalledWith('wf_deg', { open: false });
+    const s = useWorkbenchStore.getState();
+    expect(s.workflowTabGroupByWorkspace['ws_1']?.['wf_deg']?.previewSessionId).toBeNull();
+    expect(s.openWorkflowRunTabsByWorkspace['ws_1']).toBeUndefined();
+    expect(s.activeSessionIdByWorkspace['ws_1']).toBe('ses_free');
+  });
 });

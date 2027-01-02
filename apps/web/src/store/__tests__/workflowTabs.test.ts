@@ -247,7 +247,6 @@ describe('Workflow run rename and cross-type tab closing', () => {
     const closeSpy = vi
       .spyOn(daemonClient, 'closeSession')
       .mockResolvedValueOnce({ workspace: ws('ses_1'), closedSessions: [] })
-      .mockResolvedValueOnce({ workspace: ws(null), closedSessions: [] })
       .mockResolvedValueOnce({ workspace: ws(null), closedSessions: [{ ...s1, closedAt: 600 }] });
     const patchWsSpy = vi
       .spyOn(daemonClient, 'patchWorkspace')
@@ -270,6 +269,7 @@ describe('Workflow run rename and cross-type tab closing', () => {
     expect(useWorkbenchStore.getState().draftTabByWorkspace['ws_1']).toBeUndefined();
 
     seed({
+      workspacesById: { ws_1: ws(null) },
       sessionsById: { ses_1: s1 },
       primarySessionIdsByWorkspace: { ws_1: ['ses_1'] },
       workflowRunsById: { wf_1: wf1 },
@@ -295,7 +295,7 @@ describe('Workflow run rename and cross-type tab closing', () => {
     await useWorkbenchStore.getState().closeSessionTab('ses_1', 'single');
     expect(useWorkbenchStore.getState().activeSessionIdByWorkspace['ws_1']).toBeNull();
     expect(useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace['ws_1']).toBe('wf_1');
-    expect(closeSpy).toHaveBeenCalledTimes(3);
+    expect(closeSpy).toHaveBeenCalledTimes(2);
   });
 
   it('reopens closed workflow run optimistically on active workspace and views read-only on archived workspace', async () => {

@@ -13,7 +13,7 @@ import { findRootRunId } from '@/features/workflows/workflowHierarchySelectors';
 import { selectGroupedWorkspaceTabs } from '@/features/workflows/workflowTabGrouping';
 import { upsertSessionsIntoState, upsertWorkspaceAndSession } from './entitiesSlice';
 import { clearSessionUnread } from './sessionReadReducer';
-import { clearDraftTabState } from './sessionTabsSlice';
+import { clearDraftTabState } from './draftTabHelpers';
 import { resolveActiveMainSessionId, type WorkbenchState } from './storeTypes';
 import { markWorkflowRunTabsClosed, upsertWorkflowRunState } from './workflowEntitiesReducer';
 import type { WorkflowTabGroupClientState } from './workflowStoreTypes';
@@ -102,6 +102,19 @@ export interface CloseWorkflowRunTabPlan {
  * Computes workflow tab closing targets strictly in visual (`createdAt ASC, id ASC`) group order,
  * including degraded `hasChildren` groups, without touching pinned child tabs of kept groups.
  */
+function selectGroupedForWorkspace(state: WorkbenchState, workspaceId: string) {
+  return selectGroupedWorkspaceTabs({
+    workspaceId,
+    sessionsById: state.sessionsById,
+    primarySessionIds: state.primarySessionIdsByWorkspace[workspaceId],
+    workflowRunsById: state.workflowRunsById,
+    openWorkflowRunIds: state.openWorkflowRunTabsByWorkspace[workspaceId],
+    workflowTabGroupByRoot: state.workflowTabGroupByWorkspace[workspaceId],
+    activeWorkflowRunId: state.activeWorkflowRunIdByWorkspace[workspaceId] ?? null,
+    activeMainSessionId: resolveActiveMainSessionId({ ...state, workspaceId }),
+  });
+}
+
 export function resolveCloseWorkflowRunTabPlan(
   state: WorkbenchState,
   workspaceId: string,
@@ -110,16 +123,7 @@ export function resolveCloseWorkflowRunTabPlan(
 ): CloseWorkflowRunTabPlan | null {
   const activeMainSessionId = resolveActiveMainSessionId({ ...state, workspaceId });
   const currentActiveRunId = state.activeWorkflowRunIdByWorkspace[workspaceId] ?? null;
-  const grouped = selectGroupedWorkspaceTabs({
-    workspaceId,
-    sessionsById: state.sessionsById,
-    primarySessionIds: state.primarySessionIdsByWorkspace[workspaceId],
-    workflowRunsById: state.workflowRunsById,
-    openWorkflowRunIds: state.openWorkflowRunTabsByWorkspace[workspaceId],
-    workflowTabGroupByRoot: state.workflowTabGroupByWorkspace[workspaceId],
-    activeWorkflowRunId: currentActiveRunId,
-    activeMainSessionId,
-  });
+  const grouped = selectGroupedForWorkspace(state, workspaceId);
 
   const visibleRunIds = grouped.workflowGroups.map((g) => g.rootRun.id);
   const anchorIdx = visibleRunIds.indexOf(runId);
@@ -200,61 +204,33 @@ export function resolveCloseWorkflowRunTabPlan(
   };
 }
 
-/**
- * Promotes a workflow node preview slot to a pinned tab via `daemonClient.reopenSession` without
- * stealing focus from the workflow stage/peek card or clearing the preview slot on failure.
- */
-export async function executePinWorkflowNodeTab(
-  set: StoreSet,
-  get: StoreGet,
-  workspaceId: string,
-  rootRunId: string,
-  sessionId: string,
-  syncSubscribedSessions?: () => void,
-): Promise<void> {
-  const state = get();
-  if (state.workspacesById[workspaceId]?.status === 'archived') return;
-  const ses = state.sessionsById[sessionId];
-  if (!ses) return;
-
-  if (ses.closedAt !== undefined) {
-    const prevActiveMainId = resolveActiveMainSessionId({ ...state, workspaceId });
-    let res: Awaited<ReturnType<typeof daemonClient.reopenSession>>;
+async function closeSessionsSequentially(
+  sessionIds: readonly string[],
+  fallbackError: string,
+): Promise<{ readonly closedSessions: Session[]; readonly lastWorkspace: Workspace | null }> {
+  const closedSessions: Session[] = [];
+  let lastWorkspace: Workspace | null = null;
+  for (const sid of sessionIds) {
     try {
-      res = await daemonClient.reopenSession(sessionId);
+      const res = await daemonClient.closeSession(sid, { scope: 'single' });
+      closedSessions.push(...res.closedSessions);
+      lastWorkspace = res.workspace;
     } catch (err) {
-      notifyToast('error', err instanceof Error ? err.message : '固定标签页失败');
-      return;
+      notifyToast('error', err instanceof Error ? err.message : fallbackError);
     }
-    set((s) => {
-      const next = upsertWorkspaceAndSession(s, res.workspace, res.session);
-      const shouldPreserveActive = !Object.hasOwn(s.activeSessionIdByWorkspace, workspaceId);
-      const shouldClearPreview =
-        res.session.closedAt === undefined &&
-        s.workflowTabGroupByWorkspace[workspaceId]?.[rootRunId]?.previewSessionId === sessionId;
-      return {
-        ...next,
-        ...(shouldPreserveActive
-          ? {
-              activeSessionIdByWorkspace: {
-                ...s.activeSessionIdByWorkspace,
-                [workspaceId]: prevActiveMainId,
-              },
-            }
-          : {}),
-        ...(shouldClearPreview ? clearWorkflowTabGroupPreviews(s, workspaceId, [rootRunId]) : {}),
-      };
-    });
-    syncSubscribedSessions?.();
-    return;
   }
+  return { closedSessions, lastWorkspace };
+}
 
-  set((s) => {
-    if (s.workflowTabGroupByWorkspace[workspaceId]?.[rootRunId]?.previewSessionId !== sessionId) {
-      return s;
-    }
-    return clearWorkflowTabGroupPreviews(s, workspaceId, [rootRunId]);
-  });
+function mergeClosedSessions(
+  s: WorkbenchState,
+  closedSessions: readonly Session[],
+  closedIdSet: ReadonlySet<string>,
+  lastWorkspace: Workspace | null,
+) {
+  let next = closedSessions.length > 0 ? upsertSessionsIntoState(s, closedSessions) : s;
+  for (const cid of closedIdSet) next = clearSessionUnread(next, cid);
+  return lastWorkspace ? upsertWorkspaceAndSession(next, lastWorkspace) : next;
 }
 
 export async function executeCloseWorkflowRunTab(
@@ -315,37 +291,28 @@ export async function executeCloseWorkflowRunTab(
         notifyToast('error', err instanceof Error ? err.message : '关闭标签页失败');
       }
     } else {
-      for (const sid of plan.targetSessionIds) {
-        try {
-          const res = await daemonClient.closeSession(sid, { scope: 'single' });
-          closedSessions.push(...res.closedSessions);
-          lastWorkspace = res.workspace;
-        } catch (err) {
-          notifyToast('error', err instanceof Error ? err.message : '关闭标签页失败');
-        }
-      }
+      const res = await closeSessionsSequentially(plan.targetSessionIds, '关闭标签页失败');
+      closedSessions.push(...res.closedSessions);
+      lastWorkspace = res.lastWorkspace;
     }
 
     if (closedSessions.length === 0 && !lastWorkspace) return;
     const closedIdSet = new Set(closedSessions.map((c) => c.id));
     set((s) => {
-      let next = closedSessions.length > 0 ? upsertSessionsIntoState(s, closedSessions) : s;
-      for (const cid of closedIdSet) next = clearSessionUnread(next, cid);
-      if (lastWorkspace) next = upsertWorkspaceAndSession(next, lastWorkspace);
+      const next = mergeClosedSessions(s, closedSessions, closedIdSet, lastWorkspace);
       const curSelected = s.activeSessionIdByWorkspace[workspaceId];
       const shouldUpdateSelected =
         !Object.hasOwn(s.activeSessionIdByWorkspace, workspaceId) ||
         plan.useBulkAllClose ||
         (curSelected != null && closedIdSet.has(curSelected));
+      const nextSel = plan.useBulkAllClose ? null : (lastWorkspace?.activeSessionId ?? null);
       return {
         ...next,
         ...(shouldUpdateSelected
           ? {
               activeSessionIdByWorkspace: {
                 ...s.activeSessionIdByWorkspace,
-                [workspaceId]: plan.useBulkAllClose
-                  ? null
-                  : (lastWorkspace?.activeSessionId ?? null),
+                [workspaceId]: nextSel,
               },
             }
           : {}),
@@ -371,4 +338,117 @@ export async function executeCloseWorkflowRunTab(
       ? resolveActiveMainSessionId({ ...get(), workspaceId })
       : null;
   if (fallbackSesId) void get().ensureSessionHydrated(fallbackSesId);
+}
+
+export interface FreeSessionClosePlan {
+  readonly visibleGroupRootIds: readonly string[];
+  readonly patchWfTabs: readonly string[];
+  readonly isFreeSession: boolean;
+  readonly rightFreeSessionIds: readonly string[];
+}
+
+export function resolveFreeSessionClosePlan(
+  state: WorkbenchState,
+  sessionId: string,
+  scope: 'right' | 'others',
+): FreeSessionClosePlan {
+  const ses = state.sessionsById[sessionId];
+  if (!ses) {
+    return {
+      visibleGroupRootIds: [],
+      patchWfTabs: [],
+      isFreeSession: false,
+      rightFreeSessionIds: [],
+    };
+  }
+  const wsId = ses.workspaceId;
+  const grouped = selectGroupedForWorkspace(state, wsId);
+  const visibleGroupRootIds = grouped.workflowGroups.map((g) => g.rootRun.id);
+  const patchWfTabs = visibleGroupRootIds.filter((id) =>
+    Boolean(state.workflowRunsById[id]?.tabOpen),
+  );
+  if (scope === 'others') {
+    return { visibleGroupRootIds, patchWfTabs, isFreeSession: false, rightFreeSessionIds: [] };
+  }
+  const anchorIdx = grouped.freeSessions.findIndex((s) => s.id === sessionId);
+  const rightFreeSessionIds =
+    anchorIdx === -1
+      ? []
+      : grouped.freeSessions
+          .slice(anchorIdx + 1)
+          .filter((s) => s.closedAt === undefined)
+          .map((s) => s.id);
+  return { visibleGroupRootIds, patchWfTabs, isFreeSession: anchorIdx !== -1, rightFreeSessionIds };
+}
+
+export async function executeCloseRightFreeSessions(opts: {
+  readonly set: StoreSet;
+  readonly get: StoreGet;
+  readonly workspaceId: string;
+  readonly anchorSessionId: string;
+  readonly rightFreeSessionIds: readonly string[];
+  readonly wasDraftActive: boolean;
+  readonly onSyncSessions: () => void;
+  readonly onHydrateSession: (sessionId: string) => Promise<void>;
+}): Promise<void> {
+  const { set, get, workspaceId, anchorSessionId, rightFreeSessionIds, wasDraftActive } = opts;
+  const persistAnchorIfNeeded = async (wsActiveSessionId: string | null | undefined) => {
+    const ws = get().workspacesById[workspaceId];
+    if (ws?.status !== 'active' || wsActiveSessionId === anchorSessionId) return;
+    try {
+      const patched = await daemonClient.patchWorkspace(workspaceId, {
+        activeSessionId: anchorSessionId,
+      });
+      set((s) => upsertWorkspaceAndSession(s, patched.workspace));
+    } catch {
+      // Non-fatal persistence miss; keep UI selection intact
+    }
+  };
+
+  if (rightFreeSessionIds.length === 0) {
+    if (!wasDraftActive) return;
+    set((s) => ({
+      ...clearSessionUnread(s, anchorSessionId),
+      activeSessionIdByWorkspace: {
+        ...s.activeSessionIdByWorkspace,
+        [workspaceId]: anchorSessionId,
+      },
+      activeAnnotationPopover: null,
+    }));
+    opts.onSyncSessions();
+    await opts.onHydrateSession(anchorSessionId);
+    await persistAnchorIfNeeded(get().workspacesById[workspaceId]?.activeSessionId);
+    return;
+  }
+
+  const prevActiveMainId = resolveActiveMainSessionId({ ...get(), workspaceId });
+  const { closedSessions, lastWorkspace } = await closeSessionsSequentially(
+    rightFreeSessionIds,
+    '关闭标签页失败',
+  );
+  if (closedSessions.length === 0 && !lastWorkspace) return;
+  const closedIdSet = new Set(closedSessions.map((c) => c.id));
+  let focusMovedToAnchor = false;
+  set((s) => {
+    let next = mergeClosedSessions(s, closedSessions, closedIdSet, lastWorkspace);
+    const hasClientSel = Object.hasOwn(s.activeSessionIdByWorkspace, workspaceId);
+    const curSel = hasClientSel ? s.activeSessionIdByWorkspace[workspaceId] : prevActiveMainId;
+    focusMovedToAnchor = wasDraftActive || (curSel != null && closedIdSet.has(curSel));
+    if (focusMovedToAnchor) next = clearSessionUnread(next, anchorSessionId);
+    const nextSel = focusMovedToAnchor ? anchorSessionId : (prevActiveMainId ?? null);
+    return {
+      ...next,
+      ...(focusMovedToAnchor || !hasClientSel
+        ? {
+            activeSessionIdByWorkspace: { ...s.activeSessionIdByWorkspace, [workspaceId]: nextSel },
+          }
+        : {}),
+      activeAnnotationPopover: null,
+    };
+  });
+  opts.onSyncSessions();
+  if (focusMovedToAnchor) {
+    await opts.onHydrateSession(anchorSessionId);
+    await persistAnchorIfNeeded(lastWorkspace?.activeSessionId);
+  }
 }

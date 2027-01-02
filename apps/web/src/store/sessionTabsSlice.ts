@@ -27,6 +27,7 @@ import {
   type ModelPreference,
   type WorkbenchState,
 } from './storeTypes';
+import { executeCloseRightFreeSessions, resolveFreeSessionClosePlan } from './workflowTabMutations';
 import {
   clearMatchingPreviewSession,
   clearWorkflowTabGroupPreviews,
@@ -322,11 +323,12 @@ export function createSessionTabsSliceActions(
       const isOthers = scope === 'others';
       if (isOthers && (!ses || !ws || ws.status === 'archived')) return;
 
-      const patchWfTabs = isOthers
-        ? (state.openWorkflowRunTabsByWorkspace[ses!.workspaceId] ?? []).filter((id) =>
-            Boolean(state.workflowRunsById[id]),
-          )
-        : [];
+      const freeClosePlan =
+        ses && (isOthers || scope === 'right')
+          ? resolveFreeSessionClosePlan(state, sessionId, scope)
+          : null;
+      const patchWfTabs = isOthers && freeClosePlan ? freeClosePlan.patchWfTabs : [];
+      const previewGroupIds = isOthers && freeClosePlan ? freeClosePlan.visibleGroupRootIds : [];
       const wasDraftActive = Boolean(
         scope === 'right' &&
         ses &&
@@ -340,7 +342,7 @@ export function createSessionTabsSliceActions(
         set((s) => ({
           ...clearDraftTabState(s, wsId),
           ...markWorkflowRunTabsClosed(s, wsId, patchWfTabs),
-          ...clearWorkflowTabGroupPreviews(s, wsId, patchWfTabs),
+          ...clearWorkflowTabGroupPreviews(s, wsId, previewGroupIds),
           ...clearWorkspacePeekPatch(s, wsId),
           activeWorkflowRunIdByWorkspace: { ...s.activeWorkflowRunIdByWorkspace, [wsId]: null },
           activeSessionIdByWorkspace: { ...s.activeSessionIdByWorkspace, [wsId]: sessionId },
@@ -356,6 +358,19 @@ export function createSessionTabsSliceActions(
         }));
       } else if (scope === 'right' && ses && ws?.status === 'active') {
         set((s) => clearDraftTabState(s, ses.workspaceId));
+        if (freeClosePlan?.isFreeSession) {
+          await executeCloseRightFreeSessions({
+            set,
+            get,
+            workspaceId: ses.workspaceId,
+            anchorSessionId: sessionId,
+            rightFreeSessionIds: freeClosePlan.rightFreeSessionIds,
+            wasDraftActive,
+            onSyncSessions,
+            onHydrateSession,
+          });
+          return;
+        }
       }
 
       try {
