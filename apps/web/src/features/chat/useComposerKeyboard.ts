@@ -214,6 +214,7 @@ export function canFocusMainComposerFromStore(
     sessionsById: s.sessionsById,
     primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
     activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+    workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
   });
   const currentSession = currentMainSessionId ? s.sessionsById[currentMainSessionId] : undefined;
   const currentLoadedTurns = currentSession ? s.turnsBySession[currentSession.id] : undefined;

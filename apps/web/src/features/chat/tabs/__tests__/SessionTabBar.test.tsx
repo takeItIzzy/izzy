@@ -34,6 +34,37 @@ function makeSession(id: string, openedAt: number, overrides: Partial<Session> =
   };
 }
 
+function makeRun(id: string, overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  return {
+    id,
+    workspaceId: 'ws_1',
+    templateId: null,
+    seedSessionId: null,
+    parentRunId: null,
+    parentNodeId: null,
+    parentSessionId: null,
+    depth: 0,
+    roundInParent: null,
+    completedExitId: null,
+    name: 'Release Flow',
+    goal: '',
+    status: 'running',
+    currentNodeId: null,
+    graph: { nodes: [], edges: [] },
+    edgeTraversals: {},
+    lastTraversedEdgeId: null,
+    nodeStates: {},
+    limitEdgeId: null,
+    errorMessage: null,
+    pendingQuestionPrompt: null,
+    tabOpen: true,
+    createdAt: 100,
+    updatedAt: 100,
+    completedAt: null,
+    ...overrides,
+  };
+}
+
 describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
   it('partitions open tabs (openedAt ASC) and closed history tabs (closedAt DESC)', () => {
     const s1 = makeSession('ses_1', 100);
@@ -217,7 +248,9 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     expect(workflowNodeHtml).toContain('data-workflow-node-icon=""');
     expect(workflowNodeHtml).toContain('aria-label="工作流节点"');
     expect(workflowNodeHtml).toContain('text-workflow-text');
-    expect(workflowNodeHtml).not.toContain('rounded-full');
+    const iconSpan =
+      workflowNodeHtml.match(/<span[^>]*data-workflow-node-icon=""[^>]*>.*?<\/span>/)?.[0] ?? '';
+    expect(iconSpan).not.toContain('rounded-full');
     expect(workflowNodeHtml).not.toContain('>节点<');
 
     const waitingWorkflowNodeHtml = renderToStaticMarkup(
@@ -233,33 +266,7 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     expect(waitingWorkflowNodeHtml).toContain('text-warning');
     expect(waitingWorkflowNodeHtml).not.toContain('bg-warning');
 
-    const wfRun: WorkflowRun = {
-      id: 'wf_1',
-      workspaceId: 'ws_1',
-      templateId: null,
-      seedSessionId: null,
-      parentRunId: null,
-      parentNodeId: null,
-      parentSessionId: null,
-      depth: 0,
-      roundInParent: null,
-      completedExitId: null,
-      name: 'Release Flow',
-      goal: '',
-      status: 'waiting_input',
-      currentNodeId: null,
-      graph: { nodes: [], edges: [] },
-      edgeTraversals: {},
-      lastTraversedEdgeId: null,
-      nodeStates: {},
-      limitEdgeId: null,
-      errorMessage: null,
-      pendingQuestionPrompt: null,
-      tabOpen: true,
-      createdAt: 100,
-      updatedAt: 100,
-      completedAt: null,
-    };
+    const wfRun = makeRun('wf_1', { status: 'waiting_input' });
     const wfBarHtml = renderToStaticMarkup(
       <SessionTabBarView
         workspaceId="ws_1"
@@ -286,8 +293,9 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     const wfTabEnd = wfBarHtml.indexOf('</button>', wfTabStart);
     const wfTabHtml = wfBarHtml.slice(wfTabStart, wfTabEnd);
     expect(wfTabStart).toBeGreaterThan(-1);
-    expect(wfTabHtml).toContain('text-warning');
-    expect(wfTabHtml).not.toContain('rounded-full');
+    const wfTabIcon = wfTabHtml.match(/<svg[^>]*lucide-workflow[^>]*>/)?.[0] ?? '';
+    expect(wfTabIcon).toContain('text-warning');
+    expect(wfTabIcon).not.toContain('rounded-full');
 
     const draftWithWfOnlyHtml = renderToStaticMarkup(
       <SessionTabBarView
@@ -381,33 +389,7 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     expect(getWorkflowRunTabIconClass('stopped_without_handoff')).toBe('text-warning');
     expect(getWorkflowRunTabIconClass('paused')).toBe('text-muted-foreground');
 
-    const run: WorkflowRun = {
-      id: 'wfr_1',
-      workspaceId: 'ws_1',
-      templateId: null,
-      seedSessionId: null,
-      parentRunId: null,
-      parentNodeId: null,
-      parentSessionId: null,
-      depth: 0,
-      roundInParent: null,
-      completedExitId: null,
-      name: 'Release Flow',
-      goal: '',
-      status: 'running',
-      currentNodeId: null,
-      graph: { nodes: [], edges: [] },
-      edgeTraversals: {},
-      lastTraversedEdgeId: null,
-      nodeStates: {},
-      limitEdgeId: null,
-      errorMessage: null,
-      pendingQuestionPrompt: null,
-      tabOpen: true,
-      createdAt: 100,
-      updatedAt: 100,
-      completedAt: null,
-    };
+    const run = makeRun('wfr_1');
     const itemHtml = renderToStaticMarkup(
       <WorkflowRunTabItem run={run} active canClose onSelect={vi.fn()} onClose={vi.fn()} />,
     );
@@ -455,5 +437,54 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
       </WorkflowRunTabContextMenu>,
     );
     expect(menuHtml).toContain('Workflow Trigger');
+  });
+
+  it('renders grouped workflow trays, collapsed badges, dashed preview Pin/Close, and single active tab', () => {
+    const r1 = makeRun('wf_1', { name: 'Flow 1' });
+    const r2 = makeRun('wf_2', { name: 'Flow 2', status: 'waiting_input', createdAt: 200 });
+    const n1 = makeSession('ses_n1', 100, { kind: 'workflow_node', workflowNodeRunId: 'wf_1:a' });
+    const nPrev = makeSession('ses_prev', 200, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_1:b',
+      closedAt: 300,
+    });
+    const n2 = makeSession('ses_n2', 150, { kind: 'workflow_node', workflowNodeRunId: 'wf_2:a' });
+    const free = makeSession('ses_free', 50);
+    const html = renderToStaticMarkup(
+      <SessionTabBarView
+        workspaceId="ws_1"
+        isArchived={false}
+        openTabs={[n1, nPrev, n2, free]}
+        closedTabs={[]}
+        workflowRuns={[r1, r2]}
+        workflowTabGroupByRoot={{ wf_1: { previewSessionId: 'ses_prev' } }}
+        activeWorkflowRunId={null}
+        activeMainSessionId="ses_prev"
+        draftTabOpen={false}
+        pendingUserInputsBySession={{}}
+        unreadCompletedSessionIds={{}}
+        sideChatOpenBySession={{}}
+        onSelectSession={vi.fn()}
+        onPinNodeTab={vi.fn()}
+        onCloseNodeTab={vi.fn()}
+        onOpenDraftTab={vi.fn()}
+        onCloseDraftTab={vi.fn()}
+        onCloseSession={vi.fn()}
+        onReopenSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onToggleSideChat={vi.fn()}
+      />,
+    );
+    expect(html.indexOf('data-workflow-group="wf_1"')).toBeLessThan(
+      html.indexOf('data-workflow-group="wf_2"'),
+    );
+    expect(html.indexOf('data-workflow-group="wf_2"')).toBeLessThan(
+      html.indexOf('data-tab-anchor="free:ses_free"'),
+    );
+    expect(html).toContain('data-preview="true"');
+    expect(html).toContain('data-pin-node-tab="ses_prev"');
+    expect(html).toContain('data-close-node-tab="ses_prev"');
+    expect(html).toContain('data-collapsed-badge="1"');
+    expect(html.match(/data-active="true"/g)).toHaveLength(1);
   });
 });

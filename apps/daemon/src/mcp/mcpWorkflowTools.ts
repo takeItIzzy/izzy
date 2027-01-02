@@ -155,7 +155,7 @@ export const WORKFLOW_WRITE_MCP_TOOLS: readonly McpToolDefinition[] = [
         payload: {
           type: 'object',
           description:
-            'Action-specific payload: create_run { templateId?, graph?, name?, goal?, mode?: "draft"|"start", seedSessionId?, workspaceId?, summary?, artifactPaths?, artifactIds? }; start_run { runId, summary?, artifactPaths?, artifactIds? }; dispatch_subworkflow { templateId?, graph?, name?, goal, suspendParent? }; save_as_template { runId, name?, description? }.',
+            'Action-specific payload: create_run { templateId?, graph?, name?, goal?, mode?: "draft"|"start", seedSessionId?, workspaceId?, summary?, artifactPaths?, artifactIds? }; start_run { runId, summary?, artifactPaths?, artifactIds? }; dispatch_subworkflow { templateId?, graph?, name?, goal, suspendParent? } (pass a task-specific name when dispatching the same template multiple times); save_as_template { runId, name?, description? }.',
         },
       },
       required: ['action', 'payload'],
@@ -244,7 +244,7 @@ export async function buildWorkflowSchemaPayload(modelCatalogService: ModelCatal
       'sourceExitId may only be used on outgoing edges from kind="subworkflow" nodes.',
       'Nested templates must be acyclic with MAX_WORKFLOW_NESTING_DEPTH = 3 (depth 0, 1, 2).',
       'Bounded loops use maxTraversals on the looping edge plus explicit visible alternate edges (including targetExitId edges).',
-      'Use workflow_manage(action="dispatch_subworkflow", payload={ templateId?, graph?, name?, goal, suspendParent?=true }) from primary or workflow_node sessions to spawn a managed child run that wakes the caller on completion.',
+      'Use workflow_manage(action="dispatch_subworkflow", payload={ templateId?, graph?, name?, goal, suspendParent?=true }) from primary or workflow_node sessions to spawn a managed child run that wakes the caller on completion; when dispatching the same template multiple times, pass a task-specific name to distinguish each run.',
     ],
     availableModels: catalog.models.map((m) => ({
       provider: m.provider,

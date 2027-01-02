@@ -216,55 +216,49 @@ afterEach(() => {
 });
 
 describe('Mobile nested workflows parity', () => {
-  it('renders Glass Group subworkflow card with bubbled alert and Form A chip on root run without breadcrumb bar', () => {
+  it('renders single aura liquid-glass subworkflow card with borderless timeline and Form A chip on root run', () => {
     const child = makeChildRun();
     const root = makeRootWithSubworkflow(child);
     useWorkbenchStore.setState({
       workflowRunsById: { [root.id]: root, [child.id]: child },
+      workflowRunStackByWorkspace: { ws_test: [root.id] },
     });
 
-    const html = renderToStaticMarkup(
-      <MobileWorkflowRunScreen
-        runId={root.id}
-        onBack={() => {}}
-        onEnterNodeSession={() => {}}
-        onOpenArtifact={() => {}}
-        onOpenWorkflowRun={() => {}}
-      />,
-    );
+    const html = renderToStaticMarkup(<MobileWorkflowRunScreen rootRunId={root.id} />);
 
-    expect(html).not.toContain('data-mobile-breadcrumb-bar="true"');
+    expect(html).not.toContain('data-mobile-breadcrumb-bar');
+    expect(html).not.toContain('data-mobile-bubbled-alert');
+    expect(html).not.toContain('data-mobile-mini-step');
     expect(html).toContain('data-mobile-subworkflow-card="n_sub"');
-    expect(html).toContain('data-mobile-bubbled-alert="n_sub"');
-    expect(html).toContain('data-mobile-mini-step="c_dev"');
-    expect(html).toContain('data-mobile-mini-step="c_rev"');
+    expect(html).toContain('data-mobile-timeline-step="c_dev"');
+    expect(html).toContain('data-mobile-timeline-step="c_rev"');
     expect(html).toContain(`data-mobile-subflow-chip="${child.id}"`);
     expect(html).toContain('等待子流');
-    const trayStart = html.indexOf('data-mobile-subworkflow-card="n_sub"');
-    const firstMiniStart = html.indexOf('data-mobile-mini-step="c_dev"');
-    expect(html.slice(trayStart, firstMiniStart)).not.toContain('data-aura-surface');
+    const cardStart = html.indexOf('data-mobile-subworkflow-card="n_sub"');
+    const nextNodeStart = html.indexOf('data-mobile-node-card="n_dev_form_a"');
+    const cardSlice = html.slice(cardStart, nextNodeStart);
+    expect((cardSlice.match(/data-aura-surface=/g) ?? []).length).toBe(1);
   });
 
-  it('renders breadcrumb bar, paused_limit exit branch buttons, and exit fork without 命名出口 copy on child run', () => {
+  it('renders blurred parent backdrop, shared-anchor HUD pill, compass capsule, limit banner, exit fork, and sibling wing on child run', () => {
     const child = makeChildRun();
     const root = makeRootWithSubworkflow(child);
     useWorkbenchStore.setState({
       workflowRunsById: { [root.id]: root, [child.id]: child },
+      workflowRunStackByWorkspace: { ws_test: [root.id, child.id] },
     });
 
-    const html = renderToStaticMarkup(
-      <MobileWorkflowRunScreen
-        runId={child.id}
-        onBack={() => {}}
-        onEnterNodeSession={() => {}}
-        onOpenArtifact={() => {}}
-        onOpenWorkflowRun={() => {}}
-      />,
-    );
+    const html = renderToStaticMarkup(<MobileWorkflowRunScreen rootRunId={root.id} />);
 
-    expect(html).toContain('data-mobile-breadcrumb-bar="true"');
-    expect(html).toContain(`data-mobile-breadcrumb-item="${root.id}"`);
-    expect(html).toContain(`data-mobile-breadcrumb-item="${child.id}"`);
+    expect(html).not.toContain('data-mobile-breadcrumb-bar');
+    expect(html).not.toContain('回图');
+    expect(html).toContain('data-mobile-depth="1"');
+    expect(html).toContain(`data-mobile-parent-ghost="${root.id}"`);
+    expect(html).toContain('data-mobile-hud-pill=""');
+    expect(html).toContain('data-mobile-float-up=""');
+    expect(html).toContain(`data-hud-anchor="${root.id}"`);
+    expect(html).toContain(`data-hud-anchor="${child.id}"`);
+    expect(html).toContain('data-mobile-compass-capsule=""');
     expect(html).toContain('data-mobile-limit-banner="true"');
     expect(html).toContain('data-mobile-limit-branch-btn="ce_pass"');
     expect(html).toContain('走「审查通过」');
@@ -274,6 +268,7 @@ describe('Mobile nested workflows parity', () => {
     expect(html).toContain('data-mobile-exit-fork');
     expect(html).toContain('data-mobile-exit-capsule="exit_pass"');
     expect(html).toContain('data-mobile-exit-capsule="exit_arch"');
+    expect(html).toContain('data-mobile-wing="next"');
     expect(html).not.toContain('命名出口');
   });
 
@@ -282,17 +277,10 @@ describe('Mobile nested workflows parity', () => {
     const root = makeRootWithSubworkflow(child);
     useWorkbenchStore.setState({
       workflowRunsById: { [root.id]: root, [child.id]: child },
+      workflowRunStackByWorkspace: { ws_test: [root.id, child.id] },
     });
 
-    const html = renderToStaticMarkup(
-      <MobileWorkflowRunScreen
-        runId={child.id}
-        onBack={() => {}}
-        onEnterNodeSession={() => {}}
-        onOpenArtifact={() => {}}
-        onOpenWorkflowRun={() => {}}
-      />,
-    );
+    const html = renderToStaticMarkup(<MobileWorkflowRunScreen rootRunId={root.id} />);
 
     expect(html).toMatch(/data-mobile-exit-capsule="exit_pass"[^>]*data-exit-completed="true"/);
     expect(html).not.toMatch(/data-mobile-exit-capsule="exit_arch"[^>]*data-exit-completed="true"/);
@@ -333,32 +321,25 @@ describe('Mobile nested workflows parity', () => {
     expect(html).not.toContain('草稿');
   });
 
-  it('shows 待推进 on both bubbled alert and mini-step for stopped_without_handoff child run', () => {
+  it('shows 待推进 on subworkflow card status and timeline step for stopped_without_handoff child run', () => {
     const child = makeChildRun({ status: 'stopped_without_handoff', limitEdgeId: null });
     const root = makeRootWithSubworkflow(child);
     useWorkbenchStore.setState({
       workflowRunsById: { [root.id]: root, [child.id]: child },
+      workflowRunStackByWorkspace: { ws_test: [root.id] },
     });
 
-    const html = renderToStaticMarkup(
-      <MobileWorkflowRunScreen
-        runId={root.id}
-        onBack={() => {}}
-        onEnterNodeSession={() => {}}
-        onOpenArtifact={() => {}}
-        onOpenWorkflowRun={() => {}}
-      />,
-    );
+    const html = renderToStaticMarkup(<MobileWorkflowRunScreen rootRunId={root.id} />);
 
-    const alertStart = html.indexOf('data-mobile-bubbled-alert="n_sub"');
-    const miniStart = html.indexOf('data-mobile-mini-step="c_rev"');
+    const cardStart = html.indexOf('data-mobile-subworkflow-card="n_sub"');
+    const stepStart = html.indexOf('data-mobile-timeline-step="c_rev"');
     const nextNodeStart = html.indexOf('前端修补');
-    const alertSlice = html.slice(alertStart, html.indexOf('</div>', alertStart));
-    const miniSlice = html.slice(miniStart, nextNodeStart);
+    const headerSlice = html.slice(cardStart, html.indexOf('data-mobile-timeline-step="c_dev"'));
+    const stepSlice = html.slice(stepStart, nextNodeStart);
 
-    expect(alertSlice).toContain('待推进');
-    expect(alertSlice).not.toContain('待确认');
-    expect(miniSlice).toContain('待推进');
-    expect(miniSlice).not.toContain('待确认');
+    expect(headerSlice).toContain('待推进');
+    expect(headerSlice).not.toContain('待确认');
+    expect(stepSlice).toContain('待推进');
+    expect(stepSlice).not.toContain('待确认');
   });
 });

@@ -33,17 +33,10 @@ export function WorkflowInspectorDrawer() {
   const activeWorkflowRunId = useWorkbenchStore((s) =>
     resolveDisplayedWorkflowRunId(s, s.activeWorkspaceId),
   );
-  const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
   const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const activeSessionId = resolveActiveMainSessionId({
-    workspaceId: activeWorkspaceId,
-    workspacesById,
-    sessionsById,
-    primarySessionIdsByWorkspace,
-    activeSessionIdByWorkspace,
-  });
+  const activeSessionId = useWorkbenchStore((s) =>
+    resolveActiveMainSessionId({ ...s, workspaceId: activeWorkspaceId }),
+  );
   const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
   const workflowsById = useWorkbenchStore((s) => s.workflowsById);
   const workflowOrder = useWorkbenchStore((s) => s.workflowOrder);
@@ -158,6 +151,7 @@ export function WorkflowInspectorDrawer() {
         nodeState={ns}
         attention={attention}
         isCompleted={isCompleted}
+        isRunCompleted={run?.status === 'completed'}
         canDeleteNode={canDeleteNode}
         hasRun={Boolean(run)}
         showTemplateHeader={showTemplateInfo}

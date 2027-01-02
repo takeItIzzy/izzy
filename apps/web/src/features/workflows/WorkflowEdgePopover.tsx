@@ -70,11 +70,11 @@ export function WorkflowEdgePopover({
                 onPointerEnter={() => onHoverChange(true)}
                 onPointerLeave={() => onHoverChange(false)}
                 className={cn(
-                  'h-[20px] min-w-0 gap-1.5 rounded-full border px-2 text-[10px] font-medium tracking-[0.01em] transition-colors',
+                  'h-[20px] min-w-0 shrink gap-1.5 rounded-full border px-2 text-[10px] font-medium tracking-[0.01em] transition-colors',
                   kind === 'forward' ? 'max-w-[152px]' : 'max-w-[240px]',
                   open
-                    ? 'border-border-strong bg-card text-foreground shadow-card hover:bg-card aria-expanded:bg-card aria-expanded:text-foreground'
-                    : 'border-border/65 bg-card/90 text-secondary-foreground/85 shadow-none backdrop-blur-sm hover:border-border-strong hover:bg-card hover:text-foreground hover:shadow-card',
+                    ? 'border-border-strong bg-popover text-foreground shadow-card hover:bg-popover aria-expanded:bg-popover aria-expanded:text-foreground'
+                    : 'border-border/70 bg-popover/95 text-secondary-foreground/90 shadow-none backdrop-blur-sm hover:border-border-strong hover:bg-popover hover:text-foreground hover:shadow-card',
                 )}
               >
                 {isLoop ? <RotateCcw className="size-2.5 shrink-0 text-muted-foreground" /> : null}

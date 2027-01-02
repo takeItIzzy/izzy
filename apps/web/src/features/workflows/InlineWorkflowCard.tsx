@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { isSubworkflowNode } from '@izzy/shared';
 import { ArrowRight, Check, ChevronRight, Layers, Play, Workflow } from 'lucide-react';
 import { AuraSurfaceLayer } from '@/components/patterns/aura/AuraSurfaceLayer';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
@@ -8,17 +7,16 @@ import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigatio
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import {
-  getStepStatusTextClass,
-  getStepTitleClass,
-  InlineWorkflowStepGlyph,
+  extractWorkflowGoalSubtitle,
   resolveStatusMeta,
-  resolveStepState,
   resolveTone,
+  resolveWorkflowProgressDisplay,
   SHADOW_CLASS_BY_TONE,
   startDraftAndOpenIfNeeded,
 } from './inlineWorkflowCardHelpers';
 import styles from './InlineWorkflowCard.module.css';
 import { InlineWorkflowTimeline } from './InlineWorkflowTimeline';
+import { WorkflowCompactStepList } from './WorkflowCompactStepList';
 import {
   AURA_TONE_BY_NODE_TONE,
   CARD_BG_CLASS,
@@ -84,6 +82,7 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
   const openRun = () => {
     effectiveOpenRun(run.workspaceId, run.id);
   };
+  const goalSubtitle = extractWorkflowGoalSubtitle(run.goal, run.name);
 
   if (run.status === 'draft') {
     return (
@@ -135,6 +134,15 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
             </Button>
           </div>
         </div>
+        {goalSubtitle ? (
+          <p
+            data-inline-workflow-goal=""
+            title={goalSubtitle}
+            className="truncate text-[11.5px] leading-snug text-muted-foreground"
+          >
+            {goalSubtitle}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-1.5">
           {run.graph.nodes.map((node, idx) => {
             const isDone = run.nodeStates[node.id]?.status === 'done';
@@ -178,6 +186,12 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
   const innerNodes = run.graph.nodes;
   const doneCount = doneCountForHook;
   const totalCount = innerNodes.length;
+  const progress = resolveWorkflowProgressDisplay({
+    run,
+    doneCount,
+    totalCount,
+    partialCompletedFallback: 'hide',
+  });
 
   return (
     <div className={cn('relative my-2 w-full', !compact && 'max-w-[540px]')}>
@@ -229,7 +243,7 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
 
         <div className="relative z-10 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <Layers className="size-4 shrink-0 text-workflow-text" aria-hidden="true" />
               <span className="truncate text-[13.5px] leading-tight font-semibold tracking-[-0.02em] text-foreground">
                 {run.name}
@@ -252,15 +266,21 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                <span
-                  key={doneChanged ? `done-${doneCount}` : 'done-init'}
-                  className={doneChanged ? styles.countTick : undefined}
-                >
-                  {doneCount}
+              {progress.kind === 'exit' ? (
+                <span className="inline-flex h-[18px] max-w-[104px] items-center rounded-full bg-workflow-soft/80 px-2 text-[10px] font-medium text-workflow-text">
+                  <span className="truncate">{progress.label}</span>
                 </span>
-                /{totalCount}
-              </span>
+              ) : progress.kind === 'count' ? (
+                <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                  <span
+                    key={doneChanged ? `done-${progress.done}` : 'done-init'}
+                    className={doneChanged ? styles.countTick : undefined}
+                  >
+                    {progress.done}
+                  </span>
+                  /{progress.total}
+                </span>
+              ) : null}
               <ChevronRight
                 className={cn(
                   'size-3.5 shrink-0 text-muted-foreground/80',
@@ -272,69 +292,18 @@ export function InlineWorkflowCard({ runId, compact = false, onOpenRun }: Inline
             </div>
           </div>
 
+          {goalSubtitle ? (
+            <p
+              data-inline-workflow-goal=""
+              title={goalSubtitle}
+              className="-mt-1.5 truncate pl-[26px] text-[11.5px] leading-snug text-muted-foreground"
+            >
+              {goalSubtitle}
+            </p>
+          ) : null}
+
           {compact ? (
-            <div className="flex flex-col pt-0.5">
-              {innerNodes.map((inner, idx) => {
-                const step = resolveStepState(run, inner);
-                const isLast = idx === innerNodes.length - 1;
-                return (
-                  <div key={inner.id} className="flex items-stretch gap-2.5">
-                    <div className="flex w-4 shrink-0 flex-col items-center">
-                      <div className="flex h-6 shrink-0 items-center justify-center">
-                        <InlineWorkflowStepGlyph status={step.status} />
-                      </div>
-                      {!isLast ? (
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'my-0.5 min-h-3 w-[1.5px] flex-1 rounded-full motion-safe:transition-colors motion-safe:duration-300',
-                            step.status === 'done' ? 'bg-success/55' : 'bg-foreground/18',
-                          )}
-                        />
-                      ) : null}
-                    </div>
-                    <div
-                      className={cn(
-                        'flex min-w-0 flex-1 items-center justify-between gap-2',
-                        !isLast && 'pb-2.5',
-                      )}
-                    >
-                      <div className="flex h-6 min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'truncate text-[12.5px] leading-tight tracking-[-0.01em]',
-                            getStepTitleClass(step.status),
-                          )}
-                        >
-                          {inner.title}
-                        </span>
-                        {isSubworkflowNode(inner) ? (
-                          <Layers
-                            className="size-3 shrink-0 text-workflow-text/80"
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                      </div>
-                      <div className="flex h-6 shrink-0 items-center gap-1.5">
-                        {step.round > 0 ? (
-                          <span className="font-mono text-[10px] font-medium text-secondary-foreground/70">
-                            R{step.round}
-                          </span>
-                        ) : null}
-                        <span
-                          className={cn(
-                            'text-[11px] leading-none',
-                            getStepStatusTextClass(step.status),
-                          )}
-                        >
-                          {step.statusLabel}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <WorkflowCompactStepList run={run} nodes={innerNodes} />
           ) : (
             <InlineWorkflowTimeline run={run} />
           )}

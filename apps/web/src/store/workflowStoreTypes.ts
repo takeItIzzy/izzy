@@ -42,7 +42,54 @@ export type WorkflowInspectorTarget =
   | { readonly type: 'edge'; readonly id: string }
   | null;
 
-export interface WorkflowStoreState {
+export interface WorkflowTabGroupClientState {
+  readonly previewSessionId: string | null;
+}
+
+export interface TabFissionSignal {
+  readonly workspaceId: string;
+  readonly nonce: number;
+  readonly expand?: {
+    readonly rootRunId: string;
+    readonly kind: 'split' | 'expand';
+    readonly targetSessionId?: string;
+  };
+  readonly collapse?: {
+    readonly rootRunId: string;
+    readonly label: string;
+  };
+}
+
+export interface WorkflowNodePeekTarget {
+  readonly rootRunId: string;
+  readonly runId: string;
+  readonly nodeId: string;
+  readonly sessionId: string;
+}
+
+export interface WorkflowUxStoreSliceExtension {
+  readonly workflowTabGroupByWorkspace: Record<string, Record<string, WorkflowTabGroupClientState>>;
+  readonly rememberedRunStackByRoot: Record<string, string[]>;
+  readonly tabFissionSignal: TabFissionSignal | null;
+  readonly workflowPeekByWorkspace: Record<string, WorkflowNodePeekTarget | null>;
+  openWorkflowNodePeek: (workspaceId: string, target: WorkflowNodePeekTarget) => void;
+  closeWorkflowNodePeek: (workspaceId: string) => void;
+  openWorkflowNodeSessionPreview: (sessionId: string) => void;
+  pinWorkflowNodeTab: (workspaceId: string, rootRunId: string, sessionId: string) => Promise<void>;
+  closeWorkflowNodeGroupTab: (
+    workspaceId: string,
+    rootRunId: string,
+    sessionId: string,
+  ) => Promise<void>;
+}
+
+export interface WorkflowStoreState extends Pick<
+  WorkflowUxStoreSliceExtension,
+  | 'workflowTabGroupByWorkspace'
+  | 'rememberedRunStackByRoot'
+  | 'tabFissionSignal'
+  | 'workflowPeekByWorkspace'
+> {
   readonly workflowsById: Record<string, WorkflowTemplate>;
   readonly workflowOrder: string[];
   readonly workflowRunsById: Record<string, WorkflowRun>;
@@ -61,7 +108,14 @@ export interface WorkflowStoreState {
   readonly addEdgeDialogScope: WorkflowGraphScope | null;
 }
 
-export interface WorkflowStoreActions {
+export interface WorkflowStoreActions extends Pick<
+  WorkflowUxStoreSliceExtension,
+  | 'openWorkflowNodePeek'
+  | 'closeWorkflowNodePeek'
+  | 'openWorkflowNodeSessionPreview'
+  | 'pinWorkflowNodeTab'
+  | 'closeWorkflowNodeGroupTab'
+> {
   openWorkflowTemplates: () => void;
   selectWorkflowRunTab: (workspaceId: string, runId: string) => void;
   drillIntoWorkflowRun: (workspaceId: string, childRunId: string) => void;
@@ -159,4 +213,8 @@ export const INITIAL_WORKFLOW_STORE_STATE: WorkflowStoreState = {
   draftWorkflowIdByComposerKey: {},
   adoptWorkflowSessionId: null,
   addEdgeDialogScope: null,
+  workflowTabGroupByWorkspace: {},
+  rememberedRunStackByRoot: {},
+  tabFissionSignal: null,
+  workflowPeekByWorkspace: {},
 };

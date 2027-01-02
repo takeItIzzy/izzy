@@ -159,7 +159,7 @@ describe('MobileSessionTabBar', () => {
     expect(wfTag).toContain('aria-selected="false"');
   });
 
-  it('keeps current session tab highlighted in push-stack mode even when activeWorkflowRunIdByWorkspace is set', () => {
+  it('highlights active workflow tab from store in single-layer workspace mode', () => {
     const s1 = makeSession('ses_1', 100);
     const wf = makeWorkflowRun('wfr_1');
 
@@ -174,27 +174,54 @@ describe('MobileSessionTabBar', () => {
     });
 
     const tabBarHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const s1Tab = tabBarHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     const wfTab = tabBarHtml.match(/<button[^>]*data-mobile-tab="wf:wfr_1"[^>]*>/)?.[0] ?? '';
-    expect(s1Tab).toContain('aria-selected="true"');
-    expect(wfTab).toContain('aria-selected="false"');
+    expect(s1Tab).toContain('aria-selected="false"');
+    expect(wfTab).toContain('aria-selected="true"');
 
     const sheetHtml = renderToStaticMarkup(
-      <MobileTabSheet open workspaceId="ws_tab" onOpenWorkflowRun={vi.fn()} onClose={vi.fn()} />,
+      <MobileTabSheet open workspaceId="ws_tab" onClose={vi.fn()} />,
     );
     const sesRowStart = sheetHtml.indexOf('Session ses_1');
     expect(sesRowStart).toBeGreaterThan(-1);
     const sesRowOpenIdx = sheetHtml.lastIndexOf('<div', sesRowStart);
     const sesRowContainer = sheetHtml.slice(sesRowOpenIdx, sesRowStart);
-    expect(sesRowContainer).toContain('border-primary/40 bg-primary-soft/50');
+    expect(sesRowContainer).not.toContain('bg-primary-soft/50');
     const wfRowStart = sheetHtml.indexOf('Release Flow');
     expect(wfRowStart).toBeGreaterThan(-1);
     const wfBtnOpenIdx = sheetHtml.lastIndexOf('<button', wfRowStart);
     const wfBtnTag = sheetHtml.slice(wfBtnOpenIdx, wfRowStart);
     expect(wfBtnTag).toContain('<button');
-    expect(wfBtnTag).not.toContain('bg-primary-soft');
+    expect(wfBtnTag).toContain('bg-primary-soft/50');
+  });
+
+  it('shows tab bar for a single root workflow when a preview or pinned child node is present', () => {
+    const wf = makeWorkflowRun('wfr_1');
+    const nodePreview = makeSession('ses_node_prev', 120, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wfr_1:n1',
+      closedAt: 200,
+    });
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [nodePreview.id]: nodePreview },
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: { ws_tab: nodePreview.id },
+      openWorkflowRunTabsByWorkspace: { ws_tab: [wf.id] },
+      activeWorkflowRunIdByWorkspace: { ws_tab: null },
+      workflowTabGroupByWorkspace: { ws_tab: { wfr_1: { previewSessionId: nodePreview.id } } },
+      workflowRunsById: { [wf.id]: wf },
+    });
+
+    const html = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(html).toContain('data-mobile-tab-bar="true"');
+    expect(html).toContain('data-mobile-tab="wf:wfr_1"');
+    expect(html).toContain('data-mobile-tab="ses:ses_node_prev"');
+    expect(html).toContain('data-preview="true"');
   });
 
   it('uses shared status icon colors for paused and stopped_without_handoff open workflow runs', () => {
@@ -258,7 +285,7 @@ describe('MobileSessionTabBar', () => {
       workflowRunsById: { [wf.id]: wf },
     });
     const nullHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const nullS1 = nullHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     expect(nullS1).toContain('aria-selected="false"');
@@ -277,10 +304,116 @@ describe('MobileSessionTabBar', () => {
       workflowRunsById: { [wf.id]: wf },
     });
     const adoptedHtml = renderToStaticMarkup(
-      <MobileSessionTabBar workspaceId="ws_tab" onSelectWorkflowRun={vi.fn()} onNewTab={vi.fn()} />,
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
     );
     const adoptedTab =
       adoptedHtml.match(/<button[^>]*data-mobile-tab="ses:ses_1"[^>]*>/)?.[0] ?? '';
     expect(adoptedTab).toContain('aria-selected="true"');
+  });
+
+  it('orders workflow groups, divider, free sessions, collapsed badge, and store preview identically to desktop', () => {
+    const r1 = makeWorkflowRun('wf_root_1', { name: 'Alpha Flow', createdAt: 100 });
+    const r2 = makeWorkflowRun('wf_root_2', { name: 'Beta Flow', createdAt: 200 });
+    const nPrev = makeSession('ses_prev', 100, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_root_1:n1',
+      closedAt: 300,
+    });
+    const n2 = makeSession('ses_n2', 120, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_root_2:n1',
+    });
+    const free = makeSession('ses_free', 50);
+
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: { [nPrev.id]: nPrev, [n2.id]: n2, [free.id]: free },
+      primarySessionIdsByWorkspace: { ws_tab: [free.id] },
+      workflowRunsById: { [r1.id]: r1, [r2.id]: r2 },
+      openWorkflowRunTabsByWorkspace: { ws_tab: [r1.id, r2.id] },
+      workflowTabGroupByWorkspace: { ws_tab: { wf_root_1: { previewSessionId: 'ses_prev' } } },
+      activeSessionIdByWorkspace: { ws_tab: 'ses_prev' },
+      activeWorkflowRunIdByWorkspace: {},
+    });
+
+    const barHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(barHtml.indexOf('data-workflow-group="wf_root_1"')).toBeLessThan(
+      barHtml.indexOf('data-workflow-group="wf_root_2"'),
+    );
+    expect(barHtml.indexOf('data-workflow-group="wf_root_2"')).toBeLessThan(
+      barHtml.indexOf('data-tab-anchor="sep"'),
+    );
+    expect(barHtml.indexOf('data-tab-anchor="sep"')).toBeLessThan(
+      barHtml.indexOf('data-tab-anchor="free:ses_free"'),
+    );
+    expect(barHtml).toContain('data-preview="true"');
+    expect(barHtml).toContain('data-mobile-pin-tab="ses_prev"');
+    expect(barHtml).toContain('data-collapsed-badge="1"');
+    const prevBtn = barHtml.match(/<button[^>]*data-mobile-tab="ses:ses_prev"[^>]*>/)?.[0] ?? '';
+    expect(prevBtn).toContain('aria-selected="true"');
+
+    const sheetHtml = renderToStaticMarkup(
+      <MobileTabSheet open workspaceId="ws_tab" onClose={vi.fn()} />,
+    );
+    expect(sheetHtml.indexOf('data-mobile-sheet-group="wf_root_1"')).toBeLessThan(
+      sheetHtml.indexOf('data-mobile-sheet-group="wf_root_2"'),
+    );
+    expect(sheetHtml.indexOf('data-mobile-sheet-group="wf_root_2"')).toBeLessThan(
+      sheetHtml.indexOf('Session ses_free'),
+    );
+    expect(sheetHtml).toContain('data-preview="true"');
+  });
+
+  it('keeps tab bar visible with + button for a single completed workflow and renders draft tab', () => {
+    const completedWf = makeWorkflowRun('wfr_done', { status: 'completed', name: '已完成流' });
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: {},
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: {},
+      openWorkflowRunTabsByWorkspace: { ws_tab: [completedWf.id] },
+      activeWorkflowRunIdByWorkspace: { ws_tab: completedWf.id },
+      draftTabByWorkspace: {},
+      workflowRunsById: { [completedWf.id]: completedWf },
+    });
+
+    const singleWfHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(singleWfHtml).toContain('data-mobile-tab-bar="true"');
+    expect(singleWfHtml).toContain('aria-label="新建对话"');
+    expect(singleWfHtml).toContain('rounded-full');
+    expect(singleWfHtml).not.toContain('rounded-[13px]');
+
+    useWorkbenchStore.setState({
+      draftTabByWorkspace: {
+        ws_tab: {
+          open: true,
+          provider: 'codex',
+          modelId: 'gpt-6.3-astra',
+          thinkingLevel: 'high',
+        },
+      },
+      activeWorkflowRunIdByWorkspace: { ws_tab: null },
+    });
+    const draftHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(draftHtml).toContain('data-mobile-tab="draft"');
+    expect(draftHtml).toContain('新会话');
+    expect(draftHtml).toContain('data-mobile-close-draft=""');
+    expect(draftHtml).toContain('data-tab-anchor="sep"');
+
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: { ...makeWorkspace('ws_tab'), status: 'archived' } },
+      activeWorkflowRunIdByWorkspace: { ws_tab: completedWf.id },
+      draftTabByWorkspace: {},
+    });
+    const archivedHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(archivedHtml).not.toContain('aria-label="新建对话"');
   });
 });

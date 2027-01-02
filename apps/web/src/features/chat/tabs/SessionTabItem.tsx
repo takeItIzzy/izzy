@@ -4,6 +4,7 @@ import { GitCommitHorizontal, X } from 'lucide-react';
 import { notifyToast } from '@/components/patterns/notifyToast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { TAB_PILL_RADIUS_CLASS } from '@/features/workflows/workflowTabGrouping';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { TabContextMenu } from './TabContextMenu';
@@ -80,7 +81,8 @@ export function SessionTabItem({
       data-active={active ? 'true' : undefined}
       onAuxClick={handleAuxClick}
       className={cn(
-        'group relative flex h-7 shrink-0 items-center rounded-xl border transition-all',
+        'group relative flex h-7 shrink-0 items-center border transition-all',
+        TAB_PILL_RADIUS_CLASS,
         active ? 'border-border bg-card shadow-card' : 'border-transparent hover:bg-accent',
       )}
     >
@@ -120,7 +122,8 @@ export function SessionTabItem({
               startRename();
             }}
             className={cn(
-              'h-full max-w-[196px] gap-1.5 rounded-xl border-0 py-0 text-[12px] hover:bg-transparent active:translate-y-0',
+              'h-full max-w-[196px] gap-1.5 border-0 py-0 text-[12px] hover:bg-transparent active:translate-y-0',
+              TAB_PILL_RADIUS_CLASS,
               canClose ? 'pr-6 pl-2.5' : 'px-2.5',
               active
                 ? 'font-medium text-foreground'

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import {
   resolveEffectiveMessageOrigin,
   type FileAttachment,
@@ -9,13 +9,11 @@ import {
   type TurnUserMessage,
   type WebAnnotationGroupRef,
 } from '@izzy/shared';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { daemonClient } from '@/api/daemonClient';
 import { CopyIconButton } from '@/components/patterns/CopyIconButton';
 import type { LightboxItem } from '@/components/patterns/MediaLightbox';
 import { MessageOriginCapsule } from '@/components/patterns/MessageOriginCapsule';
 import { QuoteReferenceCard } from '@/components/patterns/QuoteReferenceCard';
-import { Button } from '@/components/ui/button';
 import {
   getCurrentDetailImageWidth,
   isRemoteMediaMode,
@@ -25,15 +23,8 @@ import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
 import { WebAnnotationBubbleList } from '@/features/web-annotations/WebAnnotationBubbleList';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
-import { InlineMentionText } from './mention/InlineMentionText';
-import {
-  extractUserMessagesCopyText,
-  USER_MESSAGE_COLLAPSE_MAX_HEIGHT,
-  USER_MESSAGE_OVERFLOW_TOLERANCE,
-  type JumpToAnchorTarget,
-} from './messageTurnUtils';
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+import { CollapsibleUserText } from './CollapsibleUserText';
+import { extractUserMessagesCopyText, type JumpToAnchorTarget } from './messageTurnUtils';
 
 function AttachmentStrip({
   attachments,
@@ -94,77 +85,6 @@ function AttachmentStrip({
           />
         );
       })}
-    </div>
-  );
-}
-
-function CollapsibleUserText({
-  text,
-  className,
-}: {
-  readonly text: string;
-  readonly className?: string;
-}) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [isOverflowing, setIsOverflowing] = useState<boolean | null>(null);
-
-  useIsomorphicLayoutEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-
-    const measure = () => {
-      const next =
-        el.scrollHeight > USER_MESSAGE_COLLAPSE_MAX_HEIGHT + USER_MESSAGE_OVERFLOW_TOLERANCE;
-      setIsOverflowing((prev) => (prev === next ? prev : next));
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [text]);
-
-  const shouldClamp = !expanded && (isOverflowing ?? true);
-  const showFade = !expanded && isOverflowing === true;
-
-  return (
-    <div className={className}>
-      <div
-        ref={contentRef}
-        data-user-text-body="true"
-        data-collapsed={shouldClamp ? 'true' : 'false'}
-        data-user-text-fade={showFade ? 'true' : undefined}
-        className={cn(
-          shouldClamp && 'max-h-[132px] overflow-hidden',
-          showFade &&
-            '[mask-image:linear-gradient(to_bottom,var(--foreground)_calc(100%-2.5rem),transparent)]',
-        )}
-      >
-        <p className="break-words whitespace-pre-wrap">
-          <InlineMentionText text={text} />
-        </p>
-      </div>
-      {isOverflowing ? (
-        <div className="flex justify-center pt-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((prev) => !prev)}
-            className="h-6 gap-1 rounded-lg px-2 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
-          >
-            <span>{expanded ? '收起' : '展开'}</span>
-            {expanded ? (
-              <ChevronUp className="size-3" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="size-3" aria-hidden="true" />
-            )}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -234,7 +154,7 @@ export function UserMessageBubble({
     <div className="flex justify-end">
       <div
         className={cn(
-          'group/user-msg flex flex-col items-end',
+          'group/user-msg flex min-w-0 flex-col items-end',
           compact ? 'max-w-[92%]' : 'max-w-[82%]',
         )}
       >

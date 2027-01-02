@@ -212,6 +212,7 @@ export function ShareCreateView({ target }: ShareCreateViewProps) {
       sessionsById: s.sessionsById,
       primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
     });
     if (!activeSessionId) {
       notifyToast('warning', '未找到当前会话');

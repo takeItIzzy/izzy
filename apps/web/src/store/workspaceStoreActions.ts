@@ -97,6 +97,7 @@ export function createWorkspaceStoreActions(
         sessionsById: state.sessionsById,
         primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
         activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
+        workflowTabGroupByWorkspace: state.workflowTabGroupByWorkspace,
       });
 
       let seqToReport: number | null = null;
@@ -106,8 +107,10 @@ export function createWorkspaceStoreActions(
           (typeof document.hasFocus !== 'function' || document.hasFocus()));
       set((s) => {
         const nextDrawer = resolveWorkspaceRightDrawerState(s.rightDrawerPrefs, workspaceId);
+        const activeWfId = s.activeWorkflowRunIdByWorkspace[workspaceId] ?? null;
+        const hasActiveWorkflow = Boolean(activeWfId && s.workflowRunsById[activeWfId]);
         const readResult =
-          canMarkRead && !nextDrawer.mainPaneCollapsed
+          canMarkRead && !nextDrawer.mainPaneCollapsed && !hasActiveWorkflow
             ? markSessionReadOptimistic(s, resolvedMainId)
             : { nextState: s, seqToReport: null };
         seqToReport = readResult.seqToReport;
@@ -168,6 +171,7 @@ export function createWorkspaceStoreActions(
             sessionsById: state.sessionsById,
             primarySessionIdsByWorkspace: state.primarySessionIdsByWorkspace,
             activeSessionIdByWorkspace: state.activeSessionIdByWorkspace,
+            workflowTabGroupByWorkspace: state.workflowTabGroupByWorkspace,
           })
         : null;
       const activeSes = activeMainId ? state.sessionsById[activeMainId] : undefined;

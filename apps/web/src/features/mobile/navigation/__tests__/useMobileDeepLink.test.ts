@@ -1,6 +1,9 @@
-import type { ArtifactMeta, WorkflowRun, Workspace } from '@izzy/shared';
+import type { ArtifactMeta, Session, WorkflowRun, Workspace } from '@izzy/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { daemonClient } from '@/api/daemonClient';
+import { INITIAL_ENTITIES_STATE } from '@/store/entitiesSlice';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import { INITIAL_WORKFLOW_STORE_STATE } from '@/store/workflowStoreTypes';
 import type { MobileStackEntry } from '../mobileRouteTypes';
 import { applyMobileDeepLinkTarget, type MobileDeepLinkRouter } from '../useMobileDeepLink';
 
@@ -39,12 +42,42 @@ function makeArtifact(id: string, workspaceId: string): ArtifactMeta {
   };
 }
 
+function makeRun(id: string, overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  return {
+    id,
+    workspaceId: 'ws_1',
+    templateId: null,
+    seedSessionId: null,
+    parentRunId: null,
+    parentNodeId: null,
+    parentSessionId: null,
+    depth: 0,
+    roundInParent: null,
+    completedExitId: null,
+    name: `Run ${id}`,
+    goal: '',
+    status: 'running',
+    currentNodeId: 'n1',
+    graph: { nodes: [], edges: [] },
+    edgeTraversals: {},
+    lastTraversedEdgeId: null,
+    nodeStates: {},
+    limitEdgeId: null,
+    errorMessage: null,
+    pendingQuestionPrompt: null,
+    tabOpen: true,
+    createdAt: 1,
+    updatedAt: 1,
+    completedAt: null,
+    ...overrides,
+  };
+}
+
 function makeRouter(stack: readonly MobileStackEntry[] = []) {
   return {
     setTab: vi.fn(),
     push: vi.fn(),
     replaceTop: vi.fn(),
-    navigateToRunPath: vi.fn(),
     resetToWorkspace: vi.fn(),
     route: { stack },
   } satisfies MobileDeepLinkRouter;
@@ -54,43 +87,40 @@ const initialState = useWorkbenchStore.getState();
 
 describe('applyMobileDeepLinkTarget', () => {
   beforeEach(() => {
+    const closedNodeSes: Session = {
+      id: 'ses_node_closed',
+      workspaceId: 'ws_1',
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wfr_1:n1',
+      title: 'Closed Node',
+      provider: 'codex',
+      providerLocked: true,
+      modelId: 'gpt-6.3-astra',
+      thinkingLevel: 'high',
+      status: 'idle',
+      turnCount: 1,
+      closedAt: 300,
+      openedAt: 100,
+      createdAt: 100,
+      updatedAt: 200,
+    };
     useWorkbenchStore.setState({
+      ...INITIAL_ENTITIES_STATE,
+      ...INITIAL_WORKFLOW_STORE_STATE,
       workspacesById: {
         ws_1: makeWorkspace('ws_1'),
         ws_2: makeWorkspace('ws_2'),
+      },
+      sessionsById: {
+        ses_node_closed: closedNodeSes,
       },
       artifactsById: {
         art_1: makeArtifact('art_1', 'ws_1'),
         art_2: makeArtifact('art_2', 'ws_2'),
       },
       workflowRunsById: {
-        wfr_1: {
-          id: 'wfr_1',
-          workspaceId: 'ws_1',
-          templateId: null,
-          seedSessionId: null,
-          parentRunId: null,
-          parentNodeId: null,
-          parentSessionId: null,
-          depth: 0,
-          roundInParent: null,
-          completedExitId: null,
-          name: 'Run 1',
-          goal: '',
-          status: 'running',
-          currentNodeId: 'n1',
-          graph: { nodes: [], edges: [] },
-          edgeTraversals: {},
-          lastTraversedEdgeId: null,
-          nodeStates: {},
-          limitEdgeId: null,
-          errorMessage: null,
-          pendingQuestionPrompt: null,
-          tabOpen: true,
-          createdAt: 1,
-          updatedAt: 1,
-          completedAt: null,
-        } satisfies WorkflowRun,
+        wfr_1: makeRun('wfr_1'),
+        wfr_child: makeRun('wfr_child', { parentRunId: 'wfr_1', parentNodeId: 'n1', depth: 1 }),
       },
     });
   });
@@ -158,7 +188,12 @@ describe('applyMobileDeepLinkTarget', () => {
     expect(selectWorkspaceSpy).toHaveBeenCalledWith('ws_1');
   });
 
-  it('preserves butler, task, and workflowRunId routing behavior', () => {
+  it('routes nested workflowRunId into single-layer workspace with full store ancestry path and previews closed workflow_node sessions', async () => {
+    const selectWorkspaceSpy = vi
+      .spyOn(useWorkbenchStore.getState(), 'selectWorkspace')
+      .mockResolvedValue();
+    const reopenSpy = vi.spyOn(daemonClient, 'reopenSession');
+
     const butlerRouter = makeRouter([]);
     applyMobileDeepLinkTarget({ view: 'butler' }, butlerRouter);
     expect(butlerRouter.push).toHaveBeenCalledWith({ kind: 'butler' });
@@ -168,7 +203,23 @@ describe('applyMobileDeepLinkTarget', () => {
     expect(taskRouter.setTab).toHaveBeenCalledWith('tasks');
 
     const wfRouter = makeRouter([]);
-    applyMobileDeepLinkTarget({ workspaceId: 'ws_1', workflowRunId: 'wfr_1' }, wfRouter);
-    expect(wfRouter.navigateToRunPath).toHaveBeenCalledWith('ws_1', ['wfr_1']);
+    applyMobileDeepLinkTarget({ workspaceId: 'ws_1', workflowRunId: 'wfr_child' }, wfRouter);
+    expect(wfRouter.push).not.toHaveBeenCalled();
+    expect(wfRouter.resetToWorkspace).toHaveBeenCalledWith('ws_1');
+    expect(selectWorkspaceSpy).toHaveBeenCalledWith('ws_1');
+    expect(useWorkbenchStore.getState().activeWorkflowRunIdByWorkspace['ws_1']).toBe('wfr_1');
+    expect(useWorkbenchStore.getState().workflowRunStackByWorkspace['ws_1']).toEqual([
+      'wfr_1',
+      'wfr_child',
+    ]);
+
+    const sesRouter = makeRouter([]);
+    applyMobileDeepLinkTarget({ workspaceId: 'ws_1', sessionId: 'ses_node_closed' }, sesRouter);
+    await Promise.resolve();
+    expect(reopenSpy).not.toHaveBeenCalled();
+    expect(sesRouter.resetToWorkspace).toHaveBeenCalledWith('ws_1');
+    expect(
+      useWorkbenchStore.getState().workflowTabGroupByWorkspace['ws_1']?.['wfr_1']?.previewSessionId,
+    ).toBe('ses_node_closed');
   });
 });

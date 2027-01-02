@@ -66,6 +66,8 @@ export function InlineWorkflowTimeline({
       <div className={styles.timelineRow}>
         {innerNodes.map((inner, idx) => {
           const step = resolveStepState(run, inner);
+          const nextNode = innerNodes[idx + 1];
+          const nextSkipped = nextNode ? resolveStepState(run, nextNode).skipped : false;
           const isLastItem = idx === innerNodes.length - 1;
           return (
             <div
@@ -89,7 +91,7 @@ export function InlineWorkflowTimeline({
                       className={cn(
                         'absolute inset-0 rounded-full bg-success/60',
                         styles.connectorFill,
-                        step.status === 'done' ? 'scale-x-100' : 'scale-x-0',
+                        step.status === 'done' && !nextSkipped ? 'scale-x-100' : 'scale-x-0',
                       )}
                     />
                   </span>
@@ -132,7 +134,12 @@ export function InlineWorkflowTimeline({
   const leftTone = resolveOverflowBadgeTone(run, win.leftHiddenNodes);
   const rightTone = resolveOverflowBadgeTone(run, win.rightHiddenNodes);
   const lastLeftNode = win.leftHiddenNodes[win.leftHiddenNodes.length - 1];
-  const leftEdgeDone = lastLeftNode ? resolveStepState(run, lastLeftNode).status === 'done' : false;
+  const firstVisibleNode = win.visibleNodes[0];
+  const leftEdgeDone = Boolean(
+    lastLeftNode &&
+    resolveStepState(run, lastLeftNode).status === 'done' &&
+    !(firstVisibleNode && resolveStepState(run, firstVisibleNode).skipped),
+  );
 
   return (
     <div className={styles.timelineRow}>
@@ -188,6 +195,8 @@ export function InlineWorkflowTimeline({
         >
           {innerNodes.map((inner, idx) => {
             const step = resolveStepState(run, inner);
+            const nextNode = innerNodes[idx + 1];
+            const nextSkipped = nextNode ? resolveStepState(run, nextNode).skipped : false;
             const isVisible = idx >= win.startIndex && idx < win.endIndex;
             const isLastNode = idx === innerNodes.length - 1;
             return (
@@ -214,7 +223,7 @@ export function InlineWorkflowTimeline({
                         className={cn(
                           'absolute inset-0 rounded-full bg-success/60',
                           styles.connectorFill,
-                          step.status === 'done' ? 'scale-x-100' : 'scale-x-0',
+                          step.status === 'done' && !nextSkipped ? 'scale-x-100' : 'scale-x-0',
                         )}
                       />
                     </span>

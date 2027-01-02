@@ -28,7 +28,7 @@ import type { RightDrawerPreferences } from './rightDrawerPreferences';
 import type { ShareStoreSlice } from './shareStoreSlice';
 import type { TaskStoreSlice } from './taskStoreTypes';
 import type { WebAnnotationStoreSlice } from './webAnnotationStoreTypes';
-import type { WorkflowStoreSlice } from './workflowStoreTypes';
+import type { WorkflowStoreSlice, WorkflowTabGroupClientState } from './workflowStoreTypes';
 import type { WorkspaceCreationJob } from './workspaceCreationSlice';
 import type { PendingAttachment } from '@/lib/attachments';
 
@@ -186,6 +186,9 @@ export function resolveActiveMainSessionId(opts: {
   readonly sessionsById: Readonly<Record<string, Session>>;
   readonly primarySessionIdsByWorkspace: Readonly<Record<string, readonly string[]>>;
   readonly activeSessionIdByWorkspace: Readonly<Record<string, string | null>>;
+  readonly workflowTabGroupByWorkspace?: Readonly<
+    Record<string, Readonly<Record<string, WorkflowTabGroupClientState>>>
+  >;
 }): string | null {
   const { workspaceId } = opts;
   if (!workspaceId) return null;
@@ -202,11 +205,18 @@ export function resolveActiveMainSessionId(opts: {
     if (!isArchived) return null;
   } else if (typeof candidateId === 'string') {
     const ses = opts.sessionsById[candidateId];
+    const wsGroups = opts.workflowTabGroupByWorkspace?.[workspaceId];
+    const isPreviewNodeSession = Boolean(
+      ses &&
+      ses.kind === 'workflow_node' &&
+      wsGroups &&
+      Object.values(wsGroups).some((g) => g?.previewSessionId === ses.id),
+    );
     if (
       ses &&
       ses.workspaceId === workspaceId &&
       (ses.kind === 'primary' || ses.kind === 'workflow_node') &&
-      (isArchived || ses.closedAt === undefined)
+      (isArchived || ses.closedAt === undefined || isPreviewNodeSession)
     ) {
       return ses.id;
     }

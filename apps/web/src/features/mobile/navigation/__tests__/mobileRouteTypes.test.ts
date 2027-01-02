@@ -29,17 +29,42 @@ describe('mobileRouteTypes', () => {
       }),
     ).toBe('/?ws=ws_1');
     expect(
-      buildMobileRouteQuery({
-        tab: 'workspaces',
-        stack: [{ kind: 'workflow_run', workspaceId: 'ws_1', runId: 'wf_2' }],
-      }),
+      buildMobileRouteQuery(
+        {
+          tab: 'workspaces',
+          stack: [{ kind: 'workspace', workspaceId: 'ws_1' }],
+        },
+        'wf_2',
+      ),
     ).toBe('/?ws=ws_1&wf=wf_2');
     expect(
-      buildMobileRouteQuery({
-        tab: 'workspaces',
-        stack: [{ kind: 'butler' }],
-      }),
+      buildMobileRouteQuery(
+        {
+          tab: 'workspaces',
+          stack: [{ kind: 'workspace', workspaceId: 'ws_1' }],
+        },
+        null,
+      ),
+    ).toBe('/?ws=ws_1');
+    expect(
+      buildMobileRouteQuery(
+        {
+          tab: 'workspaces',
+          stack: [{ kind: 'butler' }],
+        },
+        'wf_ignored',
+      ),
     ).toBe('/?view=butler');
+    expect(
+      buildMobileRouteQuery(
+        {
+          tab: 'workspaces',
+          stack: [{ kind: 'artifacts', workspaceId: 'ws_1' }],
+        },
+        'wf_ignored',
+      ),
+    ).toBe('/?ws=ws_1&view=artifacts');
+    expect(buildMobileRouteQuery({ tab: 'workspaces', stack: [] }, 'wf_ignored')).toBe('/');
   });
 
   it('parses deep links and tabs accurately', () => {

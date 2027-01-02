@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  replaceTopWorkspaceSession,
-  resolveRunPathStack,
-  stackKeysEqual,
-} from './mobileRouteStack';
+import { resolveSingleWorkspaceStack, stackKeysEqual } from './mobileRouteStack';
 import {
   buildMobileRouteQuery,
   parseInitialMobileTab,
@@ -69,7 +65,33 @@ export function createMobileRouterController(opts: {
   let nextSeq = 1;
   let trail: TrailEntry[] = [{ seq: 0, route }];
   let trailIdx = 0;
+  let syncedWorkflowQuery: { readonly workspaceId: string; readonly runId: string | null } | null =
+    null;
   const ignoredProgrammaticSeqs = new Set<number>();
+
+  const currentPathAndSearch = (): string => {
+    if (!history) return '';
+    const href = history.getHref();
+    try {
+      const parsed = new URL(href, 'http://localhost');
+      return `${parsed.pathname}${parsed.search}`;
+    } catch {
+      return href;
+    }
+  };
+
+  const resolveWorkflowQueryForRoute = (r: MobileRouteState): string | null => {
+    const top = r.stack[r.stack.length - 1];
+    if (
+      top?.kind === 'workspace' &&
+      top.workspaceId &&
+      syncedWorkflowQuery &&
+      syncedWorkflowQuery.workspaceId === top.workspaceId
+    ) {
+      return syncedWorkflowQuery.runId;
+    }
+    return null;
+  };
 
   const emit = (next: MobileRouteState, animateTransition: boolean) => {
     route = next;
@@ -94,13 +116,11 @@ export function createMobileRouterController(opts: {
       const seq = rawState.seq;
       if (typeof seq === 'number' && ignoredProgrammaticSeqs.has(seq)) {
         ignoredProgrammaticSeqs.delete(seq);
-        if (!routesEqual(route, nextRoute) && history) {
+        const expectedUrl = buildMobileRouteQuery(route, resolveWorkflowQueryForRoute(route));
+        if ((!routesEqual(route, nextRoute) || currentPathAndSearch() !== expectedUrl) && history) {
           const curSeq = trail[trailIdx]?.seq ?? nextSeq++;
           trail[trailIdx] = { seq: curSeq, route };
-          history.replaceState(
-            { [HISTORY_MARKER]: true, seq: curSeq, route },
-            buildMobileRouteQuery(route),
-          );
+          history.replaceState({ [HISTORY_MARKER]: true, seq: curSeq, route }, expectedUrl);
         }
         return;
       }
@@ -205,13 +225,21 @@ export function createMobileRouterController(opts: {
   };
 
   const resetRoot = (next: MobileRouteState) => {
+    const nextTop = next.stack[next.stack.length - 1];
+    if (
+      nextTop?.kind !== 'workspace' ||
+      !nextTop.workspaceId ||
+      syncedWorkflowQuery?.workspaceId !== nextTop.workspaceId
+    ) {
+      syncedWorkflowQuery = null;
+    }
     const seq = nextSeq++;
     trail = [{ seq, route: next }];
     trailIdx = 0;
     emit(next, true);
     history?.replaceState(
       { [HISTORY_MARKER]: true, seq, route: next },
-      buildMobileRouteQuery(next),
+      buildMobileRouteQuery(next, resolveWorkflowQueryForRoute(next)),
     );
   };
 
@@ -229,11 +257,20 @@ export function createMobileRouterController(opts: {
       const nextStack = route.stack.length > 0 ? [...route.stack.slice(0, -1), entry] : [entry];
       commitReplaceCurrent({ ...route, stack: nextStack });
     },
-    navigateToRunPath: (workspaceId: string, runPath: readonly string[]) => {
-      applyNextStack(route, resolveRunPathStack(route.stack, workspaceId, runPath));
+    replaceTopWorkspace: (workspaceId: string | null) => {
+      applyNextStack(route, resolveSingleWorkspaceStack(route.stack, workspaceId));
     },
-    replaceTopWorkspace: (workspaceId: string) => {
-      applyNextStack(route, replaceTopWorkspaceSession(route.stack, workspaceId));
+    syncRouteQuery: (activeWorkflowRunId: string | null) => {
+      const top = route.stack[route.stack.length - 1];
+      if (top?.kind !== 'workspace' || !top.workspaceId) return;
+      syncedWorkflowQuery = { workspaceId: top.workspaceId, runId: activeWorkflowRunId };
+      if (!history || ignoredProgrammaticSeqs.size > 0) return;
+      const nextUrl = buildMobileRouteQuery(route, activeWorkflowRunId);
+      if (currentPathAndSearch() === nextUrl) return;
+      history.replaceState(
+        { [HISTORY_MARKER]: true, seq: trail[trailIdx]?.seq ?? 0, route },
+        nextUrl,
+      );
     },
     pop: () => {
       if (route.stack.length === 0) return;
@@ -294,13 +331,12 @@ export function useMobileRouter() {
     (entry: MobileStackEntry) => controller.replaceTop(entry),
     [controller],
   );
-  const navigateToRunPath = useCallback(
-    (workspaceId: string, runPath: readonly string[]) =>
-      controller.navigateToRunPath(workspaceId, runPath),
+  const replaceTopWorkspace = useCallback(
+    (workspaceId: string | null) => controller.replaceTopWorkspace(workspaceId),
     [controller],
   );
-  const replaceTopWorkspace = useCallback(
-    (workspaceId: string) => controller.replaceTopWorkspace(workspaceId),
+  const syncRouteQuery = useCallback(
+    (activeWorkflowRunId: string | null) => controller.syncRouteQuery(activeWorkflowRunId),
     [controller],
   );
   const pop = useCallback(() => controller.pop(), [controller]);
@@ -315,8 +351,8 @@ export function useMobileRouter() {
     setTab,
     push,
     replaceTop,
-    navigateToRunPath,
     replaceTopWorkspace,
+    syncRouteQuery,
     pop,
     resetToWorkspace,
   };

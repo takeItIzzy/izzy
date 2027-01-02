@@ -93,17 +93,33 @@ export function createMobileNavigation(deps: MobileNavigationDeps): WorkbenchNav
   };
 }
 
+export function openMobileWorkflowRunInStore(workspaceId: string, runId: string): void {
+  const state = useWorkbenchStore.getState();
+  const path = selectRunAncestryPath(state.workflowRunsById, runId);
+  if (path.length > 0) {
+    state.openWorkflowRunPath(workspaceId, path);
+  }
+  void state.selectWorkspace(workspaceId);
+}
+
+export function openMobileWorkspaceInStore(workspaceId: string, sessionId?: string | null): void {
+  const state = useWorkbenchStore.getState();
+  const targetSes = sessionId ? state.sessionsById[sessionId] : undefined;
+  if (targetSes && targetSes.workspaceId === workspaceId) {
+    if (targetSes.kind === 'workflow_node' && targetSes.closedAt !== undefined) {
+      state.openWorkflowNodeSessionPreview(targetSes.id);
+    } else {
+      void state.selectSessionTab(workspaceId, targetSes.id);
+    }
+  }
+  void state.selectWorkspace(workspaceId);
+}
+
 export function useMobileNavigationHandlers(opts: {
   readonly router: ReturnType<typeof useMobileRouter>;
   readonly topEntryRef: RefObject<MobileStackEntry | null>;
 }) {
-  const {
-    push: routerPush,
-    replaceTopWorkspace,
-    navigateToRunPath,
-    resetToWorkspace,
-    setTab,
-  } = opts.router;
+  const { push: routerPush, replaceTopWorkspace, setTab } = opts.router;
   const { topEntryRef } = opts;
 
   const getTopWorkspaceId = useCallback(
@@ -113,12 +129,7 @@ export function useMobileNavigationHandlers(opts: {
 
   const handleOpenWorkspace = useCallback(
     (workspaceId: string, sessionId?: string | null) => {
-      const state = useWorkbenchStore.getState();
-      const targetSes = sessionId ? state.sessionsById[sessionId] : undefined;
-      if (targetSes && targetSes.workspaceId === workspaceId) {
-        void state.selectSessionTab(workspaceId, targetSes.id);
-      }
-      void state.selectWorkspace(workspaceId);
+      openMobileWorkspaceInStore(workspaceId, sessionId);
       replaceTopWorkspace(workspaceId);
     },
     [replaceTopWorkspace],
@@ -127,9 +138,9 @@ export function useMobileNavigationHandlers(opts: {
   const handleCreateWorkspace = useCallback(
     (directoryId: string | null) => {
       useWorkbenchStore.getState().openDraftComposer(directoryId);
-      routerPush({ kind: 'workspace', workspaceId: null });
+      replaceTopWorkspace(null);
     },
-    [routerPush],
+    [replaceTopWorkspace],
   );
 
   const handleOpenArtifacts = useCallback(
@@ -151,22 +162,18 @@ export function useMobileNavigationHandlers(opts: {
 
   const handleJumpSessionFromArtifact = useCallback(
     (workspaceId: string, sessionId: string) => {
-      const state = useWorkbenchStore.getState();
-      void state.selectSessionTab(workspaceId, sessionId);
-      void state.selectWorkspace(workspaceId);
-      resetToWorkspace(workspaceId);
+      openMobileWorkspaceInStore(workspaceId, sessionId);
+      replaceTopWorkspace(workspaceId);
     },
-    [resetToWorkspace],
+    [replaceTopWorkspace],
   );
 
   const handleOpenWorkflowRun = useCallback(
     (workspaceId: string, runId: string) => {
-      navigateToRunPath(
-        workspaceId,
-        selectRunAncestryPath(useWorkbenchStore.getState().workflowRunsById, runId),
-      );
+      openMobileWorkflowRunInStore(workspaceId, runId);
+      replaceTopWorkspace(workspaceId);
     },
-    [navigateToRunPath],
+    [replaceTopWorkspace],
   );
 
   const handleOpenWorkflowTemplate = useCallback(

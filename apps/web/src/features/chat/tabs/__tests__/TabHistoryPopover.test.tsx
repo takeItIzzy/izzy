@@ -209,4 +209,42 @@ describe('TabHistoryPopover workflow run history', () => {
     expect(archivedHtml).not.toContain('inert=""');
     expect(archivedHtml).toContain('>1<');
   });
+
+  it('preserves closed workflow run history alongside an active grouped root workflow and preview node', () => {
+    const openRun = makeRun('wf_open', 200, { tabOpen: true });
+    const closedRun = makeRun('wf_closed', 500, { tabOpen: false });
+    const prevNode = makeSession('ses_prev', 100, {
+      kind: 'workflow_node',
+      workflowNodeRunId: 'wf_open:n1',
+      closedAt: 300,
+    });
+    const html = renderToStaticMarkup(
+      <SessionTabBarView
+        workspaceId="ws_1"
+        isArchived={false}
+        openTabs={[prevNode]}
+        closedTabs={[]}
+        closedWorkflowRuns={[closedRun]}
+        workflowRuns={[openRun]}
+        workflowTabGroupByRoot={{ wf_open: { previewSessionId: 'ses_prev' } }}
+        activeWorkflowRunId={null}
+        activeMainSessionId="ses_prev"
+        draftTabOpen={false}
+        pendingUserInputsBySession={{}}
+        unreadCompletedSessionIds={{}}
+        sideChatOpenBySession={{}}
+        onSelectSession={vi.fn()}
+        onOpenDraftTab={vi.fn()}
+        onCloseDraftTab={vi.fn()}
+        onCloseSession={vi.fn()}
+        onReopenSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onToggleSideChat={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-workflow-group="wf_open"');
+    expect(html).toContain('data-preview="true"');
+    expect(html).toContain('grid-cols-[1fr]');
+    expect(html).toContain('>1<');
+  });
 });

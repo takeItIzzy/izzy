@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { reportClientPresence, triggerWsResumeCheck } from '@/api/wsSessionBridge';
 import { MobileShell, type MobileStackLayer } from '@/components/layout/MobileShell';
@@ -31,7 +31,6 @@ import { MobileHeroOrbStage, type HeroOrbMode } from '@/components/patterns/Hero
 import { MobileBottomTabBar } from './shared/MobileBottomTabBar';
 import { MobileTaskDetailSheet } from './tasks/MobileTaskDetailSheet';
 import { MobileTasksScreen } from './tasks/MobileTasksScreen';
-import { MobileWorkflowRunScreen } from './workflows/MobileWorkflowRunScreen';
 import { MobileWorkflowsScreen } from './workflows/MobileWorkflowsScreen';
 import { selectAttentionItems } from './workspaces/attentionSelector';
 import { MobileSettingsSheet } from './workspaces/MobileSettingsSheet';
@@ -56,9 +55,6 @@ export function MobileApp() {
   const isButlerRunning = useButlerStore((s) => s.isRunning);
   const hasButlerUnread = useButlerStore((s) => s.hasUnread);
   const workspacesById = useWorkbenchStore((s) => s.workspacesById);
-  const sessionsById = useWorkbenchStore((s) => s.sessionsById);
-  const primarySessionIdsByWorkspace = useWorkbenchStore((s) => s.primarySessionIdsByWorkspace);
-  const activeSessionIdByWorkspace = useWorkbenchStore((s) => s.activeSessionIdByWorkspace);
 
   const router = useMobileRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -131,25 +127,29 @@ export function MobileApp() {
   }, [daemonStatus, topEntry, activeWorkspaceId, workspacesById, workspaceCreationJob, router]);
 
   const focusedWorkspaceId = topEntry?.kind === 'workspace' ? topEntry.workspaceId : null;
-  const focusedSessionId = useMemo(
-    () =>
-      focusedWorkspaceId
-        ? resolveActiveMainSessionId({
-            workspaceId: focusedWorkspaceId,
-            workspacesById,
-            sessionsById,
-            primarySessionIdsByWorkspace,
-            activeSessionIdByWorkspace,
-          })
-        : null,
-    [
-      focusedWorkspaceId,
-      workspacesById,
-      sessionsById,
-      primarySessionIdsByWorkspace,
-      activeSessionIdByWorkspace,
-    ],
+  const focusedWorkflowRunId = useWorkbenchStore((s) => {
+    if (!focusedWorkspaceId) return null;
+    const rootRunId = s.activeWorkflowRunIdByWorkspace[focusedWorkspaceId] ?? null;
+    if (!rootRunId || !s.workflowRunsById[rootRunId]) return null;
+    const stack = s.workflowRunStackByWorkspace[focusedWorkspaceId];
+    if (stack && stack.length > 0 && stack[0] === rootRunId) {
+      const valid = stack.filter((id) => Boolean(s.workflowRunsById[id]));
+      if (valid.length > 0) return valid[valid.length - 1]!;
+    }
+    return rootRunId;
+  });
+  const focusedSessionId = useWorkbenchStore((s) =>
+    focusedWorkspaceId && !focusedWorkflowRunId
+      ? resolveActiveMainSessionId({ ...s, workspaceId: focusedWorkspaceId })
+      : null,
   );
+  const { syncRouteQuery } = router;
+
+  useEffect(() => {
+    if (daemonStatus !== 'ready') return;
+    if (topEntry?.kind !== 'workspace' || !topEntry.workspaceId) return;
+    syncRouteQuery(focusedWorkflowRunId);
+  }, [daemonStatus, focusedWorkflowRunId, syncRouteQuery, topEntry]);
 
   // Foreground resume check + edge-triggered read sync + client presence reporting
   useReadSync({
@@ -222,20 +222,6 @@ export function MobileApp() {
             onOpenWorkflows={() => router.setTab('workflows')}
             onOpenWorkflowRun={(wsId, runId) => handleOpenWorkflowRun(wsId, runId)}
             onOpenArtifactPreview={handleOpenArtifactPreview}
-          />
-        ),
-      };
-    }
-    if (entry.kind === 'workflow_run') {
-      return {
-        key,
-        content: (
-          <MobileWorkflowRunScreen
-            runId={entry.runId}
-            onBack={router.pop}
-            onEnterNodeSession={handleOpenWorkspace}
-            onOpenArtifact={handleOpenArtifactPreview}
-            onOpenWorkflowRun={handleOpenWorkflowRun}
           />
         ),
       };

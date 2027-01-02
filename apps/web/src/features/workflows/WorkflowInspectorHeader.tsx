@@ -23,6 +23,7 @@ export interface WorkflowInspectorHeaderProps {
   readonly nodeState?: WorkflowNodeRunState;
   readonly attention?: WorkflowNodeAttention | null;
   readonly isCompleted: boolean;
+  readonly isRunCompleted?: boolean;
   readonly canDeleteNode: boolean;
   readonly hasRun: boolean;
   readonly showTemplateHeader?: boolean;
@@ -36,7 +37,7 @@ export interface WorkflowInspectorHeaderProps {
   readonly onClose: () => void;
 }
 
-function nodeStatusLabel(status: WorkflowNodeRunStatus): string {
+function nodeStatusLabel(status: WorkflowNodeRunStatus, isRunCompleted = false): string {
   switch (status) {
     case 'running':
       return '运行中';
@@ -49,7 +50,7 @@ function nodeStatusLabel(status: WorkflowNodeRunStatus): string {
     case 'error':
       return '报错';
     default:
-      return '未执行';
+      return isRunCompleted ? '已跳过' : '未执行';
   }
 }
 
@@ -76,6 +77,7 @@ export function WorkflowInspectorHeader({
   nodeState,
   attention,
   isCompleted,
+  isRunCompleted = false,
   canDeleteNode,
   hasRun,
   showTemplateHeader = false,
@@ -182,7 +184,11 @@ export function WorkflowInspectorHeader({
                       : nodeStatusDotClass(nodeState.status),
                   )}
                 />
-                <span>{attention ? attention.headerLabel : nodeStatusLabel(nodeState.status)}</span>
+                <span>
+                  {attention
+                    ? attention.headerLabel
+                    : nodeStatusLabel(nodeState.status, isRunCompleted)}
+                </span>
               </span>
             ) : null}
           </div>

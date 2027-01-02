@@ -93,6 +93,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       sessionsById: s.sessionsById,
       primarySessionIdsByWorkspace: s.primarySessionIdsByWorkspace,
       activeSessionIdByWorkspace: s.activeSessionIdByWorkspace,
+      workflowTabGroupByWorkspace: s.workflowTabGroupByWorkspace,
     });
     const sideId = activeMainId
       ? resolveActiveSideSessionId({
@@ -102,9 +103,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
           activeSideSessionByParent: s.activeSideSessionByParent,
         })
       : null;
+    const peekSessionId = s.activeWorkspaceId
+      ? (s.workflowPeekByWorkspace[s.activeWorkspaceId]?.sessionId ?? null)
+      : null;
     const pinned: string[] = [];
     if (activeMainId) pinned.push(activeMainId);
-    if (sideId) pinned.push(sideId);
+    if (sideId && !pinned.includes(sideId)) pinned.push(sideId);
+    if (peekSessionId && !pinned.includes(peekSessionId)) pinned.push(peekSessionId);
     return pinned;
   };
 
@@ -432,7 +437,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
     ...createUserInputStoreActions(set, get),
     ...createBrowserStoreActions(set, get),
     ...createTaskStoreSlice(set, get),
-    ...createWorkflowStoreSlice(set, get),
+    ...createWorkflowStoreSlice(set, get, syncSubscribedSessions),
     ...createComposerAttachmentsSlice(set),
     ...createWebAnnotationStoreSlice(set, get),
     ...createShareStoreSlice(set, get),

@@ -127,7 +127,7 @@ describe('MainHeader', () => {
     expect(html).toMatch(/data-size="icon-circle"[^>]*aria-label="恢复"/);
   });
 
-  it('renders a circular workflow capsule instead of adopt button when active session is a workflow node', () => {
+  it('omits legacy header workflow capsule and adopt button when active session is a workflow node', () => {
     const now = 1_760_000_000_000;
     const nodeSession: Session = {
       id: 'ses_wf_node_1',
@@ -207,13 +207,14 @@ describe('MainHeader', () => {
     });
 
     const html = renderHeader();
-    expect(html).toContain('data-header-workflow-capsule');
-    expect(html).not.toContain('title="标准研发流 #1 · 聊方案"');
-    expect(html).toMatch(/data-size="icon-circle"[^>]*data-header-workflow-capsule/);
+    expect(html).not.toContain('data-header-workflow-capsule');
     expect(html).not.toContain('data-header-adopt-workflow');
+    expect(html).toContain('data-header-task-capsule');
+    expect(html).toContain('aria-label="归档"');
+    expect(html).toContain('aria-label="浏览器"');
   });
 
-  it('shows a green completed dot on the workflow capsule when viewing a historical round of a running node', () => {
+  it('omits legacy header workflow capsule when viewing a historical round of a running node', () => {
     const now = 1_760_000_000_000;
     const rev1Session: Session = {
       id: 'ses_rev_1',
@@ -293,9 +294,10 @@ describe('MainHeader', () => {
     });
 
     const html = renderHeader();
-    expect(html).toContain('data-header-workflow-capsule');
-    expect(html).toContain('ring-2 ring-card bg-success');
-    expect(html).not.toContain('ring-2 ring-card bg-primary');
+    expect(html).not.toContain('data-header-workflow-capsule');
+    expect(html).not.toContain('data-header-adopt-workflow');
+    expect(html).toContain('aria-label="产物 0"');
+    expect(html).toContain('aria-label="浏览器"');
   });
 
   it('renders adopt workflow button on cold start from workspace.activeSessionId and disables it while running', () => {

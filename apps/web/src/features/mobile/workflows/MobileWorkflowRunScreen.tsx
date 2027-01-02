@@ -1,475 +1,408 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { isSubworkflowNode, type WorkflowNodeRunStatus } from '@izzy/shared';
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronLeft,
-  Pause,
-  Play,
-  RotateCcw,
-  Square,
-} from 'lucide-react';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { isSubworkflowNode, type AgentWorkflowNodeDef } from '@izzy/shared';
+import { useEnsureSessionHydrated } from '@/features/chat/useEnsureSessionHydrated';
+import { useWorkbenchNavigation } from '@/features/navigation/WorkbenchNavigationContext';
 import {
   selectNodeArtifactsNewestFirst,
   selectRunAncestryPath,
   selectSubworkflowRuntimeSummary,
 } from '@/features/workflows/workflowHierarchySelectors';
-import { resolveNodeAttention } from '@/features/workflows/workflowNodeAttention';
+import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import { cn } from '@/lib/utils';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
-import { MobileLiquidGlassCard } from '../shared/MobileLiquidGlassCard';
 import { MobileAgentNodeCard } from './MobileAgentNodeCard';
 import { MobileExitFork } from './MobileExitFork';
 import { MobileNodeArtifactsSheet } from './MobileNodeArtifactsSheet';
+import { MobileNodePeekSheet } from './MobileNodePeekSheet';
+import { MobileStageHudPill } from './MobileStageHudPill';
 import { MobileSubworkflowCard } from './MobileSubworkflowCard';
-import { MobileWorkflowBreadcrumbBar } from './MobileWorkflowBreadcrumbBar';
+import { MobileWorkflowCompassOverlay } from './MobileWorkflowCompassOverlay';
+import {
+  collectLoopEdgesByFrom,
+  MobileLoopEdgePills,
+  MobileSiblingWings,
+  MobileWorkflowEdgeConnector,
+  resolveParentSiblingWings,
+} from './MobileWorkflowEdgeConnector';
+import {
+  MobileParentGhostBackdrop,
+  MobileWorkflowStatusBanners,
+  MobileWorkflowTerminateDialog,
+  type MobileWorkflowRunScreenActions,
+} from './MobileWorkflowStageChrome';
+import { useMobileWorkflowRunActions } from './useMobileWorkflowRunActions';
+import { useMobileWorkflowStageMotion } from './useMobileWorkflowStageMotion';
 
-function WorkflowStepConnector({ status }: { readonly status: WorkflowNodeRunStatus }) {
-  const stemClass =
-    status === 'done'
-      ? 'bg-success/50'
-      : status === 'running' || status === 'waiting_subworkflow'
-        ? 'bg-primary/55'
-        : status === 'waiting_input'
-          ? 'bg-warning/55'
-          : status === 'error'
-            ? 'bg-destructive/55'
-            : 'bg-border-strong/60';
-  const arrowClass =
-    status === 'done'
-      ? 'text-success/75'
-      : status === 'running' || status === 'waiting_subworkflow'
-        ? 'text-primary/80'
-        : status === 'waiting_input'
-          ? 'text-warning/80'
-          : status === 'error'
-            ? 'text-destructive/80'
-            : 'text-muted-foreground/55';
+export type { MobileWorkflowRunScreenActions };
 
-  return (
-    <div aria-hidden="true" className="flex h-[18px] flex-col items-center justify-center">
-      <span className={cn('w-[1.5px] flex-1 rounded-full', stemClass)} />
-      <ChevronDown className={cn('-mt-1.5 size-3 shrink-0', arrowClass)} />
-    </div>
-  );
-}
+const EMPTY_TURNS: never[] = [];
 
 export interface MobileWorkflowRunScreenProps {
-  readonly runId: string;
-  readonly onBack?: () => void;
-  readonly onEnterNodeSession: (workspaceId: string, sessionId: string) => void;
-  readonly onOpenArtifact: (workspaceId: string, artifactId: string) => void;
-  readonly onOpenWorkflowRun?: (workspaceId: string, runId: string) => void;
+  readonly rootRunId: string;
+  readonly onOpenArtifact?: (workspaceId: string, artifactId: string) => void;
+  readonly actions?: Partial<MobileWorkflowRunScreenActions>;
 }
 
+const noop = () => {};
+
+/**
+ * Mobile liquid-glass vertical workflow stage with `overflow-clip`, single-layer blurred
+ * parent backdrop, pull-down float-up, floating HUD + inline compass, unbroken connectors,
+ * sibling wings, live peek hydration/actions, and bottom 54% WAAPI peek sheet.
+ */
 export function MobileWorkflowRunScreen({
-  runId,
-  onBack,
-  onEnterNodeSession,
+  rootRunId,
   onOpenArtifact,
-  onOpenWorkflowRun,
+  actions,
 }: MobileWorkflowRunScreenProps) {
-  const [confirmStopOpen, setConfirmStopOpen] = useState(false);
-  const [resolvingLimit, setResolvingLimit] = useState(false);
+  const nav = useWorkbenchNavigation();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const flowRef = useRef<HTMLDivElement>(null);
+  const parentGhostRef = useRef<HTMLDivElement>(null);
+
+  const [compassOpen, setCompassOpen] = useState(false);
+  const [terminateRunId, setTerminateRunId] = useState<string | null>(null);
   const [artifactSheetNodeId, setArtifactSheetNodeId] = useState<string | null>(null);
-  const [prevRunId, setPrevRunId] = useState(runId);
-  if (runId !== prevRunId) {
-    setPrevRunId(runId);
+  const closeCompass = useCallback(() => setCompassOpen(false), []);
+
+  const s = useWorkbenchStore();
+  const rootRun = s.workflowRunsById[rootRunId];
+  const workspaceId = rootRun?.workspaceId ?? '';
+  const rawStack = workspaceId ? s.workflowRunStackByWorkspace[workspaceId] : undefined;
+  const rememberedStack = rootRunId ? s.rememberedRunStackByRoot[rootRunId] : undefined;
+  const activePeek = workspaceId ? (s.workflowPeekByWorkspace[workspaceId] ?? null) : null;
+
+  const stack = useMemo(() => {
+    if (!rootRun) return [];
+    if (rawStack && rawStack.length > 0 && rawStack[0] === rootRun.id) {
+      const valid = rawStack.filter((id) => Boolean(s.workflowRunsById[id]));
+      if (valid.length > 0) return valid;
+    }
+    if (rememberedStack && rememberedStack.length > 0 && rememberedStack[0] === rootRun.id) {
+      const valid = rememberedStack.filter((id) => Boolean(s.workflowRunsById[id]));
+      if (valid.length > 0) return valid;
+    }
+    return selectRunAncestryPath(s.workflowRunsById, rootRun.id);
+  }, [rawStack, rememberedStack, rootRun, s.workflowRunsById]);
+
+  const depth = Math.max(0, stack.length - 1);
+  const displayedRunId = stack[depth] ?? rootRunId;
+  const displayedRun = s.workflowRunsById[displayedRunId];
+  const immediateParentRun = depth > 0 ? (s.workflowRunsById[stack[depth - 1]!] ?? null) : null;
+
+  const [prevDisplayedRunId, setPrevDisplayedRunId] = useState(displayedRunId);
+  if (displayedRunId !== prevDisplayedRunId) {
+    setPrevDisplayedRunId(displayedRunId);
     setArtifactSheetNodeId(null);
   }
-  const mountedRef = useRef(true);
-  const currentRunIdRef = useRef(runId);
 
-  useEffect(() => {
-    currentRunIdRef.current = runId;
-  }, [runId]);
+  const stagePeekTarget =
+    activePeek &&
+    displayedRun &&
+    activePeek.runId === displayedRun.id &&
+    displayedRun.graph.nodes.some((n) => n.id === activePeek.nodeId)
+      ? activePeek
+      : null;
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  useEnsureSessionHydrated({
+    sessionId: stagePeekTarget?.sessionId ?? null,
+    enabled: Boolean(stagePeekTarget?.sessionId),
+  });
 
-  const workflowRunsById = useWorkbenchStore((s) => s.workflowRunsById);
-  const workflowsById = useWorkbenchStore((s) => s.workflowsById);
-  const run = workflowRunsById[runId];
-  const theme = useWorkbenchStore((s) => s.theme);
-  const workspace = useWorkbenchStore((s) => (run ? s.workspacesById[run.workspaceId] : undefined));
-  const artifactsById = useWorkbenchStore((s) => s.artifactsById);
-  const startDraftWorkflowRun = useWorkbenchStore((s) => s.startDraftWorkflowRun);
-  const togglePauseWorkflowRun = useWorkbenchStore((s) => s.togglePauseWorkflowRun);
-  const terminateWorkflowRun = useWorkbenchStore((s) => s.terminateWorkflowRun);
-  const retryWorkflowRunNode = useWorkbenchStore((s) => s.retryWorkflowRunNode);
-  const resolveWorkflowRunLimit = useWorkbenchStore((s) => s.resolveWorkflowRunLimit);
-  const advanceWorkflowRun = useWorkbenchStore((s) => s.advanceWorkflowRun);
+  const handlers = useMobileWorkflowRunActions({
+    workspaceId,
+    rootRunId: stack[0] ?? rootRunId,
+    depth,
+    actions,
+    onCloseCompass: closeCompass,
+    onOpenSessionExternal: nav.openSession,
+  });
 
-  const runPath = useMemo(
-    () => selectRunAncestryPath(workflowRunsById, runId),
-    [workflowRunsById, runId],
+  const motion = useMobileWorkflowStageMotion({
+    scrollRef,
+    flowRef,
+    parentGhostRef,
+    displayedRunId,
+    parentNodeId: displayedRun?.parentNodeId ?? null,
+    depth,
+    activePeek,
+    onClosePeek: handlers.handleClosePeek,
+    onFloatUp: handlers.handleFloatUp,
+  });
+  const scrollTargetRef = motion.pendingScrollTargetRef;
+  const { handleFloatUp } = handlers;
+  const floatUpToNode = useCallback(
+    (scrollToNodeId?: string) => {
+      if (scrollToNodeId) scrollTargetRef.current = scrollToNodeId;
+      handleFloatUp();
+    },
+    [handleFloatUp, scrollTargetRef],
   );
 
-  if (!run) {
+  const loopEdgesByFrom = useMemo(
+    () => (displayedRun ? collectLoopEdgesByFrom(displayedRun) : new Map()),
+    [displayedRun],
+  );
+  const parentWings = useMemo(
+    () => resolveParentSiblingWings(immediateParentRun, displayedRun?.parentNodeId ?? null),
+    [displayedRun?.parentNodeId, immediateParentRun],
+  );
+
+  if (!displayedRun) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {onBack ? (
-          <header className="flex h-12 shrink-0 items-center px-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-circle"
-              aria-label="返回"
-              onClick={onBack}
-            >
-              <ChevronLeft className="size-5" />
-            </Button>
-          </header>
-        ) : null}
-        <div className="flex flex-1 items-center justify-center text-[13px] text-muted-foreground">
-          未找到工作流运行记录
-        </div>
+      <div className="flex flex-1 items-center justify-center text-[13px] text-muted-foreground">
+        未找到工作流运行记录
       </div>
     );
   }
 
-  const nodes = run.graph.nodes;
-  const doneCount = nodes.filter((n) => run.nodeStates[n.id]?.status === 'done').length;
-  const canPause = run.status !== 'completed' && run.status !== 'draft';
-  const isPaused = run.status === 'paused' || run.status === 'error';
-  const currentNode = run.currentNodeId ? nodes.find((n) => n.id === run.currentNodeId) : undefined;
-  const limitAttention =
-    run.status === 'paused_limit' && currentNode
-      ? resolveNodeAttention(run, currentNode, run.nodeStates[currentNode.id])
-      : null;
-
-  const handleResolveLimitBranch = async (edgeId: string) => {
-    if (resolvingLimit) return;
-    setResolvingLimit(true);
-    try {
-      await resolveWorkflowRunLimit(run.id, 'branch', edgeId);
-      const updated = useWorkbenchStore.getState().workflowRunsById[run.id];
-      if (
-        updated?.status === 'completed' &&
-        updated.parentRunId &&
-        mountedRef.current &&
-        currentRunIdRef.current === run.id &&
-        onBack
-      ) {
-        onBack();
-      }
-    } finally {
-      if (mountedRef.current) setResolvingLimit(false);
-    }
-  };
-
+  const nodes = displayedRun.graph.nodes;
+  const hasPeekHere = Boolean(stagePeekTarget);
+  const renderedPeekNode =
+    motion.renderedPeek && motion.renderedPeek.runId === displayedRunId
+      ? nodes.find((n) => n.id === motion.renderedPeek!.nodeId)
+      : undefined;
   const artifactSheetArtifacts = artifactSheetNodeId
     ? selectNodeArtifactsNewestFirst(
-        run.nodeStates[artifactSheetNodeId]?.artifactIds,
-        artifactsById,
+        displayedRun.nodeStates[artifactSheetNodeId]?.artifactIds,
+        s.artifactsById,
       )
     : [];
+  const terminateRunName = terminateRunId ? s.workflowRunsById[terminateRunId]?.name : undefined;
+  const peekSessionId = motion.renderedPeek?.sessionId ?? '';
+  const peekUserInput = peekSessionId ? s.pendingUserInputsBySession[peekSessionId] : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {onBack ? (
-        <header
-          data-mobile-workflow-header="true"
-          className="flex h-12 shrink-0 items-center gap-2 border-b border-border/55 px-2"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-circle"
-            aria-label="返回"
-            onClick={onBack}
-            className="size-10"
-          >
-            <ChevronLeft className="size-5" />
-          </Button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[14.5px] font-semibold tracking-tight text-foreground">
-                {run.name}
-              </span>
-              {run.parentRunId && run.roundInParent ? (
-                <span className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground">
-                  R{run.roundInParent}
-                </span>
-              ) : null}
-            </div>
-            {workspace ? (
-              <div className="truncate text-[11px] text-muted-foreground">{workspace.title}</div>
-            ) : null}
-          </div>
-        </header>
+    <div
+      data-mobile-workflow-stage={displayedRun.id}
+      data-mobile-depth={depth}
+      className="relative flex min-h-0 flex-1 flex-col overflow-clip [background-image:radial-gradient(var(--ds-wf-dot)_1.1px,transparent_1.1px)] [background-size:16px_16px]"
+    >
+      <MobileParentGhostBackdrop
+        immediateParentRun={immediateParentRun}
+        parentNodeId={displayedRun.parentNodeId}
+        ghostRef={parentGhostRef}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-20 h-14 bg-gradient-to-b from-surface-panel/85 via-surface-panel/45 to-transparent"
+      />
+      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-30 flex items-center justify-between gap-2">
+        <MobileStageHudPill
+          displayedRun={displayedRun}
+          immediateParentRun={immediateParentRun}
+          depth={depth}
+          onFloatUp={() => floatUpToNode(displayedRun.parentNodeId ?? undefined)}
+          onStartDraftRun={handlers.handleStartDraftRun}
+          onTogglePause={handlers.handleTogglePause}
+          onRequestTerminate={setTerminateRunId}
+        />
+        <MobileWorkflowCompassOverlay
+          inline
+          mode="graph"
+          rootRunId={stack[0] ?? rootRunId}
+          viewedRunId={displayedRun.id}
+          focusedNodeId={activePeek?.nodeId ?? displayedRun.currentNodeId ?? null}
+          focusedSessionId={activePeek?.sessionId ?? null}
+          open={compassOpen}
+          onOpenChange={setCompassOpen}
+          workflowRunsById={s.workflowRunsById}
+          onJumpToRun={handlers.handleJumpToRun}
+          onSelectNodeInGraph={handlers.handleOpenPeek}
+          onSelectNodeSession={handlers.handleExpandSession}
+          onAdvanceRun={handlers.handleAdvanceRun}
+          onFocusAttentionNode={(targetRunId, nodeId, sid) => {
+            if (sid) handlers.handleOpenPeek(targetRunId, nodeId, sid);
+            else handlers.handleJumpToRun(targetRunId);
+          }}
+        />
+      </div>
+      {compassOpen ? (
+        <div
+          aria-hidden="true"
+          data-mobile-compass-scrim=""
+          onClick={() => setCompassOpen(false)}
+          className="absolute inset-0 z-20 bg-media-scrim/14 backdrop-blur-[1px]"
+        />
       ) : null}
 
-      <MobileWorkflowBreadcrumbBar
-        runPath={runPath}
-        runsById={workflowRunsById}
-        onSelectRun={(targetRunId) => onOpenWorkflowRun?.(run.workspaceId, targetRunId)}
-      />
-
       <div
-        data-mobile-workflow-body="true"
-        className="relative flex min-h-0 flex-1 flex-col overflow-hidden [background-image:radial-gradient(var(--ds-wf-dot)_1.1px,transparent_1.1px)] [background-size:16px_16px]"
+        ref={scrollRef}
+        data-mobile-workflow-scroll=""
+        onTouchStart={motion.handleTouchStart}
+        onTouchMove={motion.handleTouchMove}
+        onTouchEnd={motion.handleTouchEnd}
+        onTouchCancel={motion.handleTouchEnd}
+        onClick={() => hasPeekHere && handlers.handleClosePeek()}
+        className={cn(
+          'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3.5 pt-[56px] [scrollbar-width:none]',
+          hasPeekHere ? 'pb-[62%]' : 'pb-[max(24px,env(safe-area-inset-bottom,0px))]',
+        )}
       >
         <div
-          data-mobile-workflow-toolbar="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3.5 pt-2.5"
+          ref={flowRef}
+          key={displayedRun.id}
+          className={cn('flex flex-col', motionStyles.layerFadeIn)}
         >
-          <MobileLiquidGlassCard
-            tone="glass"
-            elevation="elevated"
-            className="pointer-events-auto rounded-full p-1.5 pl-3.5"
-          >
-            <div className="flex min-h-7 items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div className="flex w-20 items-center gap-1">
-                  {nodes.map((node) => {
-                    const st = run.nodeStates[node.id]?.status ?? 'pending';
-                    return (
-                      <span
-                        key={node.id}
-                        aria-hidden="true"
-                        className={cn(
-                          'h-1.5 flex-1 rounded-full transition-colors duration-300',
-                          st === 'done'
-                            ? 'bg-success'
-                            : st === 'running' || st === 'waiting_subworkflow'
-                              ? 'bg-primary'
-                              : st === 'waiting_input'
-                                ? 'bg-warning'
-                                : st === 'error'
-                                  ? 'bg-destructive'
-                                  : 'bg-border-strong/60',
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-                <span className="font-mono text-[11px] font-medium text-secondary-foreground tabular-nums">
-                  {doneCount} / {nodes.length}
-                </span>
-              </div>
-
-              {run.status !== 'completed' ? (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {run.status === 'draft' ? (
-                    <Button
-                      type="button"
-                      size="xs"
-                      data-mobile-workflow-start
-                      onClick={() => void startDraftWorkflowRun(run.id)}
-                      className="h-7 gap-1 rounded-full px-2.5 text-[11.5px] font-medium"
-                    >
-                      <Play className="size-3" />
-                      <span>开始运行</span>
-                    </Button>
-                  ) : null}
-                  {canPause ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => void togglePauseWorkflowRun(run.id)}
-                      className="h-7 gap-1 rounded-full px-2.5 text-[11.5px] font-medium text-foreground"
-                    >
-                      {isPaused ? <Play className="size-3" /> : <Pause className="size-3" />}
-                      <span>{isPaused ? '恢复' : '暂停'}</span>
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="destructive-soft"
-                    size="xs"
-                    onClick={() => setConfirmStopOpen(true)}
-                    className="h-7 gap-1 rounded-full px-2.5 text-[11.5px] font-medium"
-                  >
-                    <Square className="size-2.5" />
-                    <span>终止</span>
-                  </Button>
-                </div>
-              ) : (
-                <Badge
-                  variant="secondary"
-                  className="mr-1.5 rounded-full bg-success-soft text-success"
+          <MobileWorkflowStatusBanners
+            run={displayedRun}
+            onResolveLimit={handlers.handleResolveLimit}
+            onRetryNode={handlers.handleRetryNode}
+          />
+          {nodes.map((node, idx) => {
+            const ns = displayedRun.nodeStates[node.id];
+            const prevNode = idx > 0 ? nodes[idx - 1]! : null;
+            const incomingEdge = prevNode
+              ? displayedRun.graph.edges.find((e) => e.from === prevNode.id && e.to === node.id)
+              : undefined;
+            const isPeekTarget = hasPeekHere && activePeek?.nodeId === node.id;
+            const subSummary = selectSubworkflowRuntimeSummary(
+              displayedRun,
+              node,
+              s.workflowRunsById,
+            );
+            const linkedArts = selectNodeArtifactsNewestFirst(ns?.artifactIds, s.artifactsById);
+            const isCurrentWaiting =
+              displayedRun.currentNodeId === node.id &&
+              (displayedRun.status === 'waiting_input' ||
+                displayedRun.status === 'stopped_without_handoff');
+            return (
+              <div key={node.id} className="flex flex-col">
+                {idx > 0 ? (
+                  <MobileWorkflowEdgeConnector
+                    status={displayedRun.nodeStates[prevNode!.id]?.status ?? 'pending'}
+                    label={incomingEdge?.label}
+                    loopEdges={loopEdgesByFrom.get(prevNode!.id)}
+                    allNodes={nodes}
+                    edgeTraversals={displayedRun.edgeTraversals}
+                  />
+                ) : null}
+                <div
+                  data-mobile-node-card={node.id}
+                  onClick={(e) => {
+                    if (hasPeekHere && !isPeekTarget) {
+                      e.stopPropagation();
+                      handlers.handleClosePeek();
+                    }
+                  }}
+                  className={cn(
+                    'transition-opacity duration-200',
+                    hasPeekHere && !isPeekTarget && 'opacity-40',
+                  )}
                 >
-                  已完成
-                </Badge>
-              )}
-            </div>
-          </MobileLiquidGlassCard>
-        </div>
-
-        <div
-          data-mobile-workflow-scroll="true"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain scroll-pt-[64px] px-3.5 pt-[62px] pb-[max(20px,env(safe-area-inset-bottom,0px))]"
-        >
-          {run.status === 'paused_limit' ? (
-            <div
-              data-mobile-limit-banner="true"
-              className="mb-2.5 flex flex-col gap-2 rounded-2xl border border-warning/40 bg-warning-soft/60 px-3 py-2.5 backdrop-blur-md"
-            >
-              <div className="flex items-start gap-1.5 text-[12px] text-warning-text">
-                <AlertTriangle
-                  className="mt-0.5 size-3.5 shrink-0 text-warning"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 leading-snug">
-                  {limitAttention?.message ?? '循环已达上限，请裁决下一步'}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(limitAttention?.branchOptions ?? []).map(({ edge, targetTitle, isExit }) => (
-                  <Button
-                    key={edge.id}
-                    type="button"
-                    size="xs"
-                    data-mobile-limit-branch-btn={edge.id}
-                    disabled={resolvingLimit}
-                    onClick={() => void handleResolveLimitBranch(edge.id)}
-                    className="h-7 rounded-lg px-2.5 text-[11.5px] font-medium"
-                  >
-                    {isExit ? `走「${targetTitle}」` : `进入「${targetTitle}」`}
-                  </Button>
-                ))}
-                <Button
-                  type="button"
-                  variant="surface"
-                  size="xs"
-                  disabled={resolvingLimit}
-                  onClick={() => void resolveWorkflowRunLimit(run.id, 'add_round')}
-                  className="h-7 rounded-lg px-2.5 text-[11.5px]"
-                >
-                  加一轮
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive-soft"
-                  size="xs"
-                  disabled={resolvingLimit}
-                  onClick={() => void resolveWorkflowRunLimit(run.id, 'terminate')}
-                  className="h-7 rounded-lg px-2.5 text-[11.5px]"
-                >
-                  终止
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {run.status === 'error' && run.errorMessage ? (
-            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-2xl border border-destructive/40 bg-destructive-soft/60 px-3 py-2 backdrop-blur-md">
-              <span className="min-w-0 truncate text-[12px] text-destructive">
-                {run.errorMessage}
-              </span>
-              <Button
-                type="button"
-                variant="surface"
-                size="xs"
-                onClick={() => void retryWorkflowRunNode(run.id)}
-                className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[11.5px]"
-              >
-                <RotateCcw className="size-3" />
-                <span>重试</span>
-              </Button>
-            </div>
-          ) : null}
-
-          <div className="flex flex-col">
-            {nodes.map((node, idx) => {
-              const ns = run.nodeStates[node.id];
-              const subSummary = selectSubworkflowRuntimeSummary(run, node, workflowRunsById);
-              const linkedArts = selectNodeArtifactsNewestFirst(ns?.artifactIds, artifactsById);
-              const isCurrentWaiting =
-                run.currentNodeId === node.id &&
-                (run.status === 'waiting_input' || run.status === 'stopped_without_handoff');
-
-              return (
-                <div key={node.id} className="flex flex-col">
-                  {idx > 0 ? (
-                    <WorkflowStepConnector
-                      status={run.nodeStates[nodes[idx - 1]!.id]?.status ?? 'pending'}
-                    />
-                  ) : null}
                   {isSubworkflowNode(node) ? (
                     <MobileSubworkflowCard
-                      surfaceKey={`mwf:${run.id}:${node.id}`}
+                      surfaceKey={`mwf:${displayedRun.id}:${node.id}`}
                       node={node}
-                      subTemplate={workflowsById[node.subTemplateId]}
+                      subTemplate={s.workflowsById[node.subTemplateId]}
                       round={ns?.round ?? 0}
                       subSummary={subSummary}
-                      onDrillIn={(childRunId) => onOpenWorkflowRun?.(run.workspaceId, childRunId)}
+                      onDrillIn={handlers.handleDrillIntoRun}
                     />
                   ) : (
                     <MobileAgentNodeCard
-                      run={run}
-                      node={node}
+                      run={displayedRun}
+                      node={node as AgentWorkflowNodeDef}
                       index={idx}
                       nodeState={ns}
                       subSummary={subSummary}
                       linkedArtifacts={linkedArts}
-                      theme={theme}
+                      theme={s.theme}
                       isCurrentWaiting={isCurrentWaiting}
-                      onEnterNodeSession={onEnterNodeSession}
-                      onOpenArtifact={onOpenArtifact}
+                      isPeekTarget={isPeekTarget}
+                      hasPeekHere={hasPeekHere}
+                      onOpenPeek={handlers.handleOpenPeek}
+                      onClosePeek={handlers.handleClosePeek}
+                      onOpenArtifact={onOpenArtifact ?? noop}
                       onOpenArtifactsOverflow={() => setArtifactSheetNodeId(node.id)}
-                      onAdvance={(targetRunId) => void advanceWorkflowRun(targetRunId)}
-                      onOpenWorkflowRun={onOpenWorkflowRun}
+                      onAdvance={handlers.handleAdvanceRun}
+                      onOpenWorkflowRun={(_wsId, childRunId) =>
+                        handlers.handleDrillIntoRun(childRunId)
+                      }
                     />
                   )}
                 </div>
-              );
-            })}
-          </div>
-
+                {idx === nodes.length - 1 ? (
+                  <MobileLoopEdgePills
+                    status={ns?.status ?? 'pending'}
+                    edges={loopEdgesByFrom.get(node.id) ?? []}
+                    allNodes={nodes}
+                    edgeTraversals={displayedRun.edgeTraversals}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
           <MobileExitFork
-            exits={run.graph.exits ?? []}
-            runCompleted={run.status === 'completed'}
-            completedExitId={run.completedExitId}
+            exits={displayedRun.graph.exits ?? []}
+            runCompleted={displayedRun.status === 'completed'}
+            completedExitId={displayedRun.completedExitId}
+          />
+          <MobileSiblingWings
+            prevTitle={parentWings?.prevNode?.title}
+            nextTitle={parentWings?.nextNode?.title}
+            onPrev={() => parentWings?.prevNode && floatUpToNode(parentWings.prevNode.id)}
+            onNext={() => parentWings?.nextNode && floatUpToNode(parentWings.nextNode.id)}
           />
         </div>
       </div>
 
+      {motion.renderedPeek && renderedPeekNode ? (
+        <MobileNodePeekSheet
+          key={`${motion.renderedPeek.runId}:${motion.renderedPeek.nodeId}:${peekSessionId}`}
+          rootRunId={stack[0] ?? rootRunId}
+          run={displayedRun}
+          node={renderedPeekNode}
+          nodeState={displayedRun.nodeStates[renderedPeekNode.id]}
+          sessionId={peekSessionId}
+          sessionStatus={s.sessionsById[peekSessionId]?.status}
+          turns={s.turnsBySession[peekSessionId] ?? EMPTY_TURNS}
+          isLoadingTurns={Boolean(s.loadingTurnsBySession[peekSessionId])}
+          turnLoadError={s.turnLoadErrorBySession[peekSessionId] ?? null}
+          theme={s.theme}
+          artifactsById={s.artifactsById}
+          tasksById={s.tasksById}
+          workflowRunsById={s.workflowRunsById}
+          sessionsById={s.sessionsById}
+          pendingUserInput={peekUserInput}
+          userInputAnswers={
+            peekUserInput ? s.userInputDraftsByRequestId[peekUserInput.requestId] : undefined
+          }
+          submittingUserInput={Boolean(s.submittingUserInputBySession[peekSessionId])}
+          closing={motion.peekClosing}
+          onClose={handlers.handleClosePeek}
+          onExpandSession={handlers.handleExpandSession}
+          onSendMessage={handlers.handleSendMessage}
+          onOpenArtifact={
+            onOpenArtifact ? (artId) => onOpenArtifact(displayedRun.workspaceId, artId) : undefined
+          }
+          onDrillIntoRun={handlers.handleDrillIntoRun}
+          onOpenSession={handlers.handleOpenSession}
+          onRetryLoadTurns={handlers.handleRetryLoadTurns}
+          onChangeUserInputAnswer={handlers.handleChangeUserInputAnswer}
+          onResolveUserInput={handlers.handleResolveUserInput}
+          onAdvanceRun={handlers.handleAdvanceRun}
+          onResolveLimit={handlers.handleResolveLimit}
+          onRetryNode={handlers.handleRetryNode}
+        />
+      ) : null}
+
       <MobileNodeArtifactsSheet
         open={artifactSheetNodeId !== null && artifactSheetArtifacts.length > 0}
-        workspaceId={run.workspaceId}
+        workspaceId={displayedRun.workspaceId}
         artifacts={artifactSheetArtifacts}
         onClose={() => setArtifactSheetNodeId(null)}
-        onOpenArtifact={onOpenArtifact}
+        onOpenArtifact={onOpenArtifact ?? noop}
       />
-
-      <AlertDialog open={confirmStopOpen} onOpenChange={setConfirmStopOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>终止工作流？</AlertDialogTitle>
-            <AlertDialogDescription>运行中的节点将被中断。</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setConfirmStopOpen(false);
-                void terminateWorkflowRun(run.id);
-              }}
-            >
-              终止
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <MobileWorkflowTerminateDialog
+        terminateRunId={terminateRunId}
+        terminateRunName={terminateRunName}
+        onOpenChange={(open) => !open && setTerminateRunId(null)}
+        onConfirm={(targetId) => {
+          setTerminateRunId(null);
+          handlers.handleConfirmTerminate(targetId);
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { selectRunAncestryPath } from '@/features/workflows/workflowHierarchySelectors';
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import {
+  openMobileWorkflowRunInStore,
+  openMobileWorkspaceInStore,
+} from './MobileNavigationProvider';
 import {
   parseMobileDeepLink,
   type MobileDeepLinkTarget,
@@ -21,7 +24,6 @@ export interface MobileDeepLinkRouter {
   readonly setTab: (tab: MobilePrimaryTab) => void;
   readonly push: (entry: MobileStackEntry) => void;
   readonly replaceTop: (entry: MobileStackEntry) => void;
-  readonly navigateToRunPath: (workspaceId: string, runPath: readonly string[]) => void;
   readonly resetToWorkspace: (workspaceId: string) => void;
   readonly route: { readonly stack: readonly MobileStackEntry[] };
 }
@@ -43,10 +45,13 @@ export function applyMobileDeepLinkTarget(
   if (!target.workspaceId) return;
   const state = useWorkbenchStore.getState();
   if (!state.workspacesById[target.workspaceId]) return;
-  if (target.workflowRunId && state.workflowRunsById[target.workflowRunId]) {
-    const runPath = selectRunAncestryPath(state.workflowRunsById, target.workflowRunId);
-    router.navigateToRunPath(target.workspaceId, runPath);
-    return;
+  if (target.workflowRunId) {
+    const run = state.workflowRunsById[target.workflowRunId];
+    if (run && run.workspaceId === target.workspaceId) {
+      openMobileWorkflowRunInStore(target.workspaceId, target.workflowRunId);
+      router.resetToWorkspace(target.workspaceId);
+      return;
+    }
   }
   if (target.artifactId) {
     const artifact = state.artifactsById[target.artifactId];
@@ -73,11 +78,7 @@ export function applyMobileDeepLinkTarget(
     }
   }
   const workspaceId = target.workspaceId;
-  void state.selectWorkspace(workspaceId).then(() => {
-    if (target.sessionId && useWorkbenchStore.getState().sessionsById[target.sessionId]) {
-      void useWorkbenchStore.getState().selectSessionTab(workspaceId, target.sessionId);
-    }
-  });
+  openMobileWorkspaceInStore(workspaceId, target.sessionId);
   router.resetToWorkspace(workspaceId);
 }
 
