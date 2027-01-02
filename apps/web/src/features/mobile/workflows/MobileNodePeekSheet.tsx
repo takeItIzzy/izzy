@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type {
   ArtifactMeta,
   PendingUserInputRequest,
@@ -15,7 +15,7 @@ import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WorkflowPeekActionBanner } from '@/features/workflows/peek/WorkflowPeekActionBanner';
-import { WorkflowPeekTurnList } from '@/features/workflows/peek/WorkflowPeekTurnList';
+import { WorkflowPeekScrollView } from '@/features/workflows/peek/WorkflowPeekScrollView';
 import { resolveNodeAuraVar } from '@/features/workflows/stage/workflowStageCamera';
 import { FLIP_EASE, prefersReducedMotion } from '@/features/workflows/workflowFlipMotion';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
@@ -119,15 +119,12 @@ export function MobileNodePeekSheet({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const closeStartYRef = useRef(0);
   const dragRef = useRef<{ active: boolean; startY: number; dy: number }>({
     active: false,
     startY: 0,
     dy: 0,
   });
-  const prevSessionRef = useRef<string | null>(null);
-  const prevTurnCountRef = useRef<number>(0);
 
   useLayoutEffect(() => {
     const el = cardRef.current;
@@ -152,21 +149,6 @@ export function MobileNodePeekSheet({
         );
     return () => anim.cancel();
   }, [closing]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (prevSessionRef.current !== sessionId) {
-      prevSessionRef.current = sessionId;
-      prevTurnCountRef.current = turns.length;
-      el.scrollTop = 0;
-      return;
-    }
-    if (turns.length > prevTurnCountRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-    prevTurnCountRef.current = turns.length;
-  }, [sessionId, turns.length]);
 
   const handleHandleDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { active: true, startY: e.clientY, dy: 0 };
@@ -321,26 +303,22 @@ export function MobileNodePeekSheet({
           </div>
         </header>
 
-        <div
-          ref={scrollRef}
-          data-mobile-peek-scroll=""
-          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain px-3.5 py-3 [scrollbar-width:thin]"
-        >
-          <WorkflowPeekTurnList
-            turns={turns}
-            theme={theme}
-            isLoading={isLoadingTurns}
-            loadError={turnLoadError}
-            artifactsById={artifactsById}
-            tasksById={tasksById}
-            workflowRunsById={workflowRunsById}
-            sessionsById={sessionsById}
-            onOpenArtifact={onOpenArtifact}
-            onDrillIntoRun={onDrillIntoRun}
-            onOpenSession={onOpenSession}
-            onRetryLoad={onRetryLoadTurns ? () => onRetryLoadTurns(sessionId) : undefined}
-          />
-        </div>
+        <WorkflowPeekScrollView
+          sessionId={sessionId}
+          variant="mobile"
+          turns={turns}
+          theme={theme}
+          isLoading={isLoadingTurns}
+          loadError={turnLoadError}
+          artifactsById={artifactsById}
+          tasksById={tasksById}
+          workflowRunsById={workflowRunsById}
+          sessionsById={sessionsById}
+          onOpenArtifact={onOpenArtifact}
+          onDrillIntoRun={onDrillIntoRun}
+          onOpenSession={onOpenSession}
+          onRetryLoad={onRetryLoadTurns ? () => onRetryLoadTurns(sessionId) : undefined}
+        />
 
         <div className="mx-3 mt-1.5 mb-2 shrink-0 empty:hidden">
           <WorkflowPeekActionBanner

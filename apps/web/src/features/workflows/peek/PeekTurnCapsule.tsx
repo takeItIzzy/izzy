@@ -1,18 +1,21 @@
-import type { ArtifactMeta, Session, Task, TurnItem, WorkflowRun } from '@izzy/shared';
+import {
+  formatUserInputCapsuleSummary,
+  type ArtifactMeta,
+  type Session,
+  type Task,
+  type TurnItem,
+  type WorkflowRun,
+} from '@izzy/shared';
 import {
   AlertCircle,
-  Brain,
   ChevronRight,
   CornerDownRight,
   Layers,
   ListChecks,
   ListTodo,
   MessageSquare,
-  Zap,
 } from 'lucide-react';
-import { formatUserInputCapsuleSummary } from '@izzy/shared';
 import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
-import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { Button } from '@/components/ui/button';
 import {
   extractWorkflowGoalSubtitle,
@@ -44,42 +47,6 @@ export function PeekTurnCapsule({
   onDrillIntoRun,
   onOpenSession,
 }: PeekTurnCapsuleProps) {
-  if (item.type === 'tool_call') {
-    const label = item.tool.summary || item.tool.name;
-    const isError = item.tool.status === 'error';
-    return (
-      <span
-        data-peek-capsule="tool_call"
-        className={cn(
-          PEEK_CAPSULE_BASE_CLASS,
-          isError && 'border-destructive/35 bg-destructive-soft/75 text-destructive',
-        )}
-      >
-        {item.tool.status === 'running' ? (
-          <AuraOrbLoader size="xs" className="shrink-0" />
-        ) : isError ? (
-          <AlertCircle className="size-3 shrink-0" />
-        ) : (
-          <Zap className="size-3 shrink-0 text-primary-text" />
-        )}
-        <span className="truncate">{label}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'reasoning') {
-    const text = item.text.trim() || '思考过程';
-    return (
-      <span
-        data-peek-capsule="reasoning"
-        className={cn(PEEK_CAPSULE_BASE_CLASS, 'text-muted-foreground')}
-      >
-        <Brain className="size-3 shrink-0" />
-        <span className="max-w-[260px] truncate">{text}</span>
-      </span>
-    );
-  }
-
   if (item.type === 'artifact_ref') {
     const art = artifactsById[item.artifactId];
     if (!art) return null;

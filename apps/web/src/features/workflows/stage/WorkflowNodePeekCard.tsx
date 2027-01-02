@@ -20,7 +20,7 @@ import { startPeekCardWaapiMotion, type CameraVisualFrame } from './useWorkflowS
 import { prefersReducedMotion } from '@/features/workflows/workflowFlipMotion';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import { WorkflowPeekActionBanner } from '../peek/WorkflowPeekActionBanner';
-import { WorkflowPeekTurnList } from '../peek/WorkflowPeekTurnList';
+import { WorkflowPeekScrollView } from '../peek/WorkflowPeekScrollView';
 import type { StagePeekTarget } from './WorkflowRuntimeGraphLayer';
 import {
   computePeekCardHeight,
@@ -299,24 +299,6 @@ export function WorkflowNodePeekCard({
 }: WorkflowNodePeekCardProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const prevSessionRef = useRef<string | null>(null);
-  const prevTurnCountRef = useRef<number>(0);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (prevSessionRef.current !== sessionId) {
-      prevSessionRef.current = sessionId;
-      prevTurnCountRef.current = turns.length;
-      el.scrollTop = 0;
-      return;
-    }
-    if (turns.length > prevTurnCountRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-    prevTurnCountRef.current = turns.length;
-  }, [sessionId, turns.length]);
 
   const status = nodeState?.status ?? 'pending';
   const isNodeRunning = status === 'running';
@@ -419,26 +401,22 @@ export function WorkflowNodePeekCard({
           </div>
         </header>
 
-        <div
-          ref={scrollRef}
-          data-peek-scroll=""
-          className="relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 py-3 [scrollbar-width:thin]"
-        >
-          <WorkflowPeekTurnList
-            turns={turns}
-            theme={theme}
-            isLoading={isLoadingTurns}
-            loadError={turnLoadError}
-            artifactsById={artifactsById}
-            tasksById={tasksById}
-            workflowRunsById={workflowRunsById}
-            sessionsById={sessionsById}
-            onOpenArtifact={onOpenArtifact}
-            onDrillIntoRun={onDrillIntoRun}
-            onOpenSession={onOpenSession}
-            onRetryLoad={onRetryLoadTurns ? () => onRetryLoadTurns(sessionId) : undefined}
-          />
-        </div>
+        <WorkflowPeekScrollView
+          sessionId={sessionId}
+          variant="desktop"
+          turns={turns}
+          theme={theme}
+          isLoading={isLoadingTurns}
+          loadError={turnLoadError}
+          artifactsById={artifactsById}
+          tasksById={tasksById}
+          workflowRunsById={workflowRunsById}
+          sessionsById={sessionsById}
+          onOpenArtifact={onOpenArtifact}
+          onDrillIntoRun={onDrillIntoRun}
+          onOpenSession={onOpenSession}
+          onRetryLoad={onRetryLoadTurns ? () => onRetryLoadTurns(sessionId) : undefined}
+        />
 
         <div className="relative z-10 mx-3.5 mt-1.5 mb-2 shrink-0 empty:hidden">
           <WorkflowPeekActionBanner

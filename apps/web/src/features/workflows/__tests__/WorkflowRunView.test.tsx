@@ -452,8 +452,9 @@ describe('WorkflowRunView', () => {
         sessionsById={{}}
       />,
     );
-    expect(feedHtml).toContain('data-peek-capsule="reasoning"');
-    expect(feedHtml).toContain('data-peek-capsule="tool_call"');
+    expect(feedHtml).toContain('data-process-disclosure=""');
+    expect(feedHtml).toContain('1 步执行');
+    expect(feedHtml).toContain('aria-expanded="false"');
     expect(feedHtml).toContain('data-peek-capsule="artifact"');
     expect(feedHtml).toContain('完成验证');
 

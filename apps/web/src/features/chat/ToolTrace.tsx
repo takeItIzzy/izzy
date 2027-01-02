@@ -61,11 +61,12 @@ export function ProcessDisclosure({
   children,
 }: ProcessDisclosureProps) {
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="my-0.5">
+    <Collapsible open={open} onOpenChange={onOpenChange} className="my-0.5 min-w-0">
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
           size="xs"
+          data-process-disclosure=""
           className="h-auto w-fit max-w-full justify-start gap-2 rounded-none border-0 bg-transparent px-0 py-1 text-left text-[12px] font-medium text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground active:translate-y-0 dark:hover:bg-transparent"
         >
           {open ? (
@@ -96,7 +97,7 @@ export function ProcessDisclosure({
 
 export function TraceItemsList({ items }: { readonly items: readonly TraceItem[] }) {
   return (
-    <div className="flex flex-col gap-2 text-[12px]">
+    <div className="flex min-w-0 flex-col gap-2 text-[12px]">
       {items.map((item) => {
         if (item.type === 'reasoning') {
           const trimmedText = item.text.trim();
@@ -111,7 +112,7 @@ export function TraceItemsList({ items }: { readonly items: readonly TraceItem[]
                   ) : null}
                 </div>
                 {trimmedText ? (
-                  <p className="mt-0.5 whitespace-pre-wrap leading-relaxed text-secondary-foreground">
+                  <p className="mt-0.5 min-w-0 leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap text-secondary-foreground">
                     {trimmedText}
                   </p>
                 ) : null}
@@ -122,7 +123,7 @@ export function TraceItemsList({ items }: { readonly items: readonly TraceItem[]
 
         const { tool } = item;
         return (
-          <div key={item.id} className="flex flex-col gap-0.5">
+          <div key={item.id} className="flex min-w-0 flex-col gap-0.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 {tool.status === 'running' ? (
@@ -146,7 +147,7 @@ export function TraceItemsList({ items }: { readonly items: readonly TraceItem[]
               ) : null}
             </div>
             {tool.argsPreview || tool.outputPreview ? (
-              <div className="flex flex-col gap-0.5 pl-4 font-mono text-[11px] text-muted-foreground">
+              <div className="flex min-w-0 flex-col gap-0.5 pl-4 font-mono text-[11px] text-muted-foreground">
                 {tool.argsPreview ? <div className="truncate">$ {tool.argsPreview}</div> : null}
                 {tool.outputPreview ? (
                   <div className="truncate text-secondary-foreground">→ {tool.outputPreview}</div>

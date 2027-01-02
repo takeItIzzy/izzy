@@ -242,12 +242,12 @@ describe('MobileNodePeekSheet', () => {
     expect(runningHtml).toContain('>R2<');
     expect(runningHtml).toContain('排队补充指令...');
     expect(runningHtml).not.toContain('gpt-6.3-astra');
-    expect(runningHtml).toContain('data-peek-capsule="reasoning"');
-    expect(runningHtml).toContain('data-peek-capsule="tool_call"');
-    expect(runningHtml).toContain('data-peek-capsule="artifact"');
-    expect(runningHtml).toContain('data-peek-capsule="task"');
-    expect(runningHtml).toContain('data-peek-capsule="subworkflow"');
-    expect(runningHtml).toContain('data-peek-capsule="session"');
+    expect(runningHtml).toContain('data-process-disclosure=""');
+    expect(runningHtml).toContain('1 步执行');
+    expect(runningHtml).toContain('aria-expanded="false"');
+    for (const kind of ['artifact', 'task', 'subworkflow', 'session']) {
+      expect(runningHtml).toContain(`data-peek-capsule="${kind}"`);
+    }
     expect(runningHtml).toContain('已完成校验');
 
     const idleHtml = renderToStaticMarkup(
