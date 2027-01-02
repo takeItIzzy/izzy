@@ -423,4 +423,19 @@ describe('InlineWorkflowCard', () => {
       useWorkbenchStore.setState({ workflowRunsById: prev });
     }
   });
+
+  it('uses shared items-start compact step rail and aligned 26px header/goal indent in compact mode', () => {
+    const prev = useWorkbenchStore.getState().workflowRunsById;
+    try {
+      useWorkbenchStore.setState({ workflowRunsById: { wfr_card_1: makeRun('completed') } });
+      const html = renderToStaticMarkup(<InlineWorkflowCard runId="wfr_card_1" compact />);
+      expect(html).toContain('data-workflow-compact-step="n1"');
+      expect(html).toContain('data-workflow-compact-step="n2"');
+      expect(html).toContain('items-start justify-between gap-2');
+      expect(html).toContain('pl-[26px]');
+      expect(html).toContain('min-w-0 flex-1 items-center gap-2.5');
+    } finally {
+      useWorkbenchStore.setState({ workflowRunsById: prev });
+    }
+  });
 });

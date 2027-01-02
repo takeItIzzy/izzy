@@ -160,7 +160,8 @@ export function MobileChatScreen({
       workspaceId,
     ],
   );
-  const hasVisibleTabBar = shouldShowMobileSessionTabBar(groupedTabs);
+  const draftTabOpen = Boolean(workspaceId && s.draftTabByWorkspace[workspaceId]?.open);
+  const hasVisibleTabBar = shouldShowMobileSessionTabBar(groupedTabs, draftTabOpen);
   const openSessionCount = useMemo(() => {
     if (!workspaceId) return 0;
     return Object.values(s.sessionsById).filter(

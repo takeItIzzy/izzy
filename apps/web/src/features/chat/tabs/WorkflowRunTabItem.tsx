@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import {
   getCollapsedBadgeClass,
+  TAB_PILL_RADIUS_CLASS,
   type WorkflowGroupAttention,
 } from '@/features/workflows/workflowTabGrouping';
 import { WorkflowRunTabContextMenu } from './WorkflowRunTabContextMenu';
@@ -97,7 +98,8 @@ export function WorkflowRunTabItem({
       data-active={active ? 'true' : undefined}
       onAuxClick={handleAuxClick}
       className={cn(
-        'group relative flex h-7 shrink-0 items-center rounded-xl border transition-all',
+        'group relative flex h-7 shrink-0 items-center border transition-all',
+        TAB_PILL_RADIUS_CLASS,
         inGroupTray
           ? active
             ? 'border-border/90 bg-card shadow-card'
@@ -144,7 +146,8 @@ export function WorkflowRunTabItem({
               startRename();
             }}
             className={cn(
-              'h-full max-w-[196px] gap-1.5 rounded-xl border-0 py-0 text-[12px] hover:bg-transparent active:translate-y-0',
+              'h-full max-w-[196px] gap-1.5 border-0 py-0 text-[12px] hover:bg-transparent active:translate-y-0',
+              TAB_PILL_RADIUS_CLASS,
               canClose && onClose ? 'pr-6 pl-2.5' : 'px-2.5',
               active
                 ? inGroupTray

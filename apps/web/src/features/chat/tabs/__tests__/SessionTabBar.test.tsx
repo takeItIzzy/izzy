@@ -248,7 +248,9 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     expect(workflowNodeHtml).toContain('data-workflow-node-icon=""');
     expect(workflowNodeHtml).toContain('aria-label="工作流节点"');
     expect(workflowNodeHtml).toContain('text-workflow-text');
-    expect(workflowNodeHtml).not.toContain('rounded-full');
+    const iconSpan =
+      workflowNodeHtml.match(/<span[^>]*data-workflow-node-icon=""[^>]*>.*?<\/span>/)?.[0] ?? '';
+    expect(iconSpan).not.toContain('rounded-full');
     expect(workflowNodeHtml).not.toContain('>节点<');
 
     const waitingWorkflowNodeHtml = renderToStaticMarkup(
@@ -291,8 +293,9 @@ describe('SessionTabBar, TabHistoryPopover, and TabContextMenu', () => {
     const wfTabEnd = wfBarHtml.indexOf('</button>', wfTabStart);
     const wfTabHtml = wfBarHtml.slice(wfTabStart, wfTabEnd);
     expect(wfTabStart).toBeGreaterThan(-1);
-    expect(wfTabHtml).toContain('text-warning');
-    expect(wfTabHtml).not.toContain('rounded-full');
+    const wfTabIcon = wfTabHtml.match(/<svg[^>]*lucide-workflow[^>]*>/)?.[0] ?? '';
+    expect(wfTabIcon).toContain('text-warning');
+    expect(wfTabIcon).not.toContain('rounded-full');
 
     const draftWithWfOnlyHtml = renderToStaticMarkup(
       <SessionTabBarView

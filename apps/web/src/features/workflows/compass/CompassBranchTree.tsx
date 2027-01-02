@@ -141,7 +141,7 @@ export function CompassBranchTree({
                   data-compass-sub={childRun.id}
                   onClick={() => onJumpToRun(childRun.id)}
                   className={cn(
-                    'w-full flex-1 justify-between gap-2 rounded-[10px] py-0 pr-5 pl-2 transition-colors hover:bg-foreground/[0.035]',
+                    'w-full min-w-0 flex-1 justify-between gap-2 rounded-[10px] py-0 pr-5 pl-2 transition-colors hover:bg-foreground/[0.035]',
                     isViewedLevel ? 'h-[29px] text-[12px]' : 'h-[24px] text-[11.5px]',
                     isChildViewed || isAncestorHeading
                       ? 'font-medium text-foreground/75'
@@ -159,8 +159,8 @@ export function CompassBranchTree({
                   </span>
                   {!isExpanded ? (
                     progress.kind === 'exit' ? (
-                      <span className="max-w-[76px] shrink-0 truncate rounded-full bg-workflow-soft/80 px-1.5 text-[9px] font-medium text-workflow-text">
-                        {progress.label}
+                      <span className="inline-flex h-[18px] max-w-[84px] shrink-0 items-center rounded-full bg-workflow-soft/80 px-1.5 text-[9px] font-medium text-workflow-text">
+                        <span className="truncate">{progress.label}</span>
                       </span>
                     ) : (
                       <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground/45 tabular-nums">
@@ -230,7 +230,7 @@ export function CompassBranchTree({
                 if (activeSid) onSelectNode(run.id, node.id, activeSid);
               }}
               className={cn(
-                'w-full justify-start gap-2.5 rounded-[10px] px-2 py-0 text-left transition-colors',
+                'w-full min-w-0 justify-start gap-2.5 rounded-[10px] px-2 py-0 text-left transition-colors',
                 isViewedLevel ? 'h-[29px] text-[12px]' : 'h-[24px] text-[11.5px]',
                 isCurrentNode
                   ? cn(

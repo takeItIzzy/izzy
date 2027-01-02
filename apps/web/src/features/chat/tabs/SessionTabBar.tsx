@@ -13,7 +13,9 @@ import {
   buildTabFlipDependencyKey,
   escapeAttrValue,
   partitionWorkspacePrimarySessions,
+  resolveWorkspaceDraftTabState,
   selectGroupedWorkspaceTabs,
+  TAB_PILL_RADIUS_CLASS,
   type GroupedWorkspaceTabs,
   type TabFissionSignal,
   type WorkflowTabGroupClientState,
@@ -281,16 +283,14 @@ export function SessionTabBarView(props: SessionTabBarViewProps) {
   const { workflowGroups, freeSessions } = grouped;
   const effectiveActiveRunId = grouped.activeWorkflowRunId;
   const effectiveActiveMainSessionId = grouped.activeMainSessionId;
-  const showDraftTab = Boolean(
-    !isProvisioning &&
-    workspaceId &&
-    !isArchived &&
-    (draftTabOpen ||
-      (freeSessions.length === 0 && workflowGroups.length === 0) ||
-      (effectiveActiveMainSessionId === null && effectiveActiveRunId === null)),
-  );
-  const isDraftTabActive = effectiveActiveMainSessionId === null && effectiveActiveRunId === null;
-  const showDivider = workflowGroups.length > 0 && (freeSessions.length > 0 || showDraftTab);
+  const { showDraftTab, isDraftTabActive, canCloseDraftTab, showDivider } =
+    resolveWorkspaceDraftTabState({
+      workspaceId,
+      isArchived,
+      isProvisioning,
+      draftTabOpen,
+      grouped,
+    });
   const flipDependencyKey = buildTabFlipDependencyKey(grouped, showDraftTab);
 
   const motion = useWorkflowTabMotion({
@@ -344,7 +344,7 @@ export function SessionTabBarView(props: SessionTabBarViewProps) {
       title="新建会话"
       aria-label="新建会话"
       onClick={onOpenDraftTab}
-      className="size-7 shrink-0 rounded-xl text-secondary-foreground hover:text-foreground"
+      className={`size-7 shrink-0 ${TAB_PILL_RADIUS_CLASS} text-secondary-foreground hover:text-foreground`}
     >
       <Plus className="size-3.5" />
     </Button>
@@ -454,9 +454,7 @@ export function SessionTabBarView(props: SessionTabBarViewProps) {
                   isDraft
                   isArchived={isArchived}
                   active={isDraftTabActive}
-                  canClose={Boolean(
-                    canCreateTab && (freeSessions.length > 0 || workflowGroups.length > 0),
-                  )}
+                  canClose={canCloseDraftTab}
                   onSelect={() => {
                     if (workspaceId && !isDraftTabActive) onOpenDraftTab();
                   }}

@@ -21,6 +21,7 @@ import { LiveWorkDuration, TurnArtifactRefCard } from './MessageTurnInlineHelper
 import {
   extractAgentCopyText,
   formatWorkDuration,
+  normalizeTurnUserMessages,
   type JumpToAnchorTarget,
 } from './messageTurnUtils';
 import { ProcessDisclosure, ToolTrace, TraceItemsList } from './ToolTrace';
@@ -160,20 +161,7 @@ export const MessageTurn = memo(function MessageTurn({
     return collectInlineMediaArtifactIds(texts, mediaAdapter);
   }, [mediaAdapter, visibleSegments]);
 
-  const userMessages =
-    turn.userMessages && turn.userMessages.length > 0
-      ? turn.userMessages
-      : [
-          {
-            text: turn.userText,
-            attachments: turn.userAttachments,
-            annotations: turn.userAnnotations,
-            webAnnotations: turn.userWebAnnotations,
-            quotes: turn.userQuotes,
-            originSessionId: turn.originSessionId,
-            origin: turn.origin,
-          },
-        ];
+  const userMessages = normalizeTurnUserMessages(turn);
   const handleOpenOrigin = (origin: MessageOrigin) => {
     const { sessionsById, workflowRunsById } = useWorkbenchStore.getState();
     const target = resolveOriginTarget(

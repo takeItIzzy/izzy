@@ -179,7 +179,7 @@ export function WorkflowInspectorAttentionSection({
                 data-inspector-advance-edge={edge.id}
                 title={fullLabel}
                 onClick={() => onAdvance(run.id, edge.id)}
-                className="h-7 max-w-full min-w-0 rounded-lg px-2.5 text-[11.5px] font-medium"
+                className="h-7 max-w-full min-w-0 shrink rounded-lg px-2.5 text-[11.5px] font-medium"
               >
                 <span className="truncate">{fullLabel}</span>
               </Button>

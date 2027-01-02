@@ -143,6 +143,70 @@ export function findSharedInlineNavIssues(source, rel) {
   return issues;
 }
 
+function collectStaticClassLiterals(node, out) {
+  if (!node) return;
+  if (node.type === 'StringLiteral') {
+    out.push(node.value);
+  } else if (node.type === 'TemplateLiteral') {
+    for (const quasi of node.quasis) {
+      out.push(quasi.value.cooked ?? quasi.value.raw);
+    }
+    for (const expr of node.expressions) {
+      collectStaticClassLiterals(expr, out);
+    }
+  } else if (node.type === 'ConditionalExpression') {
+    collectStaticClassLiterals(node.consequent, out);
+    collectStaticClassLiterals(node.alternate, out);
+  } else if (node.type === 'LogicalExpression') {
+    collectStaticClassLiterals(node.left, out);
+    collectStaticClassLiterals(node.right, out);
+  } else if (node.type === 'CallExpression' && node.callee?.name === 'cn') {
+    for (const arg of node.arguments) {
+      collectStaticClassLiterals(arg, out);
+    }
+  }
+}
+
+/**
+ * Flags `<Button>` usages whose static className contains `min-w-0` without an explicit
+ * shrink override (`flex-1`, `shrink`, `w-full`, or `flex-[...]`), since L1 `Button` defaults to `shrink-0`.
+ */
+export function findButtonFlexShrinkIssues(source, rel) {
+  if (!source.includes('<Button') || !source.includes('min-w-0')) return [];
+  const issues = [];
+  const ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
+  const hasToken = (text, re) => re.test(text);
+  const MIN_W_0_RE = /(?<![-\w])min-w-0(?![-\w])/;
+  const SHRINK_ALLOW_RE = /(?<![-\w])(?:flex-1|shrink|w-full)(?![-\w])|(?<![-\w])flex-\[/;
+
+  traverse(ast, {
+    JSXOpeningElement(nodePath) {
+      if (nodePath.node.name?.type !== 'JSXIdentifier' || nodePath.node.name.name !== 'Button') {
+        return;
+      }
+      const classAttr = nodePath.node.attributes.find(
+        (attr) => attr.type === 'JSXAttribute' && attr.name?.name === 'className',
+      );
+      if (!classAttr?.value) return;
+      const literals = [];
+      if (classAttr.value.type === 'StringLiteral') {
+        literals.push(classAttr.value.value);
+      } else if (classAttr.value.type === 'JSXExpressionContainer') {
+        collectStaticClassLiterals(classAttr.value.expression, literals);
+      }
+      const joined = literals.join(' ');
+      if (hasToken(joined, MIN_W_0_RE) && !hasToken(joined, SHRINK_ALLOW_RE)) {
+        const line = nodePath.node.loc?.start?.line ?? '?';
+        issues.push(
+          `${rel}:${line} <Button> sets "min-w-0" without "flex-1", "shrink", or "w-full" (L1 Button defaults to "shrink-0").`,
+        );
+      }
+    },
+  });
+
+  return issues;
+}
+
 function walkFiles(dir) {
   const results = [];
   if (!fs.existsSync(dir)) return results;
@@ -293,6 +357,9 @@ function runCli() {
 
       // Always-mounted Dialog lifecycle gate
       failures.push(...dialogLifecycleIssues(content, rel));
+
+      // Button shrink-0 vs min-w-0 truncation gate
+      failures.push(...findButtonFlexShrinkIssues(content, rel));
     }
   }
 

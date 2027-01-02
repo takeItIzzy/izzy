@@ -1,6 +1,7 @@
 import {
   formatMentionsAsPlainText,
   type InlineMentionRef,
+  type Turn,
   type TurnItem,
   type TurnUserMessage,
 } from '@izzy/shared';
@@ -52,6 +53,26 @@ export function formatWorkDuration(createdAt: number, completedAt?: number): str
 
   const totalSeconds = Math.max(1, Math.round(Math.max(0, completedAt - createdAt) / 1000));
   return `工作了 ${formatDurationUnits(totalSeconds)}`;
+}
+
+/**
+ * Normalizes a turn's user messages list from `turn.userMessages` or its legacy scalar fields.
+ */
+export function normalizeTurnUserMessages(turn: Turn): readonly TurnUserMessage[] {
+  if (turn.userMessages && turn.userMessages.length > 0) {
+    return turn.userMessages;
+  }
+  return [
+    {
+      text: turn.userText,
+      attachments: turn.userAttachments,
+      annotations: turn.userAnnotations,
+      webAnnotations: turn.userWebAnnotations,
+      quotes: turn.userQuotes,
+      originSessionId: turn.originSessionId,
+      origin: turn.origin,
+    },
+  ];
 }
 
 /**

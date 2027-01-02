@@ -1,33 +1,25 @@
+import { useState } from 'react';
 import {
-  formatUserInputCapsuleSummary,
+  resolveEffectiveMessageOrigin,
   type ArtifactMeta,
+  type MessageOrigin,
   type Session,
   type Task,
   type Turn,
   type TurnItem,
   type WorkflowRun,
 } from '@izzy/shared';
-import {
-  AlertCircle,
-  Brain,
-  ChevronRight,
-  CornerDownRight,
-  Layers,
-  ListChecks,
-  ListTodo,
-  Loader2,
-  MessageSquare,
-  Zap,
-} from 'lucide-react';
-import { ArtifactTypeIcon } from '@/components/patterns/ArtifactTypeIcon';
+import { AlertCircle, ChevronDown, ChevronRight, Loader2, Zap } from 'lucide-react';
 import { AuraOrbLoader } from '@/components/patterns/AuraOrbLoader';
 import { MarkdownProse } from '@/components/patterns/MarkdownProse';
+import { MessageOriginCapsule } from '@/components/patterns/MessageOriginCapsule';
 import { Button } from '@/components/ui/button';
-import {
-  extractWorkflowGoalSubtitle,
-  resolveWorkflowProgressDisplay,
-} from '@/features/workflows/inlineWorkflowCardHelpers';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { CollapsibleUserText } from '@/features/chat/CollapsibleUserText';
+import { normalizeTurnUserMessages } from '@/features/chat/messageTurnUtils';
+import { WakeupEventStrip } from '@/features/workflows/WakeupEventStrip';
 import { cn } from '@/lib/utils';
+import { PEEK_CAPSULE_BASE_CLASS, PeekTurnCapsule } from './PeekTurnCapsule';
 
 export interface WorkflowPeekTurnListProps {
   readonly turns: readonly Turn[];
@@ -44,9 +36,6 @@ export interface WorkflowPeekTurnListProps {
   readonly onRetryLoad?: () => void;
   readonly className?: string;
 }
-
-const CAPSULE_BASE_CLASS =
-  'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-border/75 bg-secondary/75 px-2.5 text-[11px] text-secondary-foreground';
 
 type TurnSegment =
   | { readonly kind: 'pills'; readonly key: string; readonly items: readonly TurnItem[] }
@@ -77,181 +66,53 @@ function groupTurnItems(items: readonly TurnItem[]): TurnSegment[] {
   return segments;
 }
 
-function PeekTurnCapsule({
-  item,
-  artifactsById,
-  tasksById,
-  workflowRunsById,
-  sessionsById,
-  onOpenArtifact,
-  onDrillIntoRun,
-  onOpenSession,
+function PeekHandoffBlock({
+  origin,
+  text,
+  onOriginClick,
 }: {
-  readonly item: TurnItem;
-  readonly artifactsById: Readonly<Record<string, ArtifactMeta>>;
-  readonly tasksById: Readonly<Record<string, Task>>;
-  readonly workflowRunsById: Readonly<Record<string, WorkflowRun>>;
-  readonly sessionsById: Readonly<Record<string, Session>>;
-  readonly onOpenArtifact?: (artifactId: string) => void;
-  readonly onDrillIntoRun?: (runId: string) => void;
-  readonly onOpenSession?: (sessionId: string) => void;
+  readonly origin: Extract<MessageOrigin, { kind: 'workflow_handoff' }>;
+  readonly text: string;
+  readonly onOriginClick?: () => void;
 }) {
-  if (item.type === 'tool_call') {
-    const label = item.tool.summary || item.tool.name;
-    const isError = item.tool.status === 'error';
-    return (
-      <span
-        data-peek-capsule="tool_call"
-        className={cn(
-          CAPSULE_BASE_CLASS,
-          isError && 'border-destructive/35 bg-destructive-soft/75 text-destructive',
-        )}
-      >
-        {item.tool.status === 'running' ? (
-          <AuraOrbLoader size="xs" className="shrink-0" />
-        ) : isError ? (
-          <AlertCircle className="size-3 shrink-0" />
-        ) : (
-          <Zap className="size-3 shrink-0 text-primary-text" />
-        )}
-        <span className="truncate">{label}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'reasoning') {
-    const text = item.text.trim() || '思考过程';
-    return (
-      <span
-        data-peek-capsule="reasoning"
-        className={cn(CAPSULE_BASE_CLASS, 'text-muted-foreground')}
-      >
-        <Brain className="size-3 shrink-0" />
-        <span className="max-w-[260px] truncate">{text}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'artifact_ref') {
-    const art = artifactsById[item.artifactId];
-    if (!art) return null;
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        data-peek-capsule="artifact"
-        onClick={() => onOpenArtifact?.(art.id)}
-        className="h-6 max-w-full gap-1.5 rounded-full border border-border/80 bg-card/85 px-2.5 text-[11px] font-medium text-foreground hover:bg-card"
-      >
-        <ArtifactTypeIcon kind={art.kind} />
-        <span className="truncate">{art.title}</span>
-      </Button>
-    );
-  }
-
-  if (item.type === 'task_ref') {
-    const task = tasksById[item.taskId];
-    if (!task) return null;
-    return (
-      <span
-        data-peek-capsule="task"
-        className={cn(CAPSULE_BASE_CLASS, 'border-border/80 bg-card/85')}
-      >
-        <ListTodo className="size-3 shrink-0 text-warning" />
-        <span className="truncate">{task.title}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'workflow_run_ref') {
-    const child = workflowRunsById[item.runId];
-    if (!child) return null;
-    const progress = resolveWorkflowProgressDisplay({
-      run: child,
-      partialCompletedFallback: 'label',
-    });
-    const goalSubtitle = extractWorkflowGoalSubtitle(child.goal, child.name);
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        data-peek-capsule="subworkflow"
-        title={goalSubtitle ? `${child.name} — ${goalSubtitle}` : child.name}
-        onClick={() => onDrillIntoRun?.(child.id)}
-        className="h-6 max-w-full gap-1.5 rounded-full border border-workflow/25 bg-workflow-soft/75 px-2.5 text-[11px] font-medium text-workflow-text hover:bg-workflow-soft"
-      >
-        <Layers className="size-3 shrink-0" />
-        <span className="truncate">{child.name}</span>
-        <span className="font-mono text-[10px] opacity-80 tabular-nums">
-          {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
-        </span>
-        <ChevronRight className="size-3 shrink-0" />
-      </Button>
-    );
-  }
-
-  if (item.type === 'session_ref') {
-    const ses = sessionsById[item.sessionId];
-    if (!ses) return null;
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        data-peek-capsule="session"
-        onClick={() => onOpenSession?.(ses.id)}
-        className="h-6 max-w-full gap-1.5 rounded-full border border-border/80 bg-card/85 px-2.5 text-[11px] font-medium text-secondary-foreground hover:bg-card hover:text-foreground"
-      >
-        <MessageSquare className="size-3 shrink-0 text-muted-foreground" />
-        <span className="truncate">{ses.title}</span>
-        <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
-      </Button>
-    );
-  }
-
-  if (item.type === 'user_input') {
-    return (
-      <span
-        data-peek-capsule="user_input"
-        className={cn(CAPSULE_BASE_CLASS, 'border-primary/25 bg-primary-soft/55 text-foreground')}
-      >
-        <ListChecks className="size-3 shrink-0 text-primary-text" />
-        <span className="max-w-[280px] truncate">{formatUserInputCapsuleSummary(item)}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'error') {
-    return (
-      <span
-        data-peek-capsule="error"
-        className={cn(
-          CAPSULE_BASE_CLASS,
-          'border-destructive/35 bg-destructive-soft/80 text-destructive',
-        )}
-      >
-        <AlertCircle className="size-3 shrink-0" />
-        <span className="max-w-[280px] truncate">{item.message}</span>
-      </span>
-    );
-  }
-
-  if (item.type === 'user_steer') {
-    const text = item.text.trim() || '补充指令';
-    return (
-      <span
-        data-peek-capsule="user_steer"
-        className={cn(CAPSULE_BASE_CLASS, 'border-primary/25 bg-primary-soft/65 text-foreground')}
-      >
-        <CornerDownRight className="size-3 shrink-0 text-primary-text" />
-        <span className="max-w-[260px] truncate">{text}</span>
-      </span>
-    );
-  }
-
-  return null;
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      data-peek-handoff=""
+      className="w-full min-w-0 rounded-xl border border-border/65 bg-secondary/45 px-2.5 py-2"
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <MessageOriginCapsule origin={origin} onClick={onOriginClick} />
+        </div>
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={open ? '收起交接详情' : '展开交接详情'}
+            className="size-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+          >
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </Button>
+        </CollapsibleTrigger>
+      </div>
+      {!open && text ? (
+        <p className="mt-1.5 line-clamp-2 min-w-0 text-[11.5px] leading-snug break-words [overflow-wrap:anywhere] text-muted-foreground">
+          {text}
+        </p>
+      ) : null}
+      <CollapsibleContent>
+        {text ? (
+          <div className="mt-1.5 min-w-0 select-text text-[11.5px] leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap text-secondary-foreground">
+            {text}
+          </div>
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 /**
@@ -318,15 +179,24 @@ export function WorkflowPeekTurnList({
     );
   }
 
+  const openOrigin = (origin: MessageOrigin) => {
+    if (origin.kind === 'session_message') {
+      onOpenSession?.(origin.sourceSessionId);
+    } else if (origin.kind === 'workflow_handoff') {
+      if (origin.sourceSessionId && sessionsById[origin.sourceSessionId]) {
+        onOpenSession?.(origin.sourceSessionId);
+      } else if (workflowRunsById[origin.sourceRunId]) {
+        onDrillIntoRun?.(origin.sourceRunId);
+      }
+    } else if (origin.kind === 'subworkflow_wakeup' && workflowRunsById[origin.childRunId]) {
+      onDrillIntoRun?.(origin.childRunId);
+    }
+  };
+
   return (
-    <div className={cn('flex flex-col gap-3', className)}>
+    <div className={cn('flex min-w-0 flex-col gap-3 overflow-x-hidden', className)}>
       {turns.map((turn) => {
-        const userTexts =
-          turn.userMessages && turn.userMessages.length > 0
-            ? turn.userMessages.map((msg) => msg.text.trim()).filter(Boolean)
-            : turn.userText.trim()
-              ? [turn.userText.trim()]
-              : [];
+        const userMessages = normalizeTurnUserMessages(turn);
         const segments = groupTurnItems(turn.items);
         const trace = turn.collapsedTrace;
         const hasRunningItem = turn.items.some(
@@ -335,22 +205,78 @@ export function WorkflowPeekTurnList({
         const hasAssistantText = turn.items.some((item) => item.type === 'assistant_text');
 
         return (
-          <div key={turn.id} className="flex flex-col gap-2">
-            {userTexts.map((text, idx) => (
-              <div
-                key={`${turn.id}-u-${idx}`}
-                className="self-end rounded-2xl rounded-br-sm bg-primary-soft/85 px-3 py-1.5 text-[12px] leading-snug break-words text-foreground"
-              >
-                {text}
-              </div>
-            ))}
+          <div key={turn.id} className="flex min-w-0 flex-col gap-2">
+            {userMessages.map((msg, idx) => {
+              const trimmed = msg.text.trim();
+              const origin = resolveEffectiveMessageOrigin(
+                {
+                  origin: msg.origin ?? (idx === 0 ? turn.origin : undefined),
+                  originSessionId:
+                    msg.originSessionId ?? (idx === 0 ? turn.originSessionId : undefined),
+                },
+                (id) => sessionsById[id]?.title,
+              );
+              if (!origin && !trimmed) return null;
+
+              if (origin?.kind === 'subworkflow_wakeup') {
+                return (
+                  <WakeupEventStrip
+                    key={`${turn.id}-w-${idx}`}
+                    turnId={`${turn.id}-${idx}`}
+                    label={origin.label}
+                    detailText={trimmed}
+                    onOpenChild={
+                      workflowRunsById[origin.childRunId] ? () => openOrigin(origin) : undefined
+                    }
+                  />
+                );
+              }
+
+              if (origin?.kind === 'workflow_handoff') {
+                const canOpen = Boolean(
+                  (origin.sourceSessionId && sessionsById[origin.sourceSessionId]) ||
+                  workflowRunsById[origin.sourceRunId],
+                );
+                return (
+                  <PeekHandoffBlock
+                    key={`${turn.id}-h-${idx}`}
+                    origin={origin}
+                    text={trimmed}
+                    onOriginClick={canOpen ? () => openOrigin(origin) : undefined}
+                  />
+                );
+              }
+
+              return (
+                <div key={`${turn.id}-u-${idx}`} className="flex min-w-0 flex-col items-end gap-1">
+                  {origin ? (
+                    <MessageOriginCapsule
+                      origin={origin}
+                      onClick={
+                        origin.kind === 'session_message' && onOpenSession
+                          ? () => openOrigin(origin)
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  {trimmed ? (
+                    <div
+                      data-peek-user-bubble=""
+                      className="max-w-[92%] min-w-0 overflow-hidden rounded-2xl rounded-br-sm bg-primary-soft/85 px-3 py-1.5 text-[12px] leading-snug text-foreground"
+                    >
+                      <CollapsibleUserText text={trimmed} maxHeightPx={84} />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
 
             {trace ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   data-peek-capsule="collapsed_trace"
                   className={cn(
-                    CAPSULE_BASE_CLASS,
+                    PEEK_CAPSULE_BASE_CLASS,
                     trace.hasError
                       ? 'border-destructive/35 bg-destructive-soft/75 text-destructive'
                       : 'text-muted-foreground',
@@ -392,7 +318,7 @@ export function WorkflowPeekTurnList({
               ) : (
                 <div
                   key={seg.key}
-                  className="min-w-0 select-text text-[12.5px] leading-[1.6] text-foreground"
+                  className="max-w-full min-w-0 overflow-x-hidden select-text text-[12.5px] leading-[1.6] text-foreground"
                 >
                   <MarkdownProse content={seg.item.text} theme={theme} />
                 </div>

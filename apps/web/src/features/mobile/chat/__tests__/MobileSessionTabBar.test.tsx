@@ -365,4 +365,55 @@ describe('MobileSessionTabBar', () => {
     );
     expect(sheetHtml).toContain('data-preview="true"');
   });
+
+  it('keeps tab bar visible with + button for a single completed workflow and renders draft tab', () => {
+    const completedWf = makeWorkflowRun('wfr_done', { status: 'completed', name: '已完成流' });
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: makeWorkspace('ws_tab') },
+      sessionsById: {},
+      primarySessionIdsByWorkspace: {},
+      activeSessionIdByWorkspace: {},
+      openWorkflowRunTabsByWorkspace: { ws_tab: [completedWf.id] },
+      activeWorkflowRunIdByWorkspace: { ws_tab: completedWf.id },
+      draftTabByWorkspace: {},
+      workflowRunsById: { [completedWf.id]: completedWf },
+    });
+
+    const singleWfHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(singleWfHtml).toContain('data-mobile-tab-bar="true"');
+    expect(singleWfHtml).toContain('aria-label="新建对话"');
+    expect(singleWfHtml).toContain('rounded-full');
+    expect(singleWfHtml).not.toContain('rounded-[13px]');
+
+    useWorkbenchStore.setState({
+      draftTabByWorkspace: {
+        ws_tab: {
+          open: true,
+          provider: 'codex',
+          modelId: 'gpt-6.3-astra',
+          thinkingLevel: 'high',
+        },
+      },
+      activeWorkflowRunIdByWorkspace: { ws_tab: null },
+    });
+    const draftHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(draftHtml).toContain('data-mobile-tab="draft"');
+    expect(draftHtml).toContain('新会话');
+    expect(draftHtml).toContain('data-mobile-close-draft=""');
+    expect(draftHtml).toContain('data-tab-anchor="sep"');
+
+    useWorkbenchStore.setState({
+      workspacesById: { ws_tab: { ...makeWorkspace('ws_tab'), status: 'archived' } },
+      activeWorkflowRunIdByWorkspace: { ws_tab: completedWf.id },
+      draftTabByWorkspace: {},
+    });
+    const archivedHtml = renderToStaticMarkup(
+      <MobileSessionTabBar workspaceId="ws_tab" onNewTab={vi.fn()} />,
+    );
+    expect(archivedHtml).not.toContain('aria-label="新建对话"');
+  });
 });

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { WorkflowRun } from '@izzy/shared';
-import { ArrowRight, ChevronDown, GitBranch, Workflow } from 'lucide-react';
+import { ChevronDown, GitBranch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CompassBranchTree, StatusNodeDot } from '@/features/workflows/compass/CompassBranchTree';
+import { StatusNodeDot } from '@/features/workflows/compass/CompassBranchTree';
+import { WorkflowCompassCardContent } from '@/features/workflows/compass/WorkflowCompassCardContent';
 import { resolveCompassCta } from '@/features/workflows/compass/WorkflowCompass';
 import { resolveWorkflowProgressDisplay } from '@/features/workflows/inlineWorkflowCardHelpers';
 import {
@@ -222,109 +223,50 @@ export function MobileWorkflowCompassOverlay({
       </Button>
 
       {open ? (
-        <div
-          data-mobile-compass-popover=""
-          onClick={(e) => e.stopPropagation()}
-          className={cn(
-            'absolute top-[calc(100%+8px)] right-0 z-40 flex w-[244px] flex-col overflow-hidden rounded-[22px]',
-            motionStyles.compassGlass,
-            motionStyles.compassMorph,
-          )}
-        >
-          <div className="relative z-10 flex items-center justify-between gap-2 px-4 pt-3.5 pb-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              data-compass-root-run={rootRun.id}
-              onClick={() => {
-                onJumpToRun(rootRun.id);
-                onOpenChange(false);
-              }}
-              className="h-6 min-w-0 justify-start gap-1.5 rounded-lg px-0 text-[12px] font-medium tracking-[-0.01em] text-foreground/88 hover:bg-transparent hover:text-foreground"
-            >
-              <Workflow className="size-3.5 shrink-0 text-workflow-text/85" />
-              <span className="truncate">{rootRun.name}</span>
-            </Button>
-
-            <span
-              className={cn(
-                'shrink-0',
-                progress.kind === 'exit'
-                  ? 'max-w-[92px] truncate rounded-full bg-workflow-soft/80 px-1.5 text-[9.5px] font-medium text-workflow-text'
-                  : 'font-mono text-[10px] font-medium text-muted-foreground/60 tabular-nums',
-              )}
-            >
-              {progress.kind === 'count' ? `${progress.done}/${progress.total}` : progress.label}
-            </span>
-          </div>
-
-          <div
-            ref={treeRef}
-            className="relative z-10 flex max-h-[340px] flex-col overflow-y-auto px-3.5 pt-0.5 pb-3 [scrollbar-width:thin]"
-          >
-            <div
-              ref={lensRef}
-              data-compass-lens=""
-              aria-hidden="true"
-              className={cn(
-                'pointer-events-none absolute z-0 w-[1.5px] rounded-full opacity-0',
-                motionStyles.compassViewfinderRail,
-              )}
-            />
-            <div className="relative z-10 pl-1.5">
-              <CompassBranchTree
-                run={rootRun}
-                workflowRunsById={workflowRunsById}
-                mode={mode}
-                rootRunId={rootRunId}
-                viewedRunId={viewedRunId}
-                focusedNodeId={focusedNodeId}
-                focusedSessionId={focusedSessionId}
-                ancestrySet={ancestrySet}
-                manualExpand={manualExpand}
-                onToggleExpand={(childRunId, next) =>
-                  setManualExpand((prev) => ({ ...prev, [childRunId]: next }))
-                }
-                onJumpToRun={(runId) => {
-                  onJumpToRun(runId);
-                  onOpenChange(false);
-                }}
-                onSelectNode={(runId, nodeId, sid) => {
-                  if (mode === 'chat') {
-                    onSelectNodeSession(sid);
-                  } else if (onSelectNodeInGraph) {
-                    onSelectNodeInGraph(runId, nodeId, sid);
-                  } else {
-                    onSelectNodeSession(sid);
-                  }
-                  onOpenChange(false);
-                }}
-                onSelectNodeSession={(sid) => {
-                  onSelectNodeSession(sid);
-                  onOpenChange(false);
-                }}
-              />
-            </div>
-          </div>
-
-          {ctaState ? (
-            <div className="relative z-10 border-t border-border/30 px-3 pt-1.5 pb-2.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                data-compass-advance=""
-                data-compass-cta={ctaState.kind}
-                onClick={handleCtaClick}
-                className="h-8 w-full justify-between rounded-[12px] px-2.5 text-[11.5px] font-medium text-warning-text/90 hover:bg-warning-soft/55 hover:text-warning-text"
-              >
-                <span>{ctaState.label}</span>
-                <ArrowRight className="size-3.5" />
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        <WorkflowCompassCardContent
+          treeRef={treeRef}
+          lensRef={lensRef}
+          showLens
+          cardDataAttrs={{ 'data-mobile-compass-popover': '' }}
+          widthClass="w-[min(276px,calc(100vw-24px))]"
+          maxTreeHeightClass="max-h-[340px]"
+          titleTextClass="text-[12px] text-foreground/88"
+          className={cn('absolute top-[calc(100%+8px)] right-0 z-40', motionStyles.compassMorph)}
+          onCardClick={(e) => e.stopPropagation()}
+          rootRun={rootRun}
+          rootRunId={rootRunId}
+          viewedRunId={viewedRunId}
+          mode={mode}
+          focusedNodeId={focusedNodeId}
+          focusedSessionId={focusedSessionId}
+          workflowRunsById={workflowRunsById}
+          ancestrySet={ancestrySet}
+          manualExpand={manualExpand}
+          progress={progress}
+          ctaState={ctaState}
+          onToggleExpand={(childRunId, next) =>
+            setManualExpand((prev) => ({ ...prev, [childRunId]: next }))
+          }
+          onJumpToRun={(runId) => {
+            onJumpToRun(runId);
+            onOpenChange(false);
+          }}
+          onSelectNode={(runId, nodeId, sid) => {
+            if (mode === 'chat') {
+              onSelectNodeSession(sid);
+            } else if (onSelectNodeInGraph) {
+              onSelectNodeInGraph(runId, nodeId, sid);
+            } else {
+              onSelectNodeSession(sid);
+            }
+            onOpenChange(false);
+          }}
+          onSelectNodeSession={(sid) => {
+            onSelectNodeSession(sid);
+            onOpenChange(false);
+          }}
+          onCtaClick={handleCtaClick}
+        />
       ) : null}
     </div>
   );

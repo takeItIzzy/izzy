@@ -324,7 +324,7 @@ export function MobileNodePeekSheet({
         <div
           ref={scrollRef}
           data-mobile-peek-scroll=""
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-3.5 py-3 [scrollbar-width:thin]"
+          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain px-3.5 py-3 [scrollbar-width:thin]"
         >
           <WorkflowPeekTurnList
             turns={turns}

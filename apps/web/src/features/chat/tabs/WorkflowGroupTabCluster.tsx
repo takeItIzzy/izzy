@@ -8,6 +8,8 @@ import type { CollapseGhostState } from '@/features/workflows/useWorkflowTabMoti
 import motionStyles from '@/features/workflows/WorkflowStageMotion.module.css';
 import {
   resolveNodeTabLabel,
+  TAB_GROUP_TRAY_BASE_CLASS,
+  TAB_PILL_RADIUS_CLASS,
   type ResolvedWorkflowTabGroup,
 } from '@/features/workflows/workflowTabGrouping';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -104,7 +106,8 @@ function WorkflowGroupChildTab({
       data-active={active ? 'true' : undefined}
       onAuxClick={handleAuxClick}
       className={cn(
-        'group/ntab relative flex h-7 shrink-0 items-center rounded-xl transition-colors duration-150',
+        'group/ntab relative flex h-7 shrink-0 items-center transition-colors duration-150',
+        TAB_PILL_RADIUS_CLASS,
         isPreview
           ? active
             ? 'border border-dashed border-border-strong/80 bg-card shadow-card'
@@ -150,7 +153,8 @@ function WorkflowGroupChildTab({
               startRename();
             }}
             className={cn(
-              'h-full max-w-[216px] gap-1.5 rounded-xl border-0 py-0 pl-2 text-[12px] hover:bg-transparent active:translate-y-0',
+              'h-full max-w-[216px] gap-1.5 border-0 py-0 pl-2 text-[12px] hover:bg-transparent active:translate-y-0',
+              TAB_PILL_RADIUS_CLASS,
               showPin && showClose ? 'pr-12' : showClose || showPin ? 'pr-6' : 'pr-2.5',
               active
                 ? 'font-medium text-foreground'
@@ -325,7 +329,7 @@ export function WorkflowGroupTabCluster({
       data-expanded={isExpanded ? 'true' : 'false'}
       data-group-attention={group.aggregateAttention ?? undefined}
       className={cn(
-        'relative flex shrink-0 items-center rounded-[13px] transition-[background-color,box-shadow,padding] duration-200',
+        TAB_GROUP_TRAY_BASE_CLASS,
         isExpanded ? cn('gap-1 p-0.5', motionStyles.groupTray) : 'p-0',
       )}
     >
@@ -370,7 +374,10 @@ export function WorkflowGroupTabCluster({
           key={`ghost-${collapseGhost.nonce}`}
           data-collapse-ghost={collapseGhost.rootRunId}
           aria-hidden="true"
-          className="pointer-events-none absolute left-full z-20 ml-1 flex h-7 items-center gap-1 rounded-xl border border-border/60 bg-card/85 px-2 text-[11.5px] whitespace-nowrap text-muted-foreground"
+          className={cn(
+            'pointer-events-none absolute left-full z-20 ml-1 flex h-7 items-center gap-1 border border-border/60 bg-card/85 px-2 text-[11.5px] whitespace-nowrap text-muted-foreground',
+            TAB_PILL_RADIUS_CLASS,
+          )}
         >
           <GitCommitHorizontal className="size-3 shrink-0 text-workflow-text" />
           <span className="max-w-[140px] truncate">{collapseGhost.title}</span>

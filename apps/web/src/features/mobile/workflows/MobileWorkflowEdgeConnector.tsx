@@ -53,19 +53,19 @@ function LoopEdgeCapsule({
   return (
     <span
       data-mobile-loop-edge={edge.id}
-      className="inline-flex h-5.5 items-center gap-1 rounded-full border border-warning/30 bg-warning-soft/65 px-2 text-[10.5px] font-medium text-warning-text"
+      className="inline-flex max-w-full items-start gap-1 rounded-2xl border border-warning/35 bg-warning-soft/75 px-2.5 py-1 text-[10.5px] leading-snug font-medium text-warning-text"
     >
-      <RotateCcw className="size-2.5 shrink-0" />
-      <span>
+      <RotateCcw className="mt-[2.5px] size-2.5 shrink-0" />
+      <span className="min-w-0 break-words">
         {edge.label ?? '返工'}回环 → {targetNode?.title ?? edge.to}
+        {edge.maxTraversals ? (
+          <span className="ml-1 font-mono text-[9.5px] opacity-80 tabular-nums">
+            {count}/{edge.maxTraversals}
+          </span>
+        ) : count > 0 ? (
+          <span className="ml-1 font-mono text-[9.5px] opacity-80 tabular-nums">{count}次</span>
+        ) : null}
       </span>
-      {edge.maxTraversals ? (
-        <span className="font-mono text-[9.5px] opacity-80 tabular-nums">
-          {count}/{edge.maxTraversals}
-        </span>
-      ) : count > 0 ? (
-        <span className="font-mono text-[9.5px] opacity-80 tabular-nums">{count}次</span>
-      ) : null}
     </span>
   );
 }
@@ -78,9 +78,24 @@ export interface MobileWorkflowEdgeConnectorProps {
   readonly edgeTraversals?: WorkflowRun['edgeTraversals'];
 }
 
+function EdgeStemSegment({
+  stemClass,
+  className,
+}: {
+  readonly stemClass: string;
+  readonly className?: string;
+}) {
+  return (
+    <span
+      data-mobile-edge-stem=""
+      className={cn('w-[1.5px] shrink-0 rounded-full', stemClass, className)}
+    />
+  );
+}
+
 /**
- * Continuous unbroken 1.5px vertical edge connector between mobile workflow cards.
- * Keeps 44px (`h-11`) breathing room when labeled and aligns loop capsules cleanly on the left.
+ * Segmented flow connector between mobile workflow cards.
+ * Stems and capsules sit in vertical flex flow so translucent pills and wrapped labels never collide with stems.
  */
 export function MobileWorkflowEdgeConnector({
   status,
@@ -111,47 +126,56 @@ export function MobileWorkflowEdgeConnector({
             : 'text-muted-foreground/55';
   const hasLoop = Boolean(loopEdges && loopEdges.length > 0 && allNodes && edgeTraversals);
 
+  const labelPill = label ? (
+    <span
+      data-mobile-edge-label={label}
+      className="max-w-full rounded-full border border-border/75 bg-popover px-2.5 py-0.5 text-center text-[10.5px] leading-snug font-medium text-muted-foreground shadow-xs break-words"
+    >
+      {label}
+    </span>
+  ) : null;
+
   return (
     <div
       aria-hidden="true"
       className={cn(
-        'relative flex w-full flex-col items-center justify-center',
-        hasLoop ? 'gap-1.5 pt-2 pb-4' : label ? 'h-11 pb-1.5' : 'h-7',
+        'flex w-full flex-col items-center',
+        hasLoop ? 'py-0.5' : label ? 'min-h-11 py-0.5' : 'h-7',
       )}
     >
-      <span
-        data-mobile-edge-stem=""
-        className={cn(
-          'pointer-events-none absolute top-0 bottom-1.5 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full',
-          stemClass,
-        )}
-      />
       {hasLoop && loopEdges && allNodes && edgeTraversals ? (
-        <div className="relative z-10 flex flex-wrap gap-1.5 self-start pl-0.5">
-          {loopEdges.map((edge) => (
-            <LoopEdgeCapsule
-              key={edge.id}
-              edge={edge}
-              allNodes={allNodes}
-              edgeTraversals={edgeTraversals}
-            />
-          ))}
-        </div>
-      ) : null}
-      {label ? (
-        <span
-          data-mobile-edge-label={label}
-          className="relative z-10 rounded-full border border-border/70 bg-card/95 px-2.5 py-0.5 text-[10.5px] font-medium text-muted-foreground shadow-xs backdrop-blur-sm"
-        >
-          {label}
-        </span>
-      ) : null}
-      <ChevronDown
-        className={cn(
-          'pointer-events-none absolute bottom-0 left-1/2 size-3 shrink-0 -translate-x-1/2',
-          arrowClass,
-        )}
-      />
+        <>
+          <EdgeStemSegment stemClass={stemClass} className="h-2.5" />
+          <div className="flex w-full flex-wrap justify-center gap-1.5 px-0.5">
+            {loopEdges.map((edge) => (
+              <LoopEdgeCapsule
+                key={edge.id}
+                edge={edge}
+                allNodes={allNodes}
+                edgeTraversals={edgeTraversals}
+              />
+            ))}
+          </div>
+          {labelPill ? (
+            <>
+              <EdgeStemSegment stemClass={stemClass} className="h-2.5" />
+              {labelPill}
+              <EdgeStemSegment stemClass={stemClass} className="h-2" />
+            </>
+          ) : (
+            <EdgeStemSegment stemClass={stemClass} className="h-3" />
+          )}
+        </>
+      ) : labelPill ? (
+        <>
+          <EdgeStemSegment stemClass={stemClass} className="min-h-2 flex-1" />
+          {labelPill}
+          <EdgeStemSegment stemClass={stemClass} className="min-h-1.5 flex-1" />
+        </>
+      ) : (
+        <EdgeStemSegment stemClass={stemClass} className="flex-1" />
+      )}
+      <ChevronDown className={cn('-mt-1 size-3 shrink-0', arrowClass)} />
     </div>
   );
 }

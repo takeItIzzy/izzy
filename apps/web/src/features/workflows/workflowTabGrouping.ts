@@ -82,6 +82,46 @@ export function getCollapsedBadgeClass(attention: WorkflowGroupAttention): strin
   }
 }
 
+export interface WorkspaceDraftTabState {
+  readonly showDraftTab: boolean;
+  readonly isDraftTabActive: boolean;
+  readonly canCloseDraftTab: boolean;
+  readonly showDivider: boolean;
+}
+
+export const TAB_GROUP_TRAY_BASE_CLASS =
+  'relative flex shrink-0 items-center rounded-full transition-[background-color,box-shadow,padding] duration-200';
+
+export const TAB_PILL_RADIUS_CLASS = 'rounded-full';
+
+export function resolveWorkspaceDraftTabState(opts: {
+  readonly workspaceId: string | null;
+  readonly isArchived: boolean;
+  readonly isProvisioning?: boolean;
+  readonly draftTabOpen: boolean;
+  readonly grouped: GroupedWorkspaceTabs;
+}): WorkspaceDraftTabState {
+  const { workspaceId, isArchived, isProvisioning = false, draftTabOpen, grouped } = opts;
+  const { workflowGroups, freeSessions, activeMainSessionId, activeWorkflowRunId } = grouped;
+  const isDraftTabActive = activeMainSessionId === null && activeWorkflowRunId === null;
+  const showDraftTab = Boolean(
+    !isProvisioning &&
+    workspaceId &&
+    !isArchived &&
+    (draftTabOpen ||
+      (freeSessions.length === 0 && workflowGroups.length === 0) ||
+      isDraftTabActive),
+  );
+  const canCloseDraftTab = Boolean(
+    workspaceId &&
+    !isArchived &&
+    !isProvisioning &&
+    (freeSessions.length > 0 || workflowGroups.length > 0),
+  );
+  const showDivider = workflowGroups.length > 0 && (freeSessions.length > 0 || showDraftTab);
+  return { showDraftTab, isDraftTabActive, canCloseDraftTab, showDivider };
+}
+
 export function escapeAttrValue(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
     return CSS.escape(value);

@@ -15,6 +15,7 @@ vi.mock('@/store/useWorkbenchStore', async (importOriginal) => {
 });
 
 import { useWorkbenchStore } from '@/store/useWorkbenchStore';
+import { MobileWorkflowCompassOverlay } from '@/features/mobile/workflows/MobileWorkflowCompassOverlay';
 import { resolveCompassCta, WorkflowCompass } from '../WorkflowCompass';
 
 const initialState = useWorkbenchStore.getState();
@@ -298,5 +299,61 @@ describe('WorkflowCompass', () => {
     );
     expect(html).toContain('data-workflow-compass-card=""');
     expect(html).toContain('主交付流程');
+  });
+
+  it('allows long root workflow titles to shrink cleanly next to exit pills on desktop and mobile', () => {
+    const runs = makeNestedRuns();
+    const completedRoot: WorkflowRun = {
+      ...runs.wf_root!,
+      name: '工作流桌面端与移动端体验重塑与回归交付',
+      status: 'completed',
+      completedExitId: 'exit_done',
+      graph: {
+        ...runs.wf_root!.graph,
+        exits: [{ id: 'exit_done', label: '交付完成' }],
+      },
+    };
+    const nextRuns = { ...runs, wf_root: completedRoot };
+
+    const desktopHtml = renderToStaticMarkup(
+      <WorkflowCompass
+        mode="graph"
+        containerWidth={1280}
+        workspaceId="ws_1"
+        rootRunId="wf_root"
+        viewedRunId="wf_root"
+        focusedNodeId={null}
+        focusedSessionId={null}
+        workflowRunsById={nextRuns}
+        onSelectNodeSession={vi.fn()}
+        onJumpToRun={vi.fn()}
+      />,
+    );
+    const desktopRootBtn =
+      desktopHtml.match(/<button[^>]*data-compass-root-run="wf_root"[^>]*>/)?.[0] ?? '';
+    expect(desktopRootBtn).toContain('min-w-0');
+    expect(desktopRootBtn).toContain('flex-1');
+    expect(desktopHtml).toContain('交付完成');
+
+    const mobileHtml = renderToStaticMarkup(
+      <MobileWorkflowCompassOverlay
+        mode="graph"
+        rootRunId="wf_root"
+        viewedRunId="wf_root"
+        focusedNodeId={null}
+        focusedSessionId={null}
+        open
+        onOpenChange={vi.fn()}
+        workflowRunsById={nextRuns}
+        onJumpToRun={vi.fn()}
+        onSelectNodeSession={vi.fn()}
+      />,
+    );
+    const mobileRootBtn =
+      mobileHtml.match(/<button[^>]*data-compass-root-run="wf_root"[^>]*>/)?.[0] ?? '';
+    expect(mobileRootBtn).toContain('min-w-0');
+    expect(mobileRootBtn).toContain('flex-1');
+    expect(mobileHtml).toContain('交付完成');
+    expect(mobileHtml).toContain('w-[min(276px,calc(100vw-24px))]');
   });
 });

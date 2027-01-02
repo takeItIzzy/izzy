@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  isSubworkflowNode,
-  type SubworkflowNodeDef,
-  type WorkflowRun,
-  type WorkflowTemplate,
-} from '@izzy/shared';
+import type { SubworkflowNodeDef, WorkflowRun, WorkflowTemplate } from '@izzy/shared';
 import { ChevronRight, Layers } from 'lucide-react';
 import { AuraSurfaceLayer } from '@/components/patterns/aura/AuraSurfaceLayer';
 import {
-  getStepStatusTextClass,
-  getStepTitleClass,
-  InlineWorkflowStepGlyph,
   resolveStatusMeta,
-  resolveStepState,
   resolveWorkflowProgressDisplay,
   SHADOW_CLASS_BY_TONE,
 } from '@/features/workflows/inlineWorkflowCardHelpers';
+import { WorkflowCompactStepList } from '@/features/workflows/WorkflowCompactStepList';
 import {
   AURA_TONE_BY_NODE_TONE,
   CARD_BG_CLASS,
@@ -175,78 +167,11 @@ export function MobileSubworkflowCard({
           </div>
         </div>
 
-        <div className="flex flex-col pt-0.5">
-          {innerNodes.map((inner, idx) => {
-            const step = resolveStepState(activeChildRun, inner);
-            const nextNode = innerNodes[idx + 1];
-            const nextSkipped = nextNode
-              ? resolveStepState(activeChildRun, nextNode).skipped
-              : false;
-            const isLast = idx === innerNodes.length - 1;
-            return (
-              <div
-                key={inner.id}
-                data-mobile-timeline-step={inner.id}
-                className="flex items-stretch gap-2.5"
-              >
-                <div className="flex w-4 shrink-0 flex-col items-center">
-                  <div className="flex h-6 shrink-0 items-center justify-center">
-                    <InlineWorkflowStepGlyph status={step.status} />
-                  </div>
-                  {!isLast ? (
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'my-0.5 min-h-2 w-[1.5px] flex-1 rounded-full motion-safe:transition-colors motion-safe:duration-300',
-                        step.status === 'done' && !nextSkipped
-                          ? 'bg-success/55'
-                          : 'bg-foreground/18',
-                      )}
-                    />
-                  ) : null}
-                </div>
-                <div
-                  className={cn(
-                    'flex min-w-0 flex-1 items-start justify-between gap-2',
-                    !isLast && 'pb-3',
-                  )}
-                >
-                  <div className="flex h-6 min-w-0 items-center gap-1.5">
-                    <span
-                      className={cn(
-                        'truncate text-[12.5px] leading-tight tracking-[-0.01em]',
-                        getStepTitleClass(step.status),
-                      )}
-                    >
-                      {inner.title}
-                    </span>
-                    {isSubworkflowNode(inner) ? (
-                      <Layers
-                        className="size-3 shrink-0 text-workflow-text/80"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="flex h-6 shrink-0 items-center gap-1.5">
-                    {step.round > 0 ? (
-                      <span className="font-mono text-[10px] font-medium text-secondary-foreground/70">
-                        R{step.round}
-                      </span>
-                    ) : null}
-                    <span
-                      className={cn(
-                        'text-[11px] leading-none',
-                        getStepStatusTextClass(step.status),
-                      )}
-                    >
-                      {step.statusLabel}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <WorkflowCompactStepList
+          run={activeChildRun}
+          nodes={innerNodes}
+          stepDataAttr="mobile-timeline"
+        />
       </div>
     </>
   );
