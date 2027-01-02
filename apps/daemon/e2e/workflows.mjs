@@ -314,8 +314,11 @@ async function main() {
     await page.keyboard.type('E2E Linear Goal');
     await sendBtn.click();
 
-    // Rule 2A lands in manual Node 1 session with circular workflow capsule
-    await page.locator('[data-header-workflow-capsule]').waitFor({ state: 'visible', timeout: 10_000 });
+    // Rule 2A lands in manual Node 1 session with workflow compass visible
+    await page
+      .locator('[data-workflow-compass-card], [data-workflow-compass-capsule]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 10_000 });
     await composer.click();
     await page.keyboard.type('APPROVE_HANDOFF');
     await sendBtn.click();
@@ -377,7 +380,13 @@ async function main() {
     await page.locator('[data-workflow-run-view]').waitFor({ state: 'visible', timeout: 5_000 });
 
     await page.locator('[data-workflow-node="n_plan"] [data-node-title]').click();
-    await page.locator('[data-header-workflow-capsule]').waitFor({ state: 'visible', timeout: 5_000 });
+    const peekCard = page.locator('[data-node-peek-card="n_plan"]');
+    await peekCard.waitFor({ state: 'visible', timeout: 5_000 });
+    await peekCard.locator('[data-peek-expand]').click();
+    await page
+      .locator('[data-workflow-compass-card], [data-workflow-compass-capsule]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 5_000 });
 
     // --- Flow B: Bottom-up conversational ad-hoc draft -> reload persistence -> start -> save template ---
     const wsBadge = page.locator('aside [data-badge-kind="workspace"]');

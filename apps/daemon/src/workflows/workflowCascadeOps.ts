@@ -124,9 +124,40 @@ export async function pauseWorkflowTree(
   return { run: updatedRoot, affectedRuns: updatedRuns };
 }
 
+async function resumePausedDispatchedChildren(
+  deps: WorkflowCascadeOpsDeps,
+  chainRunIds: readonly string[],
+  visitedRunIds: Set<string>,
+): Promise<WorkflowRun[]> {
+  const affected: WorkflowRun[] = [];
+  for (const chainRunId of chainRunIds) {
+    const run = deps.workflowRunRepo.findById(chainRunId);
+    if (!run || run.status === 'completed') continue;
+    for (const node of run.graph.nodes) {
+      if (isSubworkflowNode(node)) continue;
+      for (const childId of run.nodeStates[node.id]?.dispatchedChildRunIds ?? []) {
+        if (visitedRunIds.has(childId)) continue;
+        const child = deps.workflowRunRepo.findById(childId);
+        if (!child || child.status !== 'paused') continue;
+        const childResult = await resumeWorkflowTreeInternal(deps, childId, visitedRunIds);
+        affected.push(...childResult.affectedRuns);
+      }
+    }
+  }
+  return affected;
+}
+
 export async function resumeWorkflowTree(
   deps: WorkflowCascadeOpsDeps,
   runId: string,
+): Promise<WorkflowTreeResult> {
+  return resumeWorkflowTreeInternal(deps, runId, new Set<string>());
+}
+
+async function resumeWorkflowTreeInternal(
+  deps: WorkflowCascadeOpsDeps,
+  runId: string,
+  visitedRunIds: Set<string>,
 ): Promise<WorkflowTreeResult> {
   const rootRun = deps.workflowRunRepo.findById(runId);
   if (!rootRun) {
@@ -138,7 +169,25 @@ export async function resumeWorkflowTree(
 
   const now = Date.now();
   const ancestorsToRun: WorkflowRun[] = collectPausedAncestors(deps.workflowRunRepo, rootRun, now);
+  const downwardChainIds: string[] = [];
+  const recordChain = (id: string) => {
+    if (!downwardChainIds.includes(id)) downwardChainIds.push(id);
+    visitedRunIds.add(id);
+  };
+  const finalizeWithDispatched = async (
+    mainAffected: readonly WorkflowRun[],
+  ): Promise<WorkflowTreeResult> => {
+    const dispatchedAffected = await resumePausedDispatchedChildren(
+      deps,
+      downwardChainIds,
+      visitedRunIds,
+    );
+    const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
+    return { run: updatedRoot, affectedRuns: [...mainAffected, ...dispatchedAffected] };
+  };
+
   let cursor: WorkflowRun = rootRun;
+  recordChain(cursor.id);
 
   while (true) {
     const currentNode = cursor.currentNodeId
@@ -167,8 +216,7 @@ export async function resumeWorkflowTree(
             artifactIds: payload.artifactIds,
             now,
           });
-          const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
-          return { run: updatedRoot, affectedRuns: [...ancestorsToRun, ...reconciled] };
+          return finalizeWithDispatched([...ancestorsToRun, ...reconciled]);
         }
         if (waitingChild && waitingChild.status === 'paused') {
           ancestorsToRun.push({
@@ -177,6 +225,7 @@ export async function resumeWorkflowTree(
             updatedAt: nextRunTimestamp(cursor.updatedAt, now),
           });
           cursor = waitingChild;
+          recordChain(cursor.id);
           continue;
         }
         if (waitingChild) {
@@ -187,8 +236,7 @@ export async function resumeWorkflowTree(
           });
           deps.workflowRunRepo.updateBatch(ancestorsToRun);
           deps.eventBus.publish({ type: 'workflow_runs_batch_upserted', runs: ancestorsToRun });
-          const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
-          return { run: updatedRoot, affectedRuns: ancestorsToRun };
+          return finalizeWithDispatched(ancestorsToRun);
         }
       }
       break;
@@ -202,10 +250,7 @@ export async function resumeWorkflowTree(
         deps.eventBus.publish({ type: 'workflow_runs_batch_upserted', runs: ancestorsToRun });
       }
       const entered = deps.enterSubworkflowNode({ parentRun: cursor, node: currentNode, now });
-      return {
-        run: deps.workflowRunRepo.findById(rootRun.id) ?? rootRun,
-        affectedRuns: [...ancestorsToRun, entered.parentRun, entered.childRun],
-      };
+      return finalizeWithDispatched([...ancestorsToRun, entered.parentRun, entered.childRun]);
     }
     if (child.status === 'completed') {
       const payload = extractChildSettlementPayload(child);
@@ -222,8 +267,7 @@ export async function resumeWorkflowTree(
         artifactIds: payload.artifactIds,
         now,
       });
-      const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
-      return { run: updatedRoot, affectedRuns: [...ancestorsToRun, ...reconciled] };
+      return finalizeWithDispatched([...ancestorsToRun, ...reconciled]);
     }
     if (child.status !== 'paused' && child.status !== 'error') {
       ancestorsToRun.push({
@@ -233,8 +277,7 @@ export async function resumeWorkflowTree(
       });
       deps.workflowRunRepo.updateBatch(ancestorsToRun);
       deps.eventBus.publish({ type: 'workflow_runs_batch_upserted', runs: ancestorsToRun });
-      const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
-      return { run: updatedRoot, affectedRuns: ancestorsToRun };
+      return finalizeWithDispatched(ancestorsToRun);
     }
     ancestorsToRun.push({
       ...cursor,
@@ -242,6 +285,7 @@ export async function resumeWorkflowTree(
       updatedAt: nextRunTimestamp(cursor.updatedAt, now),
     });
     cursor = child;
+    recordChain(cursor.id);
   }
 
   if (ancestorsToRun.length > 0) {
@@ -250,8 +294,7 @@ export async function resumeWorkflowTree(
   }
 
   const resumedLeaf = await deps.executionEngine.resumeSingleAgentRun(cursor);
-  const updatedRoot = deps.workflowRunRepo.findById(rootRun.id) ?? rootRun;
-  return { run: updatedRoot, affectedRuns: [...ancestorsToRun, resumedLeaf] };
+  return finalizeWithDispatched([...ancestorsToRun, resumedLeaf]);
 }
 
 export async function terminateWorkflowTree(
