@@ -78,6 +78,37 @@ export interface MobileWorkflowEdgeConnectorProps {
   readonly edgeTraversals?: WorkflowRun['edgeTraversals'];
 }
 
+function resolveEdgeStemClass(status: WorkflowNodeRunStatus): string {
+  if (status === 'done') return 'bg-success/45';
+  if (status === 'running' || status === 'waiting_subworkflow') return 'bg-primary/50';
+  if (status === 'waiting_input') return 'bg-warning/50';
+  if (status === 'error') return 'bg-destructive/50';
+  return 'bg-border-strong/55';
+}
+
+function LoopEdgeRow({
+  edges,
+  allNodes,
+  edgeTraversals,
+}: {
+  readonly edges: readonly WorkflowEdgeDef[];
+  readonly allNodes: WorkflowRun['graph']['nodes'];
+  readonly edgeTraversals: WorkflowRun['edgeTraversals'];
+}) {
+  return (
+    <div className="flex w-full flex-wrap justify-center gap-1.5 px-0.5">
+      {edges.map((edge) => (
+        <LoopEdgeCapsule
+          key={edge.id}
+          edge={edge}
+          allNodes={allNodes}
+          edgeTraversals={edgeTraversals}
+        />
+      ))}
+    </div>
+  );
+}
+
 function EdgeStemSegment({
   stemClass,
   className,
@@ -104,16 +135,7 @@ export function MobileWorkflowEdgeConnector({
   allNodes,
   edgeTraversals,
 }: MobileWorkflowEdgeConnectorProps) {
-  const stemClass =
-    status === 'done'
-      ? 'bg-success/45'
-      : status === 'running' || status === 'waiting_subworkflow'
-        ? 'bg-primary/50'
-        : status === 'waiting_input'
-          ? 'bg-warning/50'
-          : status === 'error'
-            ? 'bg-destructive/50'
-            : 'bg-border-strong/55';
+  const stemClass = resolveEdgeStemClass(status);
   const arrowClass =
     status === 'done'
       ? 'text-success/75'
@@ -146,16 +168,7 @@ export function MobileWorkflowEdgeConnector({
       {hasLoop && loopEdges && allNodes && edgeTraversals ? (
         <>
           <EdgeStemSegment stemClass={stemClass} className="h-2.5" />
-          <div className="flex w-full flex-wrap justify-center gap-1.5 px-0.5">
-            {loopEdges.map((edge) => (
-              <LoopEdgeCapsule
-                key={edge.id}
-                edge={edge}
-                allNodes={allNodes}
-                edgeTraversals={edgeTraversals}
-              />
-            ))}
-          </div>
+          <LoopEdgeRow edges={loopEdges} allNodes={allNodes} edgeTraversals={edgeTraversals} />
           {labelPill ? (
             <>
               <EdgeStemSegment stemClass={stemClass} className="h-2.5" />
@@ -184,22 +197,18 @@ export function MobileLoopEdgePills({
   edges,
   allNodes,
   edgeTraversals,
+  status = 'pending',
 }: {
   readonly edges: readonly WorkflowEdgeDef[];
   readonly allNodes: WorkflowRun['graph']['nodes'];
   readonly edgeTraversals: WorkflowRun['edgeTraversals'];
+  readonly status?: WorkflowNodeRunStatus;
 }) {
   if (edges.length === 0) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap gap-1.5 px-1">
-      {edges.map((edge) => (
-        <LoopEdgeCapsule
-          key={edge.id}
-          edge={edge}
-          allNodes={allNodes}
-          edgeTraversals={edgeTraversals}
-        />
-      ))}
+    <div aria-hidden="true" className="flex w-full flex-col items-center pt-0.5">
+      <EdgeStemSegment stemClass={resolveEdgeStemClass(status)} className="h-2.5" />
+      <LoopEdgeRow edges={edges} allNodes={allNodes} edgeTraversals={edgeTraversals} />
     </div>
   );
 }

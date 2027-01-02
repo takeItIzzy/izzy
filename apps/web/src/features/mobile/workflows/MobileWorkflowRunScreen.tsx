@@ -324,6 +324,7 @@ export function MobileWorkflowRunScreen({
                 </div>
                 {idx === nodes.length - 1 ? (
                   <MobileLoopEdgePills
+                    status={ns?.status ?? 'pending'}
                     edges={loopEdgesByFrom.get(node.id) ?? []}
                     allNodes={nodes}
                     edgeTraversals={displayedRun.edgeTraversals}
