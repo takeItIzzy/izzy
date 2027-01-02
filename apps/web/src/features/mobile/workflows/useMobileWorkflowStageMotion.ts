@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { prefersReducedMotion } from '@/features/workflows/workflowFlipMotion';
+import { escapeAttrValue } from '@/features/workflows/workflowTabGrouping';
 import type { WorkflowNodePeekTarget } from '@/store/workflowStoreTypes';
 
 const PULL_FLOAT_COMMIT_PX = 68;
@@ -80,7 +81,7 @@ export function useMobileWorkflowStageMotion({
     pendingScrollTargetRef.current = null;
     const raf = window.requestAnimationFrame(() => {
       const nodeEl = scrollEl.querySelector<HTMLElement>(
-        `[data-mobile-node-card="${CSS.escape(targetId)}"]`,
+        `[data-mobile-node-card="${escapeAttrValue(targetId)}"]`,
       );
       if (!nodeEl) return;
       const sRect = scrollEl.getBoundingClientRect();
@@ -99,7 +100,7 @@ export function useMobileWorkflowStageMotion({
     if (!hasPeekOnRun || !activePeek || peekClosing) return;
     const scrollEl = scrollRef.current;
     const nodeEl = scrollEl?.querySelector<HTMLElement>(
-      `[data-mobile-node-card="${CSS.escape(activePeek.nodeId)}"]`,
+      `[data-mobile-node-card="${escapeAttrValue(activePeek.nodeId)}"]`,
     );
     if (!scrollEl || !nodeEl) return;
     const sRect = scrollEl.getBoundingClientRect();
